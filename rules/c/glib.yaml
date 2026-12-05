@@ -1,0 +1,17 @@
+# Library and API coverage cross-checked against cipherscope patterns.toml (MIT, Copyright 2025 Isaac Elbaz,
+# github.com/script3r/cipherscope); patterns and texts are written for qshift.
+id: c-glib-weak-checksum
+language: c
+description: MD5 or SHA-1 checksum with GLib
+match:
+  requires_import:
+    - "glib"
+  patterns:
+    - '\bG_CHECKSUM_(MD5|SHA1)\b'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or weak hash, not allowed for security. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use G_CHECKSUM_SHA384 or G_CHECKSUM_SHA512. GChecksum is often a file checksum: if it protects nothing, mark the line with qshift:ignore and the reason."

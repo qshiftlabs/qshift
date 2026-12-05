@@ -1,0 +1,53 @@
+# Library and API coverage cross-checked against cipherscope patterns.toml (MIT, Copyright 2025 Isaac Elbaz,
+# github.com/script3r/cipherscope); patterns and texts are written for qshift.
+id: swift-cryptoswift-weak
+language: swift
+description: MD5, SHA-1, Blowfish or Rabbit with CryptoSwift
+match:
+  requires_import:
+    - "import CryptoSwift"
+  patterns:
+    - '\b(MD5|SHA1)\s*\(\s*\)'
+    - '\.(md5|sha1)\s*\(\s*\)'
+    - '\b(Blowfish|Rabbit)\s*\('
+finding:
+  algorithm: MD5/SHA-1/Blowfish
+  primitive: hash-or-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0: SHA-384 or SHA-512, and AES-256."
+  fix: "Use CryptoKit (SHA384, AES.GCM with a 256-bit key)."
+---
+id: swift-cryptoswift-rsa
+language: swift
+description: RSA keys with CryptoSwift
+match:
+  requires_import:
+    - "import CryptoSwift"
+  patterns:
+    - '\bRSA\s*\(\s*keySize\s*:'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Plan ML-KEM and ML-DSA through CryptoKit (iOS 26 / macOS 26 add MLKEM and MLDSA)."
+  key_size_capture: 'keySize\s*:\s*(\d+)'
+---
+id: swift-sodium-classic
+language: swift
+description: X25519 or Ed25519 keys with Swift-Sodium
+match:
+  requires_import:
+    - "import Sodium"
+  patterns:
+    - '\b(box|keyExchange|sign)\.keyPair\s*\('
+    - '\bkeyExchange\.sessionKeyPair\s*\('
+finding:
+  algorithm: EdDSA/XDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "libsodium has no post-quantum algorithms; plan ML-KEM and ML-DSA through CryptoKit (iOS 26 / macOS 26)."

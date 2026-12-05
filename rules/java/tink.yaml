@@ -1,0 +1,19 @@
+# Library and API coverage cross-checked against cipherscope patterns.toml (MIT, Copyright 2025 Isaac Elbaz,
+# github.com/script3r/cipherscope); patterns and texts are written for qshift.
+id: java-tink-classic
+language: java
+description: ECDSA, Ed25519, RSA or ECIES keys from Google Tink
+match:
+  requires_import:
+    - "com.google.crypto.tink"
+  patterns:
+    - '\b(SignatureKeyTemplates|PredefinedSignatureParameters)\.(ECDSA_\w+|ED25519\w*|RSA_SSA_\w+)\b'
+    - '\b(HybridKeyTemplates|PredefinedHybridParameters)\.(ECIES_\w+|DHKEM_\w+)\b'
+    - '\bKeyTemplates\.get\s*\(\s*"(ECDSA_\w+|ED25519\w*|RSA_SSA_\w+|ECIES_\w+|DHKEM_\w+)"'
+finding:
+  algorithm: ECDSA/EdDSA/RSA/ECIES (Tink)
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Keep keys in a Tink keyset so they can be rotated, and plan ML-DSA-87 and ML-KEM-1024 key templates as Tink adds them."

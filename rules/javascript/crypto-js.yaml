@@ -1,0 +1,49 @@
+# Library and API coverage cross-checked against cipherscope patterns.toml (MIT, Copyright 2025 Isaac Elbaz,
+# github.com/script3r/cipherscope); patterns and texts are written for qshift.
+id: js-cryptojs-weak-cipher
+language: javascript
+description: DES, 3DES, RC4 or Rabbit with crypto-js
+match:
+  requires_import:
+    - "crypto-js"
+  patterns:
+    - '\bCryptoJS\.(DES|TripleDES|RC4|RC4Drop|Rabbit|RabbitLegacy)\.(encrypt|decrypt)\s*\('
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 symmetric encryption: AES-256."
+  fix: "crypto-js is no longer maintained: use AES-256-GCM from Web Crypto (crypto.subtle) or node:crypto."
+---
+id: js-cryptojs-weak-hash
+language: javascript
+description: MD5, SHA-1 or RIPEMD-160 with crypto-js
+match:
+  requires_import:
+    - "crypto-js"
+  patterns:
+    - '\bCryptoJS\.(MD5|SHA1|RIPEMD160)\s*\('
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or weak hash, not allowed. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use SHA-384 or SHA-512 from Web Crypto or node:crypto. If it is only a non-security checksum, mark the line with qshift:ignore and the reason."
+---
+id: js-cryptojs-passphrase
+language: javascript
+description: crypto-js AES with a passphrase (key derived with one round of MD5)
+match:
+  requires_import:
+    - "crypto-js"
+  patterns:
+    - '\bCryptoJS\.AES\.encrypt\s*\(\s*[^,()]+,\s*[''"`]'
+finding:
+  algorithm: AES with MD5 key derivation
+  primitive: cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today: a passphrase string makes crypto-js derive the key with one MD5 round (OpenSSL EVP_BytesToKey)."
+  fix: "Derive the key with PBKDF2 or Argon2 and pass a key, or move to Web Crypto AES-256-GCM."

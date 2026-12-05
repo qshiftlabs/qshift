@@ -1,2 +1,7 @@
 qshift
 Copyright 2026 QShift Labs
+
+Some rule files (rules/c/libgcrypt.yaml, glib.yaml, mlkem-native.yaml, rules/go/circl.yaml,
+rules/java/tink.yaml, rules/python/nacl-tink.yaml, rules/javascript/crypto-js.yaml,
+rules/swift/cryptoswift-sodium.yaml) were cross-checked against cipherscope's patterns.toml:
+Copyright 2025 Isaac Elbaz, MIT License, https://github.com/script3r/cipherscope
