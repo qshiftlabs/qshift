@@ -44,10 +44,10 @@ function weekChanges(entries: TrackerEntry[]): H | string {
 
 function projectTable(list: TrackerEntry[]): H {
   return html`<table>
-    <thead><tr><th scope="col">Grade</th><th scope="col">Project</th><th scope="col" class="num">${levelLabel.high}</th><th scope="col" class="num">${levelLabel.critical}</th><th scope="col" class="hide-sm">Scanned</th><th scope="col" class="hide-sm">Trend</th></tr></thead>
+    <thead><tr><th scope="col">Grade</th><th scope="col">Project</th><th scope="col" class="num"><span class="th-long">${levelLabel.high}</span><span class="th-short" title="${levelLabel.high}">Weak</span></th><th scope="col" class="num"><span class="th-long">${levelLabel.critical}</span><span class="th-short" title="${levelLabel.critical}">Quantum</span></th><th scope="col" class="hide-sm">Scanned</th><th scope="col" class="hide-sm">Trend</th></tr></thead>
     <tbody>${list.map((e) =>
       e.row
-        ? html`<tr><td>${rowPill(e.row)}</td><td class="cell"><a class="rowlink" href="${projectUrl(e.repo)}"><b>${e.name}</b></a><span>${e.repo}${e.row.languages ? `, ${e.row.languages.replace(/,/g, ", ")}` : ""}</span></td><td class="num">${e.row.high}</td><td class="num">${e.row.critical}</td><td class="hide-sm">${fmtDate(e.row.scanned_at)}</td><td class="hide-sm">${gradeSpark(e.history)}</td></tr>`
+        ? html`<tr><td>${rowPill(e.row)}</td><td class="cell"><a class="rowlink" href="${projectUrl(e.repo)}"><b>${e.name}</b></a><span>${e.repo}${e.row.languages ? html`<span class="hide-sm">, ${e.row.languages.replace(/,/g, ", ")}</span>` : ""}</span></td><td class="num">${e.row.high}</td><td class="num">${e.row.critical}</td><td class="hide-sm">${fmtDate(e.row.scanned_at)}</td><td class="hide-sm">${gradeSpark(e.history)}</td></tr>`
         : html`<tr><td><span class="pill">-</span></td><td class="cell"><b>${e.name}</b><span>${e.repo}, waiting for its first scan</span></td><td class="num">-</td><td class="num">-</td><td class="hide-sm">-</td><td class="hide-sm"></td></tr>`,
     )}</tbody>
   </table>`;
