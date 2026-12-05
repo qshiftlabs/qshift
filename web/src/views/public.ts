@@ -4,7 +4,8 @@ import { maxMembers, maxServers, teamPrice } from "../lib/billing";
 import { linkMinutes } from "../lib/session";
 import { contactEmail } from "./legal";
 import { checkForm } from "./check";
-import { brand, page, themeToggle, type H } from "./layout";
+import { brand, page, siteUrl, themeToggle, type H } from "./layout";
+import { aiPrompts } from "../lib/llms";
 
 const githubIcon =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.8 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>';
@@ -31,6 +32,8 @@ export function publicBar(): H {
 export function footer(): H {
   return html`<footer class="wrap foot-site"><span>QShift Labs</span><nav aria-label="Legal"><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav><span>qshift is open source under Apache-2.0</span></footer>`;
 }
+
+const prompt = (text: string) => text.replace("{url}", `${siteUrl}/llms.txt`);
 
 export function homePage(): H {
   return page(
@@ -66,6 +69,13 @@ export function homePage(): H {
 <section class="wrap quick" aria-labelledby="quick-h">
   <div><h2 id="quick-h">Check a server in a few seconds</h2><p class="muted">See which TLS versions and key exchange groups your website offers, and whether it already uses ML-KEM. Nothing to install.</p></div>
   ${checkForm()}
+</section>
+<section class="wrap ask" aria-labelledby="ask-h">
+  <div><h2 id="ask-h">Or hand it to your AI coding tool</h2><p class="muted">Paste one line into the AI coding tool you already use. It reads <a href="/llms.txt">our instructions for AI tools</a>, installs qshift, scans your code and tells you what to fix first. It all runs on your computer.</p><p class="muted small">Tools that support MCP can keep qshift connected with <code class="nobr">qshift mcp</code>.</p></div>
+  <div>
+    <div class="composer"><p>${prompt(aiPrompts[0]!.text)}</p><div class="bar"><span class="muted small">${aiPrompts[0]!.label}</span><button type="button" class="btn pri mini" data-copy="${prompt(aiPrompts[0]!.text)}">Copy prompt</button></div></div>
+    ${aiPrompts.slice(1).map((p) => html`<div class="prompt-alt"><span><b>${p.label}</b>${prompt(p.text)}</span><button type="button" class="btn mini" data-copy="${prompt(p.text)}">Copy</button></div>`)}
+  </div>
 </section>
 <section class="wrap steps" id="how">
   <h2>From first scan to a badge your customers can check</h2>

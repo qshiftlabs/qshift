@@ -1148,3 +1148,19 @@ describe("review fixes", () => {
     expect((await req("/auth/github/callback?state=s2&code=x", { cookie: "qs_oauth_state=github.s2" })).headers.get("Location")).toBe("/login?error=noemail");
   });
 });
+
+describe("AI coding tools", () => {
+  it("serves llms.txt and offers prompts on the home page", async () => {
+    const r = await req("/llms.txt");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Content-Type")).toContain("text/plain");
+    const t = await r.text();
+    expect(t.startsWith("# qshift")).toBe(true);
+    expect(t).toContain("qshift scan . --format json");
+    expect(t).toContain("qshiftlabs/qshift@v");
+    const home = await (await req("/")).text();
+    expect(home).toContain("Or hand it to your AI coding tool");
+    expect(home).toContain("https://qshiftlabs.com/llms.txt");
+    expect(home).not.toContain("{url}");
+  });
+});

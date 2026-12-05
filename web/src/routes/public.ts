@@ -3,6 +3,7 @@ import { html } from "hono/html";
 import type { AppEnv } from "../env";
 import { isDev } from "../env";
 import { ago, page, brand, themeToggle, fmtDate, siteUrl } from "../views/layout";
+import { llmsTxt } from "../lib/llms";
 import { badgeDays, dayMs } from "../lib/admin";
 import { asAssurance, publicKeys, revocationList, verifyEnvelope } from "../lib/attest";
 import { codePage, verifyPage, type CodeScan, type VerifyScan } from "../views/verify";
@@ -143,6 +144,12 @@ publicRoutes.get("/open-source/:owner/:repo", async (c) => {
 publicRoutes.get("/check", (c) => c.html(checkPage()));
 
 //Cloudflare puts its content signals in front of this
+//instructions for AI coding tools (llmstxt.org)
+publicRoutes.get("/llms.txt", (c) => {
+  c.header("Cache-Control", "public, max-age=3600");
+  return c.text(llmsTxt(siteUrl));
+});
+
 publicRoutes.get("/robots.txt", (c) =>
   c.text(`User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /auth\nDisallow: /dev\n\nSitemap: ${siteUrl}/sitemap.xml\n`),
 );
