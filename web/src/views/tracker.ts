@@ -260,7 +260,7 @@ ${d.history.length > 1 ? html`<section class="panel os-prio"><h2>Earlier scans</
   <h1>${p.name}</h1>
   <p class="muted"><a href="https://github.com/${p.repo}" rel="nofollow noopener">github.com/${p.repo}</a></p>
   ${body}
-  <p class="muted small os-scope">This is what the qshift scanner found in the public code at the commit named, with test folders left out. A scanner reports what it finds; it cannot prove that no other cryptography is used. It is not an audit and says nothing about how the project is run.</p>
+  <p class="muted small os-scope">This is what the qshift scanner found in the public code at the commit named, with test and example folders left out. A scanner reports what it finds; it cannot prove that no other cryptography is used. It is not an audit and says nothing about how the project is run.</p>
 </main>
 ${footer()}`,
     { bodyClass: "site", meta: { path: `/open-source/${p.repo}`, grade: r && !noCryptoFound(r) ? r.grade : undefined, ...(r && d.cardCommit === r.commit_sha ? { image: `${siteUrl}/open-source/${p.repo}/card.png?c=${r.commit_sha.slice(0, 10)}`, imageAlt: `${p.name}: post-quantum readiness ${noCryptoFound(r) ? "not graded" : `grade ${r.grade}`}` } : {}), description: r && noCryptoFound(r) ? `qshift found no cryptography it knows in ${p.name}, so it gives no grade. Scanned every week from its public code.` : r ? `${p.name} gets post-quantum readiness grade ${r.grade} against ${profileNames[r.profile as Profile] ?? r.profile}: ${r.high} weak today, ${r.critical} quantum-vulnerable, ${r.medium} below the profile, ${r.ok} ready. Scanned every week from its public code, with every place linked.` : `${p.name} is on the QShift Labs open-source tracker and has not been scanned yet.` } },
