@@ -6,7 +6,7 @@ const jwksUrl = `${githubIssuer}/.well-known/jwks`;
 /** the reusable workflow whose runs count as verified, called by a release tag */
 export const verifiedWorkflow = "qshiftlabs/qshift/.github/workflows/verified-scan.yml";
 /** release tag shown in the dashboard snippet */
-export const verifiedWorkflowTag = "v0.2.11";
+export const verifiedWorkflowTag = "v0.2.12";
 const verifiedEvents = ["push", "workflow_dispatch", "schedule"];
 const skewSec = 60;
 
