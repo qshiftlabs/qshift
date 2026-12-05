@@ -57,8 +57,12 @@ Usage:
                                certificate and key files; reads .qshift.yml from the folder
   qshift probe TARGET... [flags]
                                check live servers: host[:port] or tls://host:port
-                               (TLS, port 443 by default), ssh://host[:port]
+                               (TLS, port 443 by default), ssh://host[:port],
+                               mail through STARTTLS: smtp://, imap://, pop3://host[:port]
   qshift rules list [flags]    list rules
+  qshift explain RULE-ID       what a finding means and how to fix it
+  qshift diff OLD.json NEW.json
+                               compare two scans: what is new, what is fixed, better or worse
   qshift verify FILE|URL       check a signed readiness statement from qshiftlabs.com
   qshift serve [flags]         HTTP service that checks one public server per request
                                (for the website; needs QSHIFT_PROBE_TOKEN)
@@ -90,6 +94,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdServe(args[1:], stdout, stderr)
 	case "verify":
 		return cmdVerify(args[1:], stdout, stderr)
+	case "diff":
+		return cmdDiff(args[1:], stdout, stderr)
+	case "explain":
+		return cmdExplain(args[1:], stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "qshift %s\n", version)
 		return exitOK
