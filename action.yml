@@ -46,7 +46,7 @@ inputs:
     description: More qshift flags, e.g. --no-default-ignores or --rules .qshift/rules
     default: ""
   version:
-    description: qshift release to use, e.g. v0.2.9, or latest. Default is the release of this action's tag (vX.Y.Z), else the one in action/VERSION. "source" builds this action's own commit with Go
+    description: qshift release to use, e.g. v0.2.10, or latest. Default is the release of this action's tag (vX.Y.Z), else the one in action/VERSION. "source" builds this action's own commit with Go
     default: ""
   upload-key:
     description: Upload key (qsk_...) of your qshiftlabs.com workspace; when set, the JSON result is sent there. Pass it from a secret

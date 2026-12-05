@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: qshiftlabs/qshift@v0.2.9
+      - uses: qshiftlabs/qshift@v0.2.10
         with:
           fail-on: high          # fail on weak crypto; critical also fails on RSA/ECC
 ```
@@ -140,7 +140,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.9
+    uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.10
     secrets:
       upload-key: ${{ secrets.QSHIFT_KEY }}
 ```
