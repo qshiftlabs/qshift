@@ -167,7 +167,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
 	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	noIgnores := fs.Bool("no-default-ignores", false, "also scan test, vendor, node_modules and similar folders")
-	tests := fs.Bool("tests", false, "also scan test code; its findings are shown but not graded")
+	tests := fs.Bool("tests", false, "also scan test and example code; its findings are shown but not graded")
 	staged := fs.Bool("staged", false, "scan only the files staged for the next commit (git), for a pre-commit hook")
 	noGitignore := fs.Bool("no-gitignore", false, "also scan files and folders that .gitignore excludes")
 	noDeps := fs.Bool("no-dependencies", false, "do not read dependency manifests and lock files")
@@ -330,6 +330,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	}
 	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn})
 	findings = append(findings, source.ConfigAlgorithms(list, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip})...)
+	source.MarkHybrid(findings, list, onSkip)
 	keyFindings, keyFiles := keyfiles.ScanFiles(list, keyfiles.Options{OnSkip: onSkip})
 	findings = append(findings, keyFindings...)
 	files += keyFiles

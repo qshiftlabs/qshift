@@ -30,7 +30,7 @@ type Config struct {
 	FailOn string `yaml:"fail-on"`
 	// DefaultIgnores false also scans test, vendor and similar folders
 	DefaultIgnores *bool `yaml:"default-ignores"`
-	// Tests true also scans test code; its findings are shown but not graded; the --tests flag wins
+	// Tests true also scans test and example code; its findings are shown but not graded; the --tests flag wins
 	Tests *bool `yaml:"tests"`
 	// Snippets false leaves the source lines out of every output; the --no-snippets flag wins
 	Snippets *bool `yaml:"snippets"`

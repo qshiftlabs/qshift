@@ -16,7 +16,7 @@ import (
 
 // Options control a walk.
 type Options struct {
-	// IgnoreDirs are folder names skipped anywhere below the root, matched case-insensitively; "*.tests" matches by suffix,
+	// IgnoreDirs are folder names skipped anywhere below the root, matched case-insensitively; "*.tests" matches by suffix, "test*" by prefix,
 	// and VersionedDirs matches folders named after a release (curl-8.23.0, boost_1_92_0), which hold a bundled copy
 	IgnoreDirs []string
 	// Exclude skips files and folders by their slash path relative to the root. It may be called
@@ -51,6 +51,8 @@ func List(root string, o Options) ([]File, error) {
 			l.versioned = true
 		} else if strings.HasPrefix(d, "*") {
 			l.suffixes = append(l.suffixes, strings.ToLower(d[1:]))
+		} else if strings.HasSuffix(d, "*") {
+			l.prefixes = append(l.prefixes, strings.ToLower(d[:len(d)-1]))
 		} else {
 			l.ignore[strings.ToLower(d)] = true
 		}
@@ -78,6 +80,7 @@ type lister struct {
 	o         Options
 	ignore    map[string]bool
 	suffixes  []string
+	prefixes  []string
 	versioned bool
 	sem       chan struct{}
 	wg        sync.WaitGroup
@@ -222,6 +225,11 @@ func (l *lister) ignored(name string) bool {
 	}
 	for _, s := range l.suffixes {
 		if strings.HasSuffix(lower, s) {
+			return true
+		}
+	}
+	for _, p := range l.prefixes {
+		if strings.HasPrefix(lower, p) {
 			return true
 		}
 	}

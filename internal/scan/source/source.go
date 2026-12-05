@@ -206,10 +206,11 @@ func IsTestFile(name string) bool {
 	return false
 }
 
-// TestDirs are the test folders among DefaultIgnoreDirs; "*tests" matches by suffix (jstests, mysql-test,
-// Foo.Tests, foo_test).
-var TestDirs = []string{"test", "tests", "__tests__", "testdata", "testsuite", "fixtures", "__fixtures__", "test-fixtures",
-	"*tests", "*-test", "*_test", "*.test"}
+// TestDirs are the test and example folders among DefaultIgnoreDirs; "*tests" matches by suffix (jstests,
+// mysql-test, Foo.Tests, foo_test), "test*" by prefix (testdata, test-ca, testhelpers, testing).
+var TestDirs = []string{"test*", "__tests__", "fixtures", "__fixtures__", "regress", "regression", "regressions",
+	"*tests", "*-test", "*_test", "*.test",
+	"examples", "_examples", "samples"}
 
 // OtherIgnoreDirs are the folders skipped by default that hold no project code: tools, dependencies, builds.
 var OtherIgnoreDirs = []string{
@@ -222,17 +223,17 @@ var OtherIgnoreDirs = []string{
 // DefaultIgnoreDirs are skipped unless Options.NoDefaultIgnores is set.
 var DefaultIgnoreDirs = append(append([]string{}, OtherIgnoreDirs...), TestDirs...)
 
-// TestReason marks findings in test code when test code is scanned with --tests: shown, not graded.
-const TestReason = "test code: shown, not graded"
+// TestReason marks findings in test and example code when it is scanned with --tests: shown, not graded.
+const TestReason = "test or example code: shown, not graded"
 
-// IsTestPath reports whether a slash path relative to the scan root is test code: a file in a test
-// folder, or a test file by its name.
+// IsTestPath reports whether a slash path relative to the scan root is test or example code: a file in
+// one of TestDirs, or a test file by its name.
 func IsTestPath(rel string) bool {
 	parts := strings.Split(rel, "/")
 	for _, d := range parts[:len(parts)-1] {
 		d = strings.ToLower(d)
 		for _, t := range TestDirs {
-			if t == d || strings.HasPrefix(t, "*") && strings.HasSuffix(d, t[1:]) {
+			if t == d || strings.HasPrefix(t, "*") && strings.HasSuffix(d, t[1:]) || strings.HasSuffix(t, "*") && strings.HasPrefix(d, t[:len(t)-1]) {
 				return true
 			}
 		}

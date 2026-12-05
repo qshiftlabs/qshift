@@ -22,8 +22,8 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
   --rules ./my-rules               # extra YAML rules
   --no-gitignore                   # also scan what .gitignore excludes (build output, bundles, caches)
   --staged                         # only the files staged for the next commit (git), for a pre-commit hook
-  --tests                          # also scan test code (the test folders and files below); its findings are shown, marked "test code", but not graded
-  --no-default-ignores             # also scan test and fixture folders and files (*_test.go, test_*.py, *.spec.ts, folders named test, tests or ending in tests, -test or _test, bundled release copies such as curl-8.23.0, ...), vendor, third_party, node_modules
+  --tests                          # also scan test and example code (the folders and files below); its findings are shown, marked "test or example code", but not graded
+  --no-default-ignores             # also scan test and fixture folders and files (*_test.go, test_*.py, *.spec.ts, folders whose name starts with test or ends in tests, -test or _test, regress, examples, samples, bundled release copies such as curl-8.23.0, ...), vendor, third_party, node_modules
   --no-dependencies                # skip dependency manifests and lock files
   --no-snippets                    # leave the lines of code out of every report and upload
   --config file.yml | --no-config  # default: .qshift.yml or .qshift.yaml in the scanned folder
@@ -231,7 +231,7 @@ Levels: `medium` for a version that cannot do the migration yet (for example `cr
 ```yaml
 profile: cnsa2          # or nist, eu
 fail-on: high           # exit 1 at this level or worse
-tests: false            # true also scans test code: shown, not graded
+tests: false            # true also scans test and example code: shown, not graded
 default-ignores: true   # false also scans test, vendor and similar folders
 gitignore: true         # false also scans what .gitignore files exclude
 snippets: true          # false leaves the lines of code out of every report and upload
@@ -314,6 +314,8 @@ On the weak cipher (CWE-327) and weak hash (CWE-328) test cases of the [OWASP Be
 | Weak hash | 129 | 107 | 129 | 0 | 0 |
 
 That is 100% precision and 100% recall in both categories. The first run found 55% of the weak ciphers and 69% of the weak hashes with no false alarms; the misses were calls split over two lines and algorithm names read from a `.properties` file, which qshift now follows. The benchmark has no post-quantum cases: it measures how well qshift finds what is weak today, not the quantum-vulnerable findings. Run it yourself with `scripts/owasp-benchmark.sh` (needs Go, git and Python 3).
+
+For the quantum-vulnerable findings there is no answer key, so we checked them by hand: 20 open-source projects in C, C#, Go, Java, JavaScript, Python and Rust (OpenSSH, SSH.NET, Bouncy Castle for C#, OpenIddict, Bitwarden server, Smallstep certificates, CIRCL, Gitea, Traefik, Vault, Keycloak, Spring Security, forge, jose, certbot, rustls, Vaultwarden and others), up to 8 random findings per project, 123 in all. The algorithm was right in all 123. 115 (93%) are real uses of RSA, ECC or Diffie-Hellman in the project's own code; the other 8 are in test code under folder names qshift does not know (`tap`, a test harness, a folder of test certificates). The first round found 81%: the misses were test and example folders (`regress`, `testhelpers`, `test-ca`, `examples`) and the classic half of hybrid schemes, which qshift now skips or reports as a note. This measures precision only: how many quantum-vulnerable uses qshift misses is not measured.
 
 ## Build
 

@@ -47,7 +47,7 @@ var mcpTools = []mcpTool{
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"path":    strProp("folder to scan, absolute or relative to where qshift runs"),
 			"profile": profileProp,
-			"tests":   map[string]any{"type": "boolean", "description": "also show findings in test code (not graded)"},
+			"tests":   map[string]any{"type": "boolean", "description": "also show findings in test and example code (not graded)"},
 			"staged":  map[string]any{"type": "boolean", "description": "only the files staged for the next git commit"},
 		}, "required": []string{"path"}},
 		Annotations: map[string]any{"readOnlyHint": true, "openWorldHint": false},
