@@ -21,6 +21,7 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
   --baseline FILE                  # findings in FILE do not count for --fail-on: CI fails only on new ones
   --rules ./my-rules               # extra YAML rules
   --no-gitignore                   # also scan what .gitignore excludes (build output, bundles, caches)
+  --staged                         # only the files staged for the next commit (git), for a pre-commit hook
   --tests                          # also scan test code (the test folders and files below); its findings are shown, marked "test code", but not graded
   --no-default-ignores             # also scan test and fixture folders and files (*_test.go, test_*.py, *.spec.ts, folders named test, tests or ending in tests, -test or _test, bundled release copies such as curl-8.23.0, ...), vendor, third_party, node_modules
   --no-dependencies                # skip dependency manifests and lock files
@@ -254,6 +255,20 @@ levels:                 # another level for matching findings, with the reason
 ```
 
 Patterns work as in `.gitignore`: a name without `/` matches at any depth, `**` spans folders, and a folder covers everything below it. `rule` is a rule id or a glob such as `dep-*`. Every `suppress` and `levels` entry needs a reason, and the reports show it (the HTML report under "Accepted by the team", SARIF as an external suppression). An entry that matches no finding prints a warning, so stale entries are noticed.
+
+## Pre-commit hook
+
+`qshift scan --staged --fail-on high` scans only the files staged for the next commit and fails when one of them has something weak today. With [pre-commit](https://pre-commit.com), add to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/qshiftlabs/qshift
+    rev: v0.2.10
+    hooks:
+      - id: qshift
+```
+
+Without pre-commit, put `qshift scan --staged --fail-on high` in `.git/hooks/pre-commit`.
 
 ## Baseline: fail only on new findings
 

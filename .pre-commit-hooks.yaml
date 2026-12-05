@@ -1,0 +1,6 @@
+# pre-commit hook (https://pre-commit.com): fails the commit when a staged file adds a weak-today finding.
+- id: qshift
+  name: qshift post-quantum readiness
+  entry: qshift scan --staged --fail-on high
+  language: golang
+  pass_filenames: false

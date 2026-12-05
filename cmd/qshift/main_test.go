@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -518,5 +519,35 @@ func TestScanTests(t *testing.T) {
 	//no default ignores: test code counts like any other code
 	if res := scan("--no-default-ignores", "--tests"); res.Grade != "D" {
 		t.Errorf("--no-default-ignores grade %s, want D", res.Grade)
+	}
+}
+
+func TestScanStaged(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"app/new.py": "import hashlib\nhashlib.md5(b'x')\n",
+		"app/old.py": "import hashlib\nhashlib.sha1(b'x')\n",
+	})
+	for _, args := range [][]string{{"init", "-q"}, {"add", "app/new.py"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"scan", dir, "--staged", "--format", "json"}, &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	var res scanOut
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 1 || res.Findings[0].Location.Path != "app/new.py" {
+		t.Errorf("staged scan: %+v", res.Findings)
+	}
+	if code := run([]string{"scan", t.TempDir(), "--staged"}, &out, &errOut); code != exitError {
+		t.Errorf("not a git repository: exit %d", code)
 	}
 }

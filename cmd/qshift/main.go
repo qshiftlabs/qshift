@@ -164,6 +164,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	noIgnores := fs.Bool("no-default-ignores", false, "also scan test, vendor, node_modules and similar folders")
 	tests := fs.Bool("tests", false, "also scan test code; its findings are shown but not graded")
+	staged := fs.Bool("staged", false, "scan only the files staged for the next commit (git), for a pre-commit hook")
 	noGitignore := fs.Bool("no-gitignore", false, "also scan files and folders that .gitignore excludes")
 	noDeps := fs.Bool("no-dependencies", false, "do not read dependency manifests and lock files")
 	noSnippets := fs.Bool("no-snippets", false, "leave the source lines out of every output (for uploads that must not contain code)")
@@ -277,7 +278,17 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	if !*noGitignore {
 		gitignore = ignore.New(root)
 	}
+	var stagedFiles, stagedDirs map[string]bool
+	if *staged {
+		if stagedFiles, stagedDirs, err = stagedPaths(root); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+	}
 	exclude := func(rel string, dir bool) bool {
+		if stagedFiles != nil && (dir && !stagedDirs[rel] || !dir && !stagedFiles[rel]) {
+			return true
+		}
 		return cfg.ExcludedPath(rel, dir) || (gitignore != nil && gitignore.Ignored(rel, dir))
 	}
 	skipped := map[string]bool{}
@@ -356,7 +367,9 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		res.Excluded = cfg.Ignore
 	}
 	if files == 0 {
-		res.Warnings = append(res.Warnings, "no files scanned: check the path, the ignore settings and .gitignore")
+		if !*staged {
+			res.Warnings = append(res.Warnings, "no files scanned: check the path, the ignore settings and .gitignore")
+		}
 	}
 	for _, w := range res.Warnings {
 		fmt.Fprintln(stderr, "warning: "+w)
