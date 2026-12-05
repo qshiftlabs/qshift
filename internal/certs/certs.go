@@ -74,10 +74,10 @@ func selfSigned(c *x509.Certificate) bool {
 	var sum []byte
 	switch c.SignatureAlgorithm {
 	case x509.SHA1WithRSA, x509.ECDSAWithSHA1:
-		s := sha1.Sum(c.RawTBSCertificate)
+		s := sha1.Sum(c.RawTBSCertificate) // qshift:ignore go-weak-hash checks an old certificate signature to report it
 		h, sum = crypto.SHA1, s[:]
 	case x509.MD5WithRSA:
-		s := md5.Sum(c.RawTBSCertificate)
+		s := md5.Sum(c.RawTBSCertificate) // qshift:ignore go-weak-hash checks an old certificate signature to report it
 		h, sum = crypto.MD5, s[:]
 	default:
 		return false
