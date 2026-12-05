@@ -306,6 +306,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn})
+	findings = append(findings, source.ConfigAlgorithms(list, source.Options{NoDefaultIgnores: *noIgnores, OnSkip: onSkip})...)
 	keyFindings, keyFiles := keyfiles.ScanFiles(list, keyfiles.Options{OnSkip: onSkip})
 	findings = append(findings, keyFindings...)
 	files += keyFiles

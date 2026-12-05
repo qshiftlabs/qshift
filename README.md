@@ -278,6 +278,17 @@ Suppressed findings stay in the report with their reason, so a reviewer can see 
 
 Rules are YAML files in `rules/<language>/`, embedded in the binary. A rule fires when the file contains one of `requires_import` and a line matches one of `patterns` but none of `not_patterns`. Comment lines are skipped. `downgrade` lowers the level for a recognizable safe use (for example `usedforsecurity=False`).
 
+## Accuracy
+
+On the weak cipher (CWE-327) and weak hash (CWE-328) test cases of the [OWASP Benchmark for Java 1.2](https://github.com/OWASP-Benchmark/BenchmarkJava), scored with its published answer key:
+
+| Category | Vulnerable cases | Safe cases | Found | Missed | False alarms |
+|---|---|---|---|---|---|
+| Weak cipher | 130 | 116 | 130 | 0 | 0 |
+| Weak hash | 129 | 107 | 129 | 0 | 0 |
+
+That is 100% precision and 100% recall in both categories. The first run found 55% of the weak ciphers and 69% of the weak hashes with no false alarms; the misses were calls split over two lines and algorithm names read from a `.properties` file, which qshift now follows. The benchmark has no post-quantum cases: it measures how well qshift finds what is weak today, not the quantum-vulnerable findings. Run it yourself with `scripts/owasp-benchmark.sh` (needs Go, git and Python 3).
+
 ## Build
 
 ```

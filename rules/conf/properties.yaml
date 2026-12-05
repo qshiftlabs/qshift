@@ -1,0 +1,27 @@
+id: conf-properties-weak-cipher
+language: conf
+description: Weak cipher set in an application settings file (.properties)
+match:
+  patterns:
+    - '(?i)^\s*[\w.\-]*(alg|algorithm|cipher|transformation|encrypt\w*|crypt\w*)[\w.\-]*\s*[=:]\s*(DESede|DES|TripleDES|3DES|RC4|ARCFOUR|RC2|Blowfish|PBEWith\w*(DES|RC2|RC4)\w*|PBEWithMD5\w*)\b'
+finding:
+  algorithm: DES/3DES/RC4/Blowfish
+  primitive: cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 symmetric encryption: AES-256."
+  fix: "Set it to AES/GCM/NoPadding with a 256-bit key (Jasypt: PBEWITHHMACSHA512ANDAES_256)."
+---
+id: conf-properties-weak-hash
+language: conf
+description: Weak hash set in an application settings file (.properties)
+match:
+  patterns:
+    - '(?i)^\s*[\w.\-]*(alg|algorithm|digest|hash)[\w.\-]*\s*[=:]\s*(MD2|MD4|MD5|SHA1|SHA-1|SHA)\s*$'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or weak hash, not allowed. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Set it to SHA-384 or SHA-512. If it is only a non-security checksum, mark the line with # qshift:ignore and the reason."

@@ -80,7 +80,7 @@ const ConfLanguage = "conf"
 // Config files by exact name, by extension, and every file in these folders.
 var (
 	confNames = map[string]bool{"sshd_config": true, "ssh_config": true, "caddyfile": true, "main.cf": true, "master.cf": true}
-	confExts  = map[string]bool{".conf": true, ".cnf": true, ".cfg": true, ".vhost": true}
+	confExts  = map[string]bool{".conf": true, ".cnf": true, ".cfg": true, ".vhost": true, ".properties": true}
 	confDirs  = map[string]bool{"sites-available": true, "sites-enabled": true, "conf.d": true, "conf-available": true, "conf-enabled": true,
 		"sshd_config.d": true, "ssh_config.d": true, "snippets": true}
 	//templates of config files (Ansible, Chef, Helm): nginx.conf.j2
@@ -104,6 +104,8 @@ func DisplayLanguage(rel, lang string) string {
 		return "TypeScript"
 	case ".kt", ".kts":
 		return "Kotlin"
+	case ".properties":
+		return "Java properties"
 	}
 	return langNames[lang]
 }
@@ -334,8 +336,20 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		if comments[i] {
 			continue
 		}
+		//a call whose arguments start on the next line: Cipher.getInstance(\n "DES/CBC/...")
+		joined := ""
+		if t := strings.TrimRight(line, " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
+			joined = t + strings.TrimSpace(lines[i+1])
+		}
 		for _, r := range active {
 			col := r.MatchLine(line)
+			text := line
+			if col < 0 && joined != "" {
+				//only matches that start on this line; the next line reports its own
+				if c := r.MatchLine(joined); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
+					col, text = c, joined
+				}
+			}
 			if col < 0 {
 				continue
 			}
@@ -358,14 +372,14 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				CNSA2:       r.Finding.CNSA2,
 				Fix:         r.Finding.Fix,
 				FixDocURL:   r.Finding.FixDoc,
-				Snippet:     Snippet(line),
+				Snippet:     Snippet(text),
 			}
 			f.KeySize = r.KeySize(keySizeWindow(lines, i, r))
 			if f.Level == model.LevelCritical && model.WeakKeySize(f.Algorithm, f.KeySize) {
 				f.Level = model.LevelHigh
 				f.Description += fmt.Sprintf(" (%d bits: weak today)", f.KeySize)
 			}
-			if lvl, note, ok := r.DowngradeFor(line); ok {
+			if lvl, note, ok := r.DowngradeFor(text); ok {
 				f.Level = lvl
 				f.Description += " (" + note + ")"
 			}
