@@ -271,6 +271,14 @@ repos:
 
 Without pre-commit, put `qshift scan --staged --fail-on high` in `.git/hooks/pre-commit`.
 
+## AI coding tools (MCP)
+
+`qshift mcp` is a Model Context Protocol server on stdin and stdout, so an AI coding tool can scan the project it works on, explain a finding and check a server. Tools: `scan` (a folder; profile, test code, staged files), `explain` (a rule id) and `probe` (live servers). It writes no files and runs on your computer; nothing goes to us. Add it in the MCP settings of your tool:
+
+```json
+{"mcpServers": {"qshift": {"command": "qshift", "args": ["mcp"]}}}
+```
+
 ## Baseline: fail only on new findings
 
 A project with many findings can still gate pull requests: record what is there today, commit the file, and let CI fail only when something new appears.
