@@ -22,6 +22,8 @@ type target struct {
 	addr   string // host:port
 }
 
+const maxParallelProbes = 16
+
 // default port per scheme
 var schemePorts = map[string]string{"tls": "443", "ssh": "22", tlsprobe.StartTLSSMTP: "25", tlsprobe.StartTLSIMAP: "143", tlsprobe.StartTLSPOP3: "110"}
 
@@ -74,6 +76,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	timeout := fs.Duration("timeout", 8*time.Second, "time limit per connection")
 	sni := fs.String("sni", "", "server name to send and check in the certificate (default: the host)")
+	nmapFile := fs.String("nmap", "", "also probe the TLS, mail and SSH ports an nmap XML file (nmap -sV -oX) lists as open")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -81,8 +84,8 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 		}
 		return exitError
 	}
-	if len(pos) == 0 {
-		fmt.Fprintln(stderr, "usage: qshift probe TARGET... (host[:port], tls://host:port, ssh://host[:port], smtp://, imap://, pop3://host[:port])")
+	if len(pos) == 0 && *nmapFile == "" {
+		fmt.Fprintln(stderr, "usage: qshift probe [--nmap FILE] TARGET... (host[:port], tls://host:port, ssh://host[:port], smtp://, imap://, pop3://host[:port])")
 		return exitError
 	}
 	profile, err := grade.ParseProfile(*profileName)
@@ -110,6 +113,23 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 		}
 		targets = append(targets, t)
 	}
+	if *nmapFile != "" {
+		more, err := nmapTargets(*nmapFile)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		if len(more) == 0 {
+			fmt.Fprintf(stderr, "%s: no open TLS, mail or SSH port\n", *nmapFile)
+			if len(targets) == 0 {
+				return exitError
+			}
+		}
+		targets = append(targets, more...)
+		if len(pos) == 0 {
+			pos = []string{*nmapFile}
+		}
+	}
 	set, err := loadRules("")
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -125,8 +145,12 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 	}
 	outs := make([]outcome, len(targets))
 	var wg sync.WaitGroup
+	//a big nmap file must not open hundreds of connections at once
+	limit := make(chan struct{}, maxParallelProbes)
 	for i, t := range targets {
 		wg.Go(func() {
+			limit <- struct{}{}
+			defer func() { <-limit }()
 			now := time.Now()
 			switch t.scheme {
 			case "ssh":

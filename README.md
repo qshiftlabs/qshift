@@ -30,6 +30,7 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
 qshift probe TARGET...             # live servers: host[:port] or tls://host:port (TLS, 443), ssh://host[:port],
                                    # mail through STARTTLS: smtp://, imap://, pop3://host[:port] (also host:25, :587, :143, :110)
   --timeout 8s --sni name          # plus the output, --profile and --fail-on flags of scan
+  --nmap scan.xml                  # also every open TLS, mail and SSH port of an nmap scan (nmap -sV -oX scan.xml ...)
 qshift explain RULE-ID             # what a finding means and how to fix it
 qshift diff OLD.json NEW.json      # what is new, what is fixed, better or worse (--fail-on LEVEL for new findings)
 qshift rules list [--language python]
