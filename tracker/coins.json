@@ -1,0 +1,16 @@
+{
+  "comment": "Coins and the tracked repos of their node software, for the coin API on qshiftlabs.com/api. The first client is the main one: its grade is the coin's grade. Every repo here must be in projects.json.",
+  "coins": [
+    { "symbol": "BTC", "name": "Bitcoin", "coingecko": "bitcoin", "clients": ["bitcoin/bitcoin"] },
+    { "symbol": "ETH", "name": "Ethereum", "coingecko": "ethereum", "clients": ["ethereum/go-ethereum", "NethermindEth/nethermind", "paradigmxyz/reth", "OffchainLabs/prysm", "sigp/lighthouse"] },
+    { "symbol": "SOL", "name": "Solana", "coingecko": "solana", "clients": ["anza-xyz/agave"] },
+    { "symbol": "DOGE", "name": "Dogecoin", "coingecko": "dogecoin", "clients": ["dogecoin/dogecoin"] },
+    { "symbol": "SUI", "name": "Sui", "coingecko": "sui", "clients": ["MystenLabs/sui"] },
+    { "symbol": "LTC", "name": "Litecoin", "coingecko": "litecoin", "clients": ["litecoin-project/litecoin"] },
+    { "symbol": "XMR", "name": "Monero", "coingecko": "monero", "clients": ["monero-project/monero"] },
+    { "symbol": "APT", "name": "Aptos", "coingecko": "aptos", "clients": ["aptos-labs/aptos-core"] },
+    { "symbol": "ATOM", "name": "Cosmos Hub", "coingecko": "cosmos", "clients": ["cosmos/cosmos-sdk"], "note": "Graded from the Cosmos SDK, the framework the Cosmos Hub node is built on." },
+    { "symbol": "ZEC", "name": "Zcash", "coingecko": "zcash", "clients": ["ZcashFoundation/zebra"] },
+    { "symbol": "NXS", "name": "Nexus", "clients": ["Nexusoft/LLL-TAO"] }
+  ]
+}

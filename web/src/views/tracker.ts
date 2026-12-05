@@ -73,6 +73,7 @@ export function trackerCategoryPage(cp: CategoryPage, entries: TrackerEntry[], s
   <p class="small"><a href="/open-source">Open source</a></p>
   <h1>Post-quantum readiness of ${cp.title}</h1>
   <p class="lead">${cp.intro}</p>
+  ${cp.id === "chains" ? html`<p class="small">Coin grades for listings and wallets, by ticker symbol: <a href="/api">the free API</a>.</p>` : ""}
   <section class="panel os-sum">
     <div class="os-stats">
       <div><b>${sum.graded}</b><span>${plural(sum.graded, "project", "projects")} graded</span></div>
@@ -189,7 +190,7 @@ export function trackerPage(entries: TrackerEntry[], card: string | null = null)
 </section>`;
   })}
   <section class="os-more">
-    <p>The list and the workflow that scans it are in the <a href="https://github.com/qshiftlabs/qshift/tree/main/tracker">qshift repository</a>. To suggest a project, write to <a href="mailto:${contactEmail}">${contactEmail}</a>. The data is also at <a href="/open-source.json">/open-source.json</a>, and every project has a <a href="/badges">badge, a grade icon and a JSON answer</a> for other sites. See also <a href="/top-sites">the post-quantum readiness of the top websites</a>.</p>
+    <p>The list and the workflow that scans it are in the <a href="https://github.com/qshiftlabs/qshift/tree/main/tracker">qshift repository</a>. To suggest a project, write to <a href="mailto:${contactEmail}">${contactEmail}</a>. The data is also at <a href="/open-source.json">/open-source.json</a>, and the <a href="/api">free API</a> gives every project and coin as JSON, with a badge and a grade icon for other sites. See also <a href="/top-sites">the post-quantum readiness of the top websites</a>.</p>
     <p><a class="btn pri" href="/check">Check your own server</a> <a class="btn" href="/#how">Scan your own code</a></p>
   </section>
 </main>
@@ -252,7 +253,7 @@ ${priorities.map((pr) => {
 ${ready.length ? html`<section class="panel os-prio"><h2>Already post-quantum or strong enough</h2>${groupList(p.repo, r.commit_sha, ready)}</section>` : ""}
 ${noCryptoFound(r) ? html`<section class="panel"><p><b>No cryptography found, so no grade.</b> qshift found no cryptographic code, library or setting it knows in this project. That does not prove there is none: the project may use a library qshift does not read yet.</p></section>` : groups.length ? "" : html`<section class="panel"><p>No cryptography found that is weak today, quantum-vulnerable or below the profile.</p></section>`}
 ${d.history.length > 1 ? html`<section class="panel os-prio"><h2>Earlier scans</h2><table class="compact"><tbody>${d.history.map((h) => html`<tr><td>${gradePill(h.grade)}</td><td>${fmtDate(h.scanned_at)}</td><td><code>${h.commit_sha.slice(0, 10)}</code></td></tr>`)}</tbody></table></section>` : ""}
-<section class="panel os-badge"><h2>Badge for this project</h2><p class="muted">Show this grade on a site, in a list or in a README; it follows the weekly scan. Data and more on <a href="/badges">badges and data</a>.</p>${badgeBlock(p.repo)}</section>`
+<section class="panel os-badge"><h2>Badge for this project</h2><p class="muted">Show this grade on a site, in a list or in a README; it follows the weekly scan. The same grade as data: <a href="/api">the free API</a>.</p>${badgeBlock(p.repo)}</section>`
     : html`<section class="panel"><p>Not scanned yet. The tracker runs every week.</p></section>`;
   return page(
     `${p.name}: post-quantum readiness - QShift Labs`,

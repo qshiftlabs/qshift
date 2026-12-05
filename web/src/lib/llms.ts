@@ -81,7 +81,7 @@ Without installing anything, the user can also open ${site}/check and enter the 
 
 ## Grades of open-source projects
 
-The tracker at ${site}/open-source scans well-known open-source projects every week. \`${site}/api/v1/projects/OWNER/REPO\` answers one project as JSON (grade, counts, scan date, page, badge); \`${site}/api/v1/projects\` lists all. Badge: \`${site}/open-source/OWNER/REPO/badge.svg\` (\`?style=icon\` for a small grade icon). Free, no key; details at ${site}/badges.
+The tracker at ${site}/open-source scans well-known open-source projects every week. \`${site}/api/v1/projects/OWNER/REPO\` answers one project as JSON (grade, counts, scan date, page, badge); \`${site}/api/v1/projects\` lists all. By coin: \`${site}/api/v1/coins/BTC\` (symbol or CoinGecko id; \`${site}/api/v1/coins?ids=BTC,ETH\` for several). Badges: \`${site}/open-source/OWNER/REPO/badge.svg\` and \`${site}/coins/BTC/badge.svg\` (\`?style=icon\` for a small grade icon). Free, no key; details at ${site}/api. Common questions: ${site}/faq.
 
 ## Do not
 

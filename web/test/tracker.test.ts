@@ -122,12 +122,27 @@ describe("open-source tracker", () => {
     const missing = await req("/api/v1/projects/nobody/nothing");
     expect(missing.status).toBe(404);
     expect(await missing.json()).toMatchObject({ error: "not tracked" });
-    const all = (await (await req("/api/v1/projects")).json()) as { docs: string; projects: { repo: string; icon: string }[] };
+    const all = (await (await req("/api/v1/projects")).json()) as { projects: { repo: string; icon: string }[] };
     expect(all.projects.length).toBe(trackedProjects.length);
     expect(all.projects.find((p) => p.repo === "bitcoin/bitcoin")?.icon).toBe(`${base}/open-source/bitcoin/bitcoin/badge.svg?style=icon`);
-    const docs = await (await req("/badges")).text();
-    expect(docs).toContain("/api/v1/projects/bitcoin/bitcoin");
-    expect(docs).toContain("[![PQC readiness](https://qshiftlabs.com/open-source/bitcoin/bitcoin/badge.svg)](https://qshiftlabs.com/open-source/bitcoin/bitcoin)");
+    expect((await req("/badges")).headers.get("Location")).toBe("/api");
+    const coin = (await (await req("/api/v1/coins/btc")).json()) as Record<string, unknown>;
+    expect(coin).toMatchObject({ symbol: "BTC", coingecko: "bitcoin", grade: "C", mainClient: "bitcoin/bitcoin", badge: `${base}/coins/BTC/badge.svg` });
+    expect(((await (await req("/api/v1/coins/bitcoin")).json()) as { symbol: string }).symbol).toBe("BTC");
+    const some = (await (await req("/api/v1/coins?ids=BTC,ETH,NOPE")).json()) as { coins: { symbol: string; grade: string | null; clients: unknown[] }[]; notTracked: string[] };
+    expect(some.coins.map((x) => x.symbol)).toEqual(["BTC", "ETH"]);
+    expect(some.coins[1]?.grade).toBeNull();
+    expect(some.coins[1]?.clients.length).toBeGreaterThan(1);
+    expect(some.notTracked).toEqual(["NOPE"]);
+    expect((await req(`/api/v1/coins?ids=${Array(101).fill("BTC").join(",")}`)).status).toBe(400);
+    expect((await req("/api/v1/coins/NOPE")).status).toBe(404);
+    const coinSvg = await (await req("/coins/BTC/badge.svg")).text();
+    expect(coinSvg).toContain("PQC readiness of Bitcoin (BTC): grade C");
+    expect((await req("/coins/NOPE/badge.svg")).status).toBe(404);
+    const docs = await (await req("/api")).text();
+    expect(docs).toContain("/api/v1/coins?ids=BTC,ETH,solana");
+    expect(docs).toContain("/api/v1/projects/OWNER/REPO");
+    expect(docs).toContain("https://qshiftlabs.com/coins/BTC/badge.svg?style=icon");
     expect(docs).not.toMatch(/certified|compliant|quantum.safe/i);
     expect(text).toContain("Badge for this project");
 
@@ -443,5 +458,33 @@ describe("open-source tracker", () => {
 
   it("answers 404 for projects not on the list", async () => {
     expect((await req("/open-source/someone/else")).status).toBe(404);
+  });
+});
+
+describe("coins and questions", () => {
+  it("maps every coin to tracked repos, without duplicate ids", async () => {
+    const { coins } = await import("../src/lib/coins");
+    const repos = new Set(trackedProjects.map((p) => p.repo));
+    const ids = new Set<string>();
+    for (const c of coins) {
+      expect(c.clients.length, c.symbol).toBeGreaterThan(0);
+      for (const r of c.clients) expect(repos.has(r), `${c.symbol} ${r}`).toBe(true);
+      const own = new Set([c.symbol.toLowerCase(), c.coingecko].filter(Boolean) as string[]);
+      for (const id of own) expect(ids.has(id), id).toBe(false);
+      for (const id of own) ids.add(id);
+    }
+  });
+
+  it("serves the questions page with every answer linked from the list", async () => {
+    const r = await req("/faq");
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    for (const id of ["grades", "checksum", "bitcoin", "accuracy", "audit", "api", "price"]) {
+      expect(text).toContain(`href="#${id}"`);
+      expect(text).toContain(`id="${id}"`);
+    }
+    expect(text).toContain("$49 a month");
+    expect(text).not.toMatch(/certified|certification|compliant|quantum.safe|approved/i);
+    expect(await (await req("/")).text()).toContain('href="/faq"');
   });
 });

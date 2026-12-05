@@ -43,17 +43,17 @@ export interface TrackerBadge {
 }
 
 /** what the badges of a tracker project show */
-export function trackerBadge(e: TrackerEntry | undefined, now = Date.now()): TrackerBadge {
+export function trackerBadge(e: TrackerEntry | undefined, now = Date.now(), shownName = e?.name): TrackerBadge {
   if (!e) return { value: "not tracked", short: "?", color: greyBadge, title: "PQC readiness: not on the QShift Labs tracker" };
   const r = e.row;
-  if (!r) return { value: "not scanned", short: "?", color: greyBadge, title: `PQC readiness of ${e.name}: not scanned yet` };
+  if (!r) return { value: "not scanned", short: "?", color: greyBadge, title: `PQC readiness of ${shownName}: not scanned yet` };
   const when = new Date(r.scanned_at).toISOString().slice(0, 10);
-  if (noCryptoFound(r)) return { value: "no crypto found", short: "?", color: greyBadge, title: `PQC readiness of ${e.name}: no cryptography found, so no grade (scanned ${when})` };
+  if (noCryptoFound(r)) return { value: "no crypto found", short: "?", color: greyBadge, title: `PQC readiness of ${shownName}: no cryptography found, so no grade (scanned ${when})` };
   const stale = now - r.scanned_at > staleTrackerDays * 86400000;
   return {
     value: r.grade,
     short: r.grade,
     color: stale ? greyBadge : (gradeColor[r.grade] ?? greyBadge),
-    title: `PQC readiness of ${e.name}: grade ${r.grade} against ${profileNames[r.profile as Profile] ?? r.profile}, scanned ${when}${stale ? ", an old scan" : ""}`,
+    title: `PQC readiness of ${shownName}: grade ${r.grade} against ${profileNames[r.profile as Profile] ?? r.profile}, scanned ${when}${stale ? ", an old scan" : ""}`,
   };
 }

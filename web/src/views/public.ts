@@ -13,7 +13,7 @@ const googleIcon =
   '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>';
 
 const siteLinks = () =>
-  html`<a href="/check">Check a server</a><a href="/open-source">Open source</a><a href="/top-sites">Top sites</a><a href="/verify">Check a grade</a><a href="/#how">How it works</a><a href="/#deadlines">CNSA 2.0 dates</a><a href="/pricing">Pricing</a>`;
+  html`<a href="/check">Check a server</a><a href="/open-source">Open source</a><a href="/top-sites">Top sites</a><a href="/api">API</a><a href="/#deadlines">CNSA 2.0 dates</a><a href="/faq">FAQ</a><a href="/pricing">Pricing</a>`;
 
 //on phones the links fold into a menu that needs no script: details opens and closes it
 export function publicBar(): H {
@@ -30,7 +30,7 @@ export function publicBar(): H {
 }
 
 export function footer(): H {
-  return html`<footer class="wrap foot-site"><span>QShift Labs</span><nav aria-label="Legal"><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav><span>qshift is open source under Apache-2.0</span></footer>`;
+  return html`<footer class="wrap foot-site"><span>QShift Labs</span><nav aria-label="More"><a href="/verify">Check a grade</a><a href="/api">API</a><a href="/faq">FAQ</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav><span>qshift is open source under Apache-2.0</span></footer>`;
 }
 
 const prompt = (text: string) => text.replace("{url}", `${siteUrl}/llms.txt`);
@@ -97,7 +97,7 @@ export function pricingPage(teamCheckout = false): H {
   <h1>Pricing</h1>
   <p class="lead">The scanner is free and open source. The dashboard, the server check and the badges are free too. Team adds a customer pack for security questionnaires, your colleagues and a daily check of your servers.</p>
   <div class="plans">
-    <section class="panel plan"><h2>Free</h2><p class="price">$0</p><ul><li>qshift command line tool and GitHub Action</li><li>Dashboard with grades and history</li><li>Free server check</li><li>Readiness badge and signed statement for your README</li><li>Readiness report to print or save as a PDF</li></ul><a class="btn pri" href="/login">Start free</a></section>
+    <section class="panel plan"><h2>Free</h2><p class="price">$0</p><ul><li>qshift command line tool and GitHub Action</li><li>Dashboard with grades and history</li><li>Free server check</li><li>Readiness badge and signed statement for your README</li><li>Readiness report to print or save as a PDF</li><li><a href="/api">API and badges</a> with the grades of coins and open-source projects</li></ul><a class="btn pri" href="/login">Start free</a></section>
     <section class="panel plan"><h2>Team</h2><p class="price">$${teamPrice} <span class="muted small">/ month</span></p><ul><li>Everything in Free</li><li>A customer pack: readiness report, migration plan, crypto inventory (CBOM) and draft questionnaire answers in one download</li><li>Up to ${maxMembers} people in one workspace</li><li>Daily monitoring of up to ${maxServers} servers, with mail alerts when something gets worse</li><li>Billed monthly through Paddle, cancel any time</li><li>Full refund within 30 days, see the <a href="/refunds">refund policy</a></li></ul>${teamCheckout
       ? html`<a class="btn pri" href="/app/settings#plan">Upgrade to Team</a>`
       : html`<p>Team: write to <a href="mailto:${contactEmail}">${contactEmail}</a></p>`}</section>

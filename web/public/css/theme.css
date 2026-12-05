@@ -474,3 +474,5 @@ svg.bars rect.wk{opacity:.4}
 .badge-list{width:auto}.badge-list td{vertical-align:middle}.badge-list td:first-child{width:1%;padding-right:14px}.badge-list img{display:block}
 .badges-page .codebox pre,.os-badge .codebox pre{white-space:pre-wrap;word-break:break-all}
 .badges-page .panel ul{margin:8px 0 8px 20px;display:flex;flex-direction:column;gap:4px}
+.faq .faq-item{scroll-margin-top:16px}.faq .faq-item h2{font-size:18px;margin-bottom:8px}.faq .faq-item p+p{margin-top:8px}.faq-toc ul{margin:0 0 0 18px;display:flex;flex-direction:column;gap:4px}.faq-grades td{vertical-align:top}.faq-grades td:first-child{width:1%;padding-right:12px}
+.foot-site nav{flex-wrap:wrap}

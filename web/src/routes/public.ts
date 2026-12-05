@@ -17,7 +17,9 @@ import { contactPage, privacyPage, refundsPage, termsPage } from "../views/legal
 import { confirmFollow, followOf, setWeekly, startFollow, stopFollow } from "../lib/follow";
 import { categoryBySlug, categoryPages, hasCategoryCard, loadCategoryCard, loadCategorySummary, loadTrackedProject, loadTracker, loadTrackerCard, projectOf, trackedProjects } from "../lib/tracker";
 import { projectJson, trackedProjectPage, trackerCategoryPage, trackerFindingsPage, trackerJson, trackerPage } from "../views/tracker";
-import { badgesPage } from "../views/badges";
+import { apiPage } from "../views/badges";
+import { faqPage } from "../views/faq";
+import { coinJson, coinOf, coins, maxCoinsPerCall } from "../lib/coins";
 import { badgeSvg, gradeColor, greyBadge, iconSvg, trackerBadge } from "../lib/badge";
 import { edgeCacheSeconds } from "../lib/edgecache";
 import { loadSurvey } from "../lib/survey";
@@ -151,18 +153,51 @@ publicRoutes.get("/open-source/:owner/:repo/badge.svg", async (c) => {
 
 publicRoutes.get("/api/v1/projects", async (c) => {
   c.header("Access-Control-Allow-Origin", "*");
-  return c.json({ docs: `${siteUrl}/badges`, ...trackerJson(await loadTracker(c.env), c.env.APP_URL) });
+  return c.json({ docs: `${siteUrl}/api`, ...trackerJson(await loadTracker(c.env), c.env.APP_URL) });
 });
 
 publicRoutes.get("/api/v1/projects/:owner/:repo", async (c) => {
   c.header("Access-Control-Allow-Origin", "*");
   const p = projectOf(`${c.req.param("owner")}/${c.req.param("repo")}`);
   const e = p && (await loadTracker(c.env)).find((x) => x.repo === p.repo);
-  if (!e) return c.json({ error: "not tracked", list: `${siteUrl}/api/v1/projects`, docs: `${siteUrl}/badges` }, 404);
-  return c.json({ docs: `${siteUrl}/badges`, ...projectJson(e, c.env.APP_URL), recentGrades: e.history });
+  if (!e) return c.json({ error: "not tracked", list: `${siteUrl}/api/v1/projects`, docs: `${siteUrl}/api` }, 404);
+  return c.json({ docs: `${siteUrl}/api`, ...projectJson(e, c.env.APP_URL), recentGrades: e.history });
 });
 
-publicRoutes.get("/badges", async (c) => c.html(badgesPage(await loadTracker(c.env))));
+//coins: the grade of a coin is the grade of its main node software
+publicRoutes.get("/coins/:id/badge.svg", async (c) => {
+  const coin = coinOf(c.req.param("id"));
+  if (!coin) return c.notFound();
+  const b = trackerBadge((await loadTracker(c.env)).find((e) => e.repo === coin.clients[0]), Date.now(), `${coin.name} (${coin.symbol})`);
+  c.header("Content-Type", "image/svg+xml; charset=utf-8");
+  c.header("Cache-Control", `public, max-age=${edgeCacheSeconds}`);
+  c.header("Access-Control-Allow-Origin", "*");
+  return c.body(c.req.query("style") === "icon" ? iconSvg(b.short, b.color, b.title) : badgeSvg("PQC readiness", b.value, b.color, b.title));
+});
+
+publicRoutes.get("/api/v1/coins", async (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  const ids = (c.req.query("ids") ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (ids.length > maxCoinsPerCall) return c.json({ error: `at most ${maxCoinsPerCall} ids per call` }, 400);
+  const entries = await loadTracker(c.env);
+  const picked = ids.length ? ids.map((id) => ({ id, coin: coinOf(id) })) : coins.map((coin) => ({ id: coin.symbol, coin }));
+  return c.json({
+    docs: `${siteUrl}/api`,
+    coins: picked.filter((x) => x.coin).map((x) => coinJson(x.coin!, entries, c.env.APP_URL)),
+    ...(picked.some((x) => !x.coin) ? { notTracked: picked.filter((x) => !x.coin).map((x) => x.id) } : {}),
+  });
+});
+
+publicRoutes.get("/api/v1/coins/:id", async (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  const coin = coinOf(c.req.param("id"));
+  if (!coin) return c.json({ error: "not tracked", list: `${siteUrl}/api/v1/coins`, docs: `${siteUrl}/api` }, 404);
+  return c.json({ docs: `${siteUrl}/api`, ...coinJson(coin, await loadTracker(c.env), c.env.APP_URL) });
+});
+
+publicRoutes.get("/api", async (c) => c.html(apiPage(await loadTracker(c.env))));
+publicRoutes.get("/badges", (c) => c.redirect("/api", 301));
+publicRoutes.get("/faq", (c) => c.html(faqPage()));
 
 publicRoutes.get("/open-source/:owner/:repo", async (c) => {
   const d = await loadTrackedProject(c.env, `${c.req.param("owner")}/${c.req.param("repo")}`);
@@ -184,7 +219,7 @@ publicRoutes.get("/robots.txt", (c) =>
   c.text(`User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /auth\nDisallow: /dev\n\nSitemap: ${siteUrl}/sitemap.xml\n`),
 );
 
-const sitemapPages = ["/", "/check", "/open-source", "/open-source/findings", "/badges", "/top-sites", "/verify", "/pricing", "/contact", "/privacy", "/terms", "/refunds"];
+const sitemapPages = ["/", "/check", "/open-source", "/open-source/findings", "/api", "/faq", "/top-sites", "/verify", "/pricing", "/contact", "/privacy", "/terms", "/refunds"];
 
 publicRoutes.get("/sitemap.xml", async (c) => {
   const badges = await c.env.DB.prepare(
