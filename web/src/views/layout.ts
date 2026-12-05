@@ -119,7 +119,7 @@ export const levelLabel: Record<string, string> = { critical: "Quantum-vulnerabl
 /** the order findings are listed in: weak today first, since it caps the grade at D or F */
 export const levelOrder = ["high", "critical", "medium", "info", "ok", "waiting"];
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** a finding's heading: the algorithm, or for a note the rule's own sentence, starting with a capital */
 export function findingTitle(f: { level: string; algorithm: string; rule_id: string; key_size?: number; description?: string }): string {

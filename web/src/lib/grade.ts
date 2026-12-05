@@ -166,3 +166,17 @@ export function gradeReason(c: Counts, profile: Profile = "cnsa2", g: Grade = gr
 export function plural(n: number, one: string, many: string): string {
   return n === 1 ? one : many;
 }
+
+/** what a public-key use is for, from its primitive; "" for ciphers, hashes and the rest (Go model.PurposeOf) */
+export function purposeOf(primitive: string): string {
+  const kx = primitive.includes("key-agreement") || primitive.includes("kem");
+  const sig = primitive.includes("signature");
+  return kx && sig ? "key exchange or signature" : kx ? "key exchange" : sig ? "signature" : "";
+}
+
+/** what the purpose means for a quantum-vulnerable use (Go model.PurposeNote) */
+export const purposeNote: Record<string, string> = {
+  "key exchange": "data recorded today can be decrypted once a quantum computer exists: change these first",
+  signature: "can be forged only once a quantum computer exists; recorded data stays safe",
+  "key exchange or signature": "used for key exchange, data recorded today can be decrypted later: check how the code uses it",
+};

@@ -417,6 +417,7 @@ type outputOpts struct {
 
 // emit writes the result in the asked formats and returns the exit code
 func emit(res *model.ScanResult, set *rules.Set, o outputOpts, stdout, stderr io.Writer) int {
+	model.SetPurposes(res.Findings)
 	var err error
 	switch o.format {
 	case "text":

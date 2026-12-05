@@ -79,21 +79,23 @@ func (l Location) String() string {
 
 // Finding is one use of cryptography found by a scanner.
 type Finding struct {
-	RuleID         string   `json:"ruleId"`
-	Kind           string   `json:"kind"`
-	Location       Location `json:"location"`
-	Algorithm      string   `json:"algorithm"`
-	Primitive      string   `json:"primitive,omitempty"`
-	KeySize        int      `json:"keySize,omitempty"`
-	Level          Level    `json:"level"`
-	Confidence     string   `json:"confidence,omitempty"`
-	Description    string   `json:"description,omitempty"`
-	CNSA2          string   `json:"cnsa2,omitempty"`
-	Fix            string   `json:"fix,omitempty"`
-	FixDocURL      string   `json:"fixDocUrl,omitempty"`
-	Snippet        string   `json:"snippet,omitempty"`
-	Suppressed     bool     `json:"suppressed,omitempty"`
-	SuppressReason string   `json:"suppressReason,omitempty"`
+	RuleID    string   `json:"ruleId"`
+	Kind      string   `json:"kind"`
+	Location  Location `json:"location"`
+	Algorithm string   `json:"algorithm"`
+	Primitive string   `json:"primitive,omitempty"`
+	// Purpose is key exchange, signature or both, for public-key uses (PurposeOf)
+	Purpose        string `json:"purpose,omitempty"`
+	KeySize        int    `json:"keySize,omitempty"`
+	Level          Level  `json:"level"`
+	Confidence     string `json:"confidence,omitempty"`
+	Description    string `json:"description,omitempty"`
+	CNSA2          string `json:"cnsa2,omitempty"`
+	Fix            string `json:"fix,omitempty"`
+	FixDocURL      string `json:"fixDocUrl,omitempty"`
+	Snippet        string `json:"snippet,omitempty"`
+	Suppressed     bool   `json:"suppressed,omitempty"`
+	SuppressReason string `json:"suppressReason,omitempty"`
 	// SuppressedBy names the config file of a suppression; empty for an inline suppression comment
 	SuppressedBy string `json:"suppressedBy,omitempty"`
 	// WaitingOn names who must act first when no fix exists yet, as in "public certificate authorities

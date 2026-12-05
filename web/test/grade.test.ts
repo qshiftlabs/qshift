@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import shared from "../../testdata/grade/cases.json";
-import { countFindings, emptyCounts, euAgreed, gradeOf, levelFor, nextStep, nistApproved, parseProfile, worstGrade, type Counts, type Level, type Profile } from "../src/lib/grade";
+import { countFindings, emptyCounts, euAgreed, gradeOf, levelFor, nextStep, nistApproved, parseProfile, purposeNote, purposeOf, worstGrade, type Counts, type Level, type Profile } from "../src/lib/grade";
 
 describe("grade (shared cases with the scanner)", () => {
   it("names NIST standardized post-quantum algorithms like the scanner", () => {
@@ -57,5 +57,17 @@ describe("grade helpers", () => {
     expect(parseProfile("nist")).toBe("nist");
     expect(parseProfile("fips")).toBeNull();
     expect(parseProfile(3)).toBeNull();
+  });
+});
+
+describe("purposeOf", () => {
+  it("matches the Go labels", () => {
+    expect(purposeOf("key-agreement")).toBe("key exchange");
+    expect(purposeOf("kem")).toBe("key exchange");
+    expect(purposeOf("signature")).toBe("signature");
+    expect(purposeOf("signature-or-key-agreement")).toBe("key exchange or signature");
+    expect(purposeOf("kem-or-signature")).toBe("key exchange or signature");
+    expect(purposeOf("hash")).toBe("");
+    for (const p of ["key exchange", "signature", "key exchange or signature"]) expect(purposeNote[p]).toBeTruthy();
   });
 });

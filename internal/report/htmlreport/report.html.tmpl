@@ -145,6 +145,7 @@ a{color:var(--brand)}
     <div>
       <h3>{{.Description}}{{if .Algorithm}}<span class="alg">{{.Algorithm}}</span>{{end}}</h3>
       {{if .CNSA2}}<p class="small">{{.CNSA2}}</p>{{end}}
+      {{if .Purpose}}<p class="small"><strong>{{.Purpose}}</strong>: {{.PurposeNote}}</p>{{end}}
       {{if .Fix}}<p class="fix"><b>Fix:</b> {{.Fix}}{{if .FixURL}} <a href="{{.FixURL}}">Guide</a>{{end}}</p>{{end}}
       <ul class="places">{{range .Places}}<li>{{.}}</li>{{end}}</ul>
       {{if .More}}<p class="more">and {{.More}} more (all of them are in the JSON and SARIF output)</p>{{end}}

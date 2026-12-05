@@ -2,14 +2,14 @@ import { html, raw } from "hono/html";
 import deadlines from "../../../deadlines/milestones.json";
 import type { User, Workspace } from "../env";
 import { badgeDays, dayMs } from "../lib/admin";
-import { grades, nextStep, plural, profileNames, waits, type Counts, type Grade, type Level, type Profile } from "../lib/grade";
+import { grades, nextStep, plural, profileNames, purposeNote, purposeOf, waits, type Counts, type Grade, type Level, type Profile } from "../lib/grade";
 import { safeDocUrl } from "../lib/ingest";
 import type { FindingRow, Overview, RepoSummary, ScanRow } from "../lib/queries";
 import { asAssurance } from "../lib/attest";
 import { verifiedWorkflow, verifiedWorkflowTag } from "../lib/github";
 import type { Checkout, Subscription } from "../lib/billing";
 import { peopleSection, planSection, workspacesSection, type InviteRow, type MemberRow } from "./team";
-import { ago, appShell, findingTitle, fmtDate, gradePill, gradeSpark, keepEnd, levelLabel, levelOrder, type H, type NavItem } from "./layout";
+import { ago, appShell, capital, findingTitle, fmtDate, gradePill, gradeSpark, keepEnd, levelLabel, levelOrder, type H, type NavItem } from "./layout";
 
 export const appNav: NavItem[] = [
   { href: "/app", label: "Overview" },
@@ -337,6 +337,7 @@ function findingItem(f: FindingRow, open: boolean): H {
     ${f.snippet ? html`<pre class="snippet">${f.snippet}</pre>` : ""}
     <p>${f.level === "info" && f.description ? `Found: ${f.algorithm || f.rule_id}${f.key_size ? ` ${f.key_size}` : ""}.` : f.description}</p>
     ${f.level === "info" ? html`<p class="muted">A note only: it does not change the grade.</p>` : ""}
+    ${f.level === "critical" && !waiting && purposeOf(f.primitive ?? "") ? html`<p class="muted"><b>${capital(purposeOf(f.primitive ?? ""))}</b>: ${purposeNote[purposeOf(f.primitive ?? "")]}.</p>` : ""}
     ${waiting ? html`<p class="muted">Waiting on ${f.waiting_on}: nobody can fix this yet, so it does not lower the grade.</p>` : ""}
     ${f.fix ? html`<p class="to"><b>${waiting ? "What to do" : "Fix"}:</b> ${f.fix}</p>` : ""}
     ${f.suppressed ? html`<p class="muted">Ignored in code: ${f.suppress_reason}</p>` : !fixable ? "" : html`<p class="muted small">Not a problem here? Add <code>qshift:ignore ${f.rule_id} your reason</code> as a comment on that line.</p>`}

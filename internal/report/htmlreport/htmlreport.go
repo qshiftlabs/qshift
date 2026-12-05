@@ -67,6 +67,8 @@ type group struct {
 	Fix         string
 	FixURL      string
 	CNSA2       string
+	Purpose     string
+	PurposeNote string
 	Places      []string
 	More        int
 	Total       int
@@ -199,6 +201,9 @@ func Write(w io.Writer, res *model.ScanResult, o Options) error {
 		g := byArea[a][key]
 		if g == nil {
 			g = &group{levelInfo: info, RuleID: f.RuleID, Algorithm: algName(f), Description: f.Description, Fix: f.Fix, FixURL: f.FixDocURL, CNSA2: f.CNSA2}
+			if p := model.PurposeOf(f.Primitive); p != "" && f.Level == model.LevelCritical {
+				g.Purpose, g.PurposeNote = p, model.PurposeNote(p)
+			}
 			//server findings already name their algorithms in the sentence
 			if f.Algorithm != "" && strings.Contains(f.Description, f.Algorithm) {
 				g.Algorithm = ""

@@ -98,6 +98,9 @@ func writeGroup(w io.Writer, title string, group []model.Finding) {
 		if f.Kind != model.KindSource && f.Description != "" {
 			fmt.Fprintf(w, "      %s\n", Clean(f.Description))
 		}
+		if p := model.PurposeOf(f.Primitive); p != "" && f.Level == model.LevelCritical {
+			fmt.Fprintf(w, "      %s: %s\n", p, model.PurposeNote(p))
+		}
 		if f.WaitingOn != "" {
 			fmt.Fprintf(w, "      waiting on: %s\n", Clean(f.WaitingOn))
 		}
