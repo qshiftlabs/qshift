@@ -19,6 +19,12 @@ func TestParseTarget(t *testing.T) {
 		{"SSH://host:2222", "ssh", "host:2222"},
 		{"[::1]", "tls", "[::1]:443"},
 		{"ssh://[::1]:2201", "ssh", "[::1]:2201"},
+		{"smtp://mail.example.com", "smtp", "mail.example.com:25"},
+		{"mail.example.com:587", "smtp", "mail.example.com:587"},
+		{"imap://mail.example.com", "imap", "mail.example.com:143"},
+		{"mail.example.com:110", "pop3", "mail.example.com:110"},
+		{"tls://mail.example.com:25", "tls", "mail.example.com:25"},
+		{"mail.example.com:993", "tls", "mail.example.com:993"},
 	}
 	for _, c := range cases {
 		got, err := parseTarget(c.in)

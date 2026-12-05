@@ -193,9 +193,9 @@ type reply struct {
 var errNoAnswer = errors.New("server closed the connection without an answer")
 
 // exchange sends one hello and reads the first handshake message or alert.
-func exchange(d *net.Dialer, addr string, h hello) (reply, error) {
-	timeout := d.Timeout
-	conn, err := d.Dial("tcp", addr)
+func exchange(opts Options, addr string, h hello) (reply, error) {
+	timeout := opts.Dialer.Timeout
+	conn, err := dial(opts, addr)
 	if err != nil {
 		return reply{}, err
 	}

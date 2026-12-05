@@ -87,6 +87,8 @@ type Result struct {
 	Notes      []string `json:"notes,omitempty"`
 	// Software is read from an HTTPS HEAD request; nil when the port does not answer HTTP
 	Software *Software `json:"software,omitempty"`
+	// StartTLS is the mail protocol the TLS was reached through
+	StartTLS string `json:"startTLS,omitempty"`
 	versions map[uint16]bool
 	chain    []*x509.Certificate
 	// defaultID is the group a current Go client negotiated
@@ -103,6 +105,8 @@ type Options struct {
 	Now        time.Time
 	// Dialer makes every connection; its Timeout is replaced by Timeout. Its Control can refuse addresses
 	Dialer *net.Dialer
+	// StartTLS is the mail protocol (StartTLSSMTP, StartTLSIMAP, StartTLSPOP3) spoken before TLS, "" when TLS starts at once
+	StartTLS string
 }
 
 // Probe tests one host:port.
@@ -127,14 +131,14 @@ func Probe(addr string, opts Options) (*Result, error) {
 	}
 	d.Timeout = opts.Timeout
 	opts.Dialer = d
-	//reachability first, so a closed port gives one clear error instead of twenty
-	c, err := d.Dial("tcp", addr)
+	//reachability first, so a closed port or a mail server without STARTTLS gives one clear error instead of twenty
+	c, err := dial(opts, addr)
 	if err != nil {
 		return nil, err
 	}
 	c.Close()
 
-	res := &Result{Address: addr, versions: map[uint16]bool{}}
+	res := &Result{Address: addr, StartTLS: opts.StartTLS, versions: map[uint16]bool{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var firstErr error
@@ -149,8 +153,13 @@ func Probe(addr string, opts Options) (*Result, error) {
 		}
 	}
 	//a few connections at a time, and a second try, so servers that limit connections per client still answer every test
-	sem := make(chan struct{}, maxParallel)
-	exchange := func(d *net.Dialer, addr string, h hello) (reply, error) {
+	parallel := maxParallel
+	if opts.StartTLS != "" {
+		//mail servers often allow only a few connections per client
+		parallel = 2
+	}
+	sem := make(chan struct{}, parallel)
+	exchange := func(addr string, h hello) (reply, error) {
 		var r reply
 		var err error
 		for try := 0; try < 2; try++ {
@@ -158,7 +167,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 				time.Sleep(retryPause)
 			}
 			sem <- struct{}{}
-			r, err = exchange(d, addr, h)
+			r, err = exchange(opts, addr, h)
 			<-sem
 			if err == nil {
 				break
@@ -169,7 +178,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 
 	for _, v := range []uint16{VersionSSL30, VersionTLS10, VersionTLS11, VersionTLS12} {
 		wg.Go(func() {
-			r, err := exchange(d, addr, hello{host: opts.ServerName, version: v, groups: classicGroups, suites: legacySuites})
+			r, err := exchange(addr, hello{host: opts.ServerName, version: v, groups: classicGroups, suites: legacySuites})
 			mu.Lock()
 			defer mu.Unlock()
 			note(err)
@@ -179,7 +188,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 		})
 	}
 	wg.Go(func() {
-		r, err := exchange(d, addr, hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: rsaKexSuites})
+		r, err := exchange(addr, hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: rsaKexSuites})
 		mu.Lock()
 		defer mu.Unlock()
 		note(err)
@@ -188,7 +197,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 		}
 	})
 	wg.Go(func() {
-		r, err := exchange(d, addr, hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: weakSuiteList})
+		r, err := exchange(addr, hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: weakSuiteList})
 		mu.Lock()
 		defer mu.Unlock()
 		note(err)
@@ -199,7 +208,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 	supported := make([]bool, len(Groups))
 	for i, g := range Groups {
 		wg.Go(func() {
-			r, err := exchange(d, addr, hello{host: opts.ServerName, tls13: true, groups: []uint16{g.ID}, suites: tls13Suites})
+			r, err := exchange(addr, hello{host: opts.ServerName, tls13: true, groups: []uint16{g.ID}, suites: tls13Suites})
 			mu.Lock()
 			defer mu.Unlock()
 			note(err)
@@ -241,7 +250,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 			}
 		}
 	}
-	if len(res.chain) > 0 {
+	if len(res.chain) > 0 && opts.StartTLS == "" {
 		detectSoftware(res, addr, opts)
 	}
 	return res, nil
@@ -262,7 +271,7 @@ func fetchChain(res *Result, addr string, opts Options) {
 	for _, g := range []uint16{0x11ec, 0x11eb, 0x11ed, 0x0202, 0x001d, 0x0017, 0x0018, 0x0019} {
 		curves = append(curves, tls.CurveID(g))
 	}
-	conn, err := tls.DialWithDialer(opts.Dialer, "tcp", addr, &tls.Config{
+	conn, err := dialTLS(opts, addr, &tls.Config{
 		ServerName:         opts.ServerName,
 		InsecureSkipVerify: true,             // the chain is checked below, and graded even when untrusted
 		MinVersion:         tls.VersionTLS10, // qshift:ignore go-tls-old-version the probe must offer old versions to grade servers that still accept them
@@ -275,7 +284,7 @@ func fetchChain(res *Result, addr string, opts Options) {
 			suites = append(suites, s.ID)
 		}
 		var c2 *tls.Conn
-		c2, err = tls.DialWithDialer(opts.Dialer, "tcp", addr, &tls.Config{
+		c2, err = dialTLS(opts, addr, &tls.Config{
 			ServerName:         opts.ServerName,
 			InsecureSkipVerify: true,             // the chain is checked below, as for the first try
 			MinVersion:         tls.VersionTLS10, // qshift:ignore go-tls-old-version the probe must offer old versions to grade servers that still accept them
@@ -344,7 +353,7 @@ func groupList(gs []GroupInfo) string {
 
 // Findings grades a probe result against CNSA 2.0.
 func (r *Result) Findings(now time.Time) []model.Finding {
-	loc := model.Location{Endpoint: "tls://" + r.Address}
+	loc := model.Location{Endpoint: r.Endpoint()}
 	base := model.Finding{Kind: model.KindEndpoint, Location: loc, Confidence: "high"}
 	var out []model.Finding
 	add := func(id string, lvl model.Level, alg, prim, desc, fix string) {
@@ -437,4 +446,12 @@ func (r *Result) defaultGroup() *GroupInfo {
 		}
 	}
 	return nil
+}
+
+// Endpoint is the address with its scheme: tls://, or smtp://, imap://, pop3:// for STARTTLS.
+func (r *Result) Endpoint() string {
+	if r.StartTLS != "" {
+		return r.StartTLS + "://" + r.Address
+	}
+	return "tls://" + r.Address
 }

@@ -496,7 +496,7 @@ describe("free server check", () => {
     const spy = vi.spyOn(globalThis, "fetch");
     for (const [target, text] of [
       ["ftp://example.org", "https://"],
-      ["example.org:25", "Port 25"],
+      ["example.org:2525", "Port 2525"],
       ["[::1]", "IPv6"],
       ["not a host", "host name"],
     ]) {
@@ -505,6 +505,16 @@ describe("free server check", () => {
       expect(await r.text()).toContain(text!);
     }
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("checks mail servers through STARTTLS or on their TLS port", async () => {
+    const { parseTarget } = await import("../src/lib/check");
+    expect(parseTarget("smtp://Mail.example.org").key).toBe("smtp://mail.example.org:25");
+    expect(parseTarget("mail.example.org:587").key).toBe("smtp://mail.example.org:587");
+    expect(parseTarget("mail.example.org:143").key).toBe("imap://mail.example.org:143");
+    expect(parseTarget("pop3://mail.example.org").key).toBe("pop3://mail.example.org:110");
+    expect(parseTarget("mail.example.org:993").key).toBe("tls://mail.example.org:993");
+    expect(parseTarget("tls://mail.example.org:465").key).toBe("tls://mail.example.org:465");
   });
 
   it("asks the probe service, grades, shows and reuses the result", async () => {

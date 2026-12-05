@@ -5,7 +5,10 @@ import { newId, sha256, visitorKey } from "./crypto";
 import { addressEntries, hostOptedOut, loadOptouts, optedOutText } from "./optout";
 import { countFindings, gradeOf, levelFor, levels, nextStep, parseProfile, ruleLevel, type Counts, type Grade, type Level, type Profile } from "./grade";
 
-export const checkPorts = ["443", "8443", "22"];
+export const checkPorts = ["443", "8443", "22", "25", "587", "465", "143", "993", "110", "995"];
+/** mail ports that start in plain text and switch to TLS with STARTTLS */
+const startTlsPorts: Record<string, Target["scheme"]> = { "25": "smtp", "587": "smtp", "143": "imap", "110": "pop3" };
+const schemePorts: Record<string, string> = { tls: "443", ssh: "22", smtp: "25", imap: "143", pop3: "110" };
 /** a result is reused this long for the same target and profile */
 export const reuseMs = 3600000;
 export const perIpPerHour = 10;
@@ -22,7 +25,7 @@ export class CheckError extends Error {
 }
 
 export interface Target {
-  scheme: "tls" | "ssh";
+  scheme: "tls" | "ssh" | "smtp" | "imap" | "pop3";
   host: string;
   port: string;
   /** normalized form, also the cache key: tls://host:port or ssh://host:port */
@@ -32,19 +35,19 @@ export interface Target {
 const hostRe = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const ipv4Re = /^\d{1,3}(\.\d{1,3}){3}$/;
 
-/** reads what a visitor typed: example.com, example.com:8443, https://example.com/path, ssh://example.com */
+/** reads what a visitor typed: example.com, example.com:8443, https://example.com/path, ssh://example.com, smtp://mail.example.com, mail.example.com:587 */
 export function parseTarget(input: string): Target {
   let s = input.trim().toLowerCase();
   let scheme: Target["scheme"] = "tls";
-  const m = /^([a-z]+):\/\//.exec(s);
+  const m = /^([a-z0-9]+):\/\//.exec(s);
   if (m) {
-    if (m[1] === "ssh") scheme = "ssh";
-    else if (m[1] !== "https" && m[1] !== "tls") throw new CheckError("Use a host name, https:// or ssh:// address.");
+    if (m[1] === "ssh" || m[1] === "smtp" || m[1] === "imap" || m[1] === "pop3") scheme = m[1];
+    else if (m[1] !== "https" && m[1] !== "tls") throw new CheckError("Use a host name, or an https://, ssh://, smtp://, imap:// or pop3:// address.");
     s = s.slice(m[0].length);
   }
   s = s.replace(/[/?#].*$/, "");
   let host = s;
-  let port = scheme === "ssh" ? "22" : "443";
+  let port = schemePorts[scheme]!;
   const hp = /^(.+):(\d{1,5})$/.exec(s);
   if (hp && !s.startsWith("[")) {
     host = hp[1]!;
@@ -53,7 +56,8 @@ export function parseTarget(input: string): Target {
   host = host.replace(/\.$/, "");
   if (s.startsWith("[") || host.includes(":")) throw new CheckError("Enter a host name. IPv6 addresses are not checked here.");
   if (!hostRe.test(host) && !ipv4Re.test(host)) throw new CheckError("That does not look like a host name, for example example.com.");
-  if (!checkPorts.includes(port)) throw new CheckError(`Port ${port} is not checked here. Use 443, 8443 or 22, or run qshift probe yourself.`);
+  if (!checkPorts.includes(port)) throw new CheckError(`Port ${port} is not checked here. Use ${checkPorts.join(", ")}, or run qshift probe yourself.`);
+  if (!m && startTlsPorts[port]) scheme = startTlsPorts[port]!;
   return { scheme, host, port, key: `${scheme}://${host}:${port}` };
 }
 

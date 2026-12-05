@@ -167,7 +167,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	listen := fs.String("listen", "127.0.0.1:8080", "address to listen on")
-	ports := fs.String("ports", "443,8443,22", "ports a check may use")
+	ports := fs.String("ports", "443,8443,22,25,587,465,143,993,110,995", "ports a check may use")
 	max := fs.Int("max", 4, "checks at the same time; more get HTTP 503")
 	timeout := fs.Duration("timeout", 6*time.Second, "time limit per connection")
 	allowPrivate := fs.Bool("allow-private", false, "also check private and loopback addresses (test servers only)")
@@ -222,7 +222,7 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-// probe checks one target: GET /v1/probe?target=host[:port]|tls://host:port|ssh://host[:port]&profile=cnsa2|nist
+// probe checks one target: GET /v1/probe?target=host[:port]|tls://host:port|ssh://host[:port]|smtp://host[:port]...&profile=cnsa2|nist
 func (s *probeServer) probe(w http.ResponseWriter, r *http.Request) {
 	auth := r.Header.Get("Authorization")
 	if subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+s.token)) != 1 {
@@ -305,7 +305,11 @@ func (s *probeServer) probe(w http.ResponseWriter, r *http.Request) {
 		}
 		res.Findings, res.Endpoints = pr.Findings(), []any{pr}
 	} else {
-		pr, err := tlsprobe.Probe(t.addr, tlsprobe.Options{Timeout: s.timeout, Now: now, Dialer: d})
+		o := tlsprobe.Options{Timeout: s.timeout, Now: now, Dialer: d}
+		if t.scheme != "tls" {
+			o.StartTLS = t.scheme
+		}
+		pr, err := tlsprobe.Probe(t.addr, o)
 		if denied.Load() {
 			writeJSONError(w, http.StatusForbidden, errOptedOut.Error())
 			return

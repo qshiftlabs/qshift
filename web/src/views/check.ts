@@ -33,7 +33,7 @@ export function checkPage(opts: { value?: string; error?: string } = {}): H {
       <li>TLS: every version from SSLv3 to TLS 1.3, every key exchange group (ML-KEM, hybrid and classic), the certificate key and signature.</li>
       <li>SSH: key exchange methods, host keys, ciphers and MACs.</li>
       <li>It sees only what the server offers to anyone. Your code, keys and internal servers need the free <a href="https://github.com/qshiftlabs/qshift">qshift scanner</a>, which runs on your own computer.</li>
-      <li>Only public addresses are checked, ports 443, 8443 and 22, up to ${perIpPerHour} checks an hour. A result is kept and reused for an hour; anyone with its link can open it.</li>
+      <li>Only public addresses are checked, web ports 443 and 8443, SSH on 22 and mail on 25, 587, 465, 143, 993, 110 and 995, up to ${perIpPerHour} checks an hour. A result is kept and reused for an hour; anyone with its link can open it.</li>
       <li>Own a server and do not want it checked here? Write to <a href="mailto:${contactEmail}">${contactEmail}</a> with the names or addresses, and the checker refuses them from then on.</li>
     </ul>
   </section>

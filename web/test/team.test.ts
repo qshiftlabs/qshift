@@ -348,7 +348,7 @@ describe("server monitoring", () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(200, answer("shop.example.org")));
     for (const [target, text] of [
       ["ftp://example.org", "https://"],
-      ["example.org:25", "Port 25"],
+      ["example.org:2525", "Port 2525"],
       ["not a host", "host name"],
     ]) {
       const r = await add(cookie, target!);

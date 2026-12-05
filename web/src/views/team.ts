@@ -160,7 +160,7 @@ ${team
       <button class="btn pri" type="submit">Add server</button>
     </div>
     ${form?.error ? html`<p class="error" id="target-err" role="alert">${form.error}</p>` : ""}
-    <p class="muted small">A host name, host:8443, or ssh://host for SSH, on ports 443, 8443 or 22. It is checked right away, then once a day. Everyone in the workspace gets one mail a day at most when the grade gets worse, a new weak or quantum-vulnerable finding shows up, the certificate ends within 21 days, or the server does not answer twice in a row.</p>
+    <p class="muted small">A host name, host:8443, ssh://host for SSH, or a mail server such as smtp://mail.example.com or mail.example.com:993. It is checked right away, then once a day. Everyone in the workspace gets one mail a day at most when the grade gets worse, a new weak or quantum-vulnerable finding shows up, the certificate ends within 21 days, or the server does not answer twice in a row.</p>
   </form>
 </section>`
   : html`<section class="panel sec">

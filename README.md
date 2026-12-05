@@ -25,7 +25,8 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
   --no-dependencies                # skip dependency manifests and lock files
   --no-snippets                    # leave the lines of code out of every report and upload
   --config file.yml | --no-config  # default: .qshift.yml or .qshift.yaml in the scanned folder
-qshift probe TARGET...             # live servers: host[:port] or tls://host:port (TLS, 443), ssh://host[:port]
+qshift probe TARGET...             # live servers: host[:port] or tls://host:port (TLS, 443), ssh://host[:port],
+                                   # mail through STARTTLS: smtp://, imap://, pop3://host[:port] (also host:25, :587, :143, :110)
   --timeout 8s --sni name          # plus the output, --profile and --fail-on flags of scan
 qshift rules list [--language python]
 qshift serve --listen 127.0.0.1:8080 # plain HTTP service the website's free server check calls; put TLS in front of it
@@ -105,7 +106,7 @@ The artifact is named `qshift-reports-JOB-HASH` and the code scanning category `
 | Input | Default | |
 |---|---|---|
 | `path` | `.` | folder to scan |
-| `servers` | | live servers to check instead of `path`, separated by spaces or new lines (`host[:port]`, `tls://`, `ssh://`) |
+| `servers` | | live servers to check instead of `path`, separated by spaces or new lines (`host[:port]`, `tls://`, `ssh://`, `smtp://`, `imap://`, `pop3://`) |
 | `profile` | `cnsa2` (or the config file) | or `nist` |
 | `fail-on` | | `critical`, `high` or `medium` |
 | `upload-sarif` | `true` | code scanning; private repositories need GitHub Advanced Security, the step only warns without it |

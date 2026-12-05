@@ -18,34 +18,42 @@ import (
 )
 
 type target struct {
-	scheme string // tls or ssh
+	scheme string // tls, ssh, or the mail protocol smtp, imap, pop3 reached with STARTTLS
 	addr   string // host:port
 }
 
-// parseTarget accepts host, host:port, tls://host:port and ssh://host[:port]
+// default port per scheme
+var schemePorts = map[string]string{"tls": "443", "ssh": "22", tlsprobe.StartTLSSMTP: "25", tlsprobe.StartTLSIMAP: "143", tlsprobe.StartTLSPOP3: "110"}
+
+// parseTarget accepts host, host:port, tls://host:port, ssh://host[:port] and smtp://, imap://, pop3://host[:port];
+// a bare host:port on a STARTTLS mail port (25, 587, 143, 110) is probed through STARTTLS
 func parseTarget(s string) (target, error) {
 	t := target{scheme: "tls"}
+	explicit := false
 	if i := strings.Index(s, "://"); i >= 0 {
 		t.scheme = strings.ToLower(s[:i])
 		s = s[i+3:]
+		explicit = true
 	}
 	s = strings.TrimSuffix(s, "/")
-	if t.scheme != "tls" && t.scheme != "https" && t.scheme != "ssh" {
-		return t, fmt.Errorf("unknown scheme %q (use tls:// or ssh://)", t.scheme)
-	}
 	if t.scheme == "https" {
 		t.scheme = "tls"
 	}
-	port := "443"
-	if t.scheme == "ssh" {
-		port = "22"
+	port, ok := schemePorts[t.scheme]
+	if !ok {
+		return t, fmt.Errorf("unknown scheme %q (use tls://, ssh://, smtp://, imap:// or pop3://)", t.scheme)
 	}
 	if _, _, err := net.SplitHostPort(s); err != nil {
 		s = net.JoinHostPort(strings.Trim(s, "[]"), port)
 	}
-	host, _, err := net.SplitHostPort(s)
+	host, p, err := net.SplitHostPort(s)
 	if err != nil || host == "" {
 		return t, fmt.Errorf("bad target %q", s)
+	}
+	if !explicit {
+		if m := tlsprobe.StartTLSForPort(p); m != "" {
+			t.scheme = m
+		}
 	}
 	t.addr = s
 	return t, nil
@@ -74,7 +82,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	if len(pos) == 0 {
-		fmt.Fprintln(stderr, "usage: qshift probe TARGET... (host[:port], tls://host:port, ssh://host[:port])")
+		fmt.Fprintln(stderr, "usage: qshift probe TARGET... (host[:port], tls://host:port, ssh://host[:port], smtp://, imap://, pop3://host[:port])")
 		return exitError
 	}
 	profile, err := grade.ParseProfile(*profileName)
@@ -129,7 +137,11 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 				}
 				outs[i] = outcome{findings: r.Findings(), detail: r, summary: sshSummary(r)}
 			default:
-				r, err := tlsprobe.Probe(t.addr, tlsprobe.Options{Timeout: *timeout, ServerName: *sni, Now: now})
+				o := tlsprobe.Options{Timeout: *timeout, ServerName: *sni, Now: now}
+				if t.scheme != "tls" {
+					o.StartTLS = t.scheme
+				}
+				r, err := tlsprobe.Probe(t.addr, o)
 				if err != nil {
 					outs[i].err = err
 					return
@@ -168,7 +180,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 
 func tlsSummary(r *tlsprobe.Result) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "tls://%s\n  versions: %s\n", r.Address, strings.Join(r.Versions, ", "))
+	fmt.Fprintf(&b, "%s\n  versions: %s\n", r.Endpoint(), strings.Join(r.Versions, ", "))
 	var names []string
 	for _, g := range r.Groups {
 		names = append(names, g.Name)
