@@ -10,12 +10,14 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/rules"
 	"github.com/qshiftlabs/qshift/internal/scan/source"
+	"github.com/qshiftlabs/qshift/internal/support"
 	"github.com/qshiftlabs/qshift/internal/walk"
 )
 
@@ -35,6 +37,8 @@ type Library struct {
 	Good       string   `yaml:"good"`
 	CNSA2      string   `yaml:"cnsa2"`
 	Fix        string   `yaml:"fix"`
+	// Support names the product in the support table (internal/support), for end-of-support findings
+	Support string `yaml:"support"`
 
 	level model.Level
 }
@@ -198,6 +202,8 @@ type Options struct {
 	Exclude func(rel string, dir bool) bool
 	// OnSkip is told about folders and files that could not be read or are too big
 	OnSkip func(rel string, err error)
+	// Now is the date end of support is judged at; zero means today
+	Now time.Time
 }
 
 // Scan walks root, reads every manifest and lock file and returns findings plus the number of files read.
@@ -236,11 +242,15 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 		parse(f, content)
 		files = append(files, f)
 	})
-	return evaluate(files, libs), len(files), nil
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return evaluate(files, libs, now), len(files), nil
 }
 
 // evaluate drops manifest entries a lock file covers and checks the rest against the library table
-func evaluate(files []*file, libs []*Library) []model.Finding {
+func evaluate(files []*file, libs []*Library, now time.Time) []model.Finding {
 	byName := map[string]*Library{}
 	for _, l := range libs {
 		for _, eco := range l.Ecosystems {
@@ -274,18 +284,23 @@ func evaluate(files []*file, libs []*Library) []model.Finding {
 			if !d.lock && coveredBy(locked[key], path.Dir(f.rel)) {
 				continue
 			}
-			fd, ok := check(lib, d)
-			if !ok {
-				continue
+			var found []model.Finding
+			if fd, ok := check(lib, d); ok {
+				found = append(found, fd)
 			}
-			id := fd.RuleID + "\x00" + f.rel + "\x00" + d.name + "\x00" + d.version
-			if seen[id] {
-				continue
+			if fd, ok := endOfSupport(lib, d, now); ok {
+				found = append(found, fd)
 			}
-			seen[id] = true
-			fd.Location = model.Location{Path: f.rel, Line: d.line}
-			fd.Snippet = source.Snippet(d.text)
-			out = append(out, fd)
+			for _, fd := range found {
+				id := fd.RuleID + "\x00" + f.rel + "\x00" + d.name + "\x00" + d.version
+				if seen[id] {
+					continue
+				}
+				seen[id] = true
+				fd.Location = model.Location{Path: f.rel, Line: d.line}
+				fd.Snippet = source.Snippet(d.text)
+				out = append(out, fd)
+			}
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -362,6 +377,29 @@ func check(lib *Library, d dep) (model.Finding, bool) {
 		fd.Description = "The range allows versions before " + lib.Below + ", which " + lib.Problem
 	}
 	return fd, true
+}
+
+// endOfSupport is a finding for a pinned version whose release branch gets no more security fixes.
+func endOfSupport(lib *Library, d dep, now time.Time) (model.Finding, bool) {
+	if lib.Support == "" || d.version == "" || !d.exact {
+		return model.Finding{}, false
+	}
+	st, ok := support.Check(lib.Support, d.version, now)
+	if !ok || !st.Ended {
+		return model.Finding{}, false
+	}
+	return model.Finding{
+		RuleID:      "dep-end-of-support",
+		Kind:        model.KindDependency,
+		Level:       model.LevelHigh,
+		Confidence:  "high",
+		Algorithm:   d.name + " " + d.version,
+		Primitive:   "library",
+		Description: st.Sentence(d.version) + " Known flaws found after that stay open.",
+		Fix:         "Move to a supported branch: " + st.Upgrade + ".",
+		CNSA2:       "Weak today: a library without security fixes. The supported branches are also the ones with post-quantum support.",
+		Package:     &model.PackageInfo{Ecosystem: d.eco, Name: d.name, Version: d.version, Exact: d.exact, PURL: purl(d)},
+	}, true
 }
 
 // normName folds names the way the ecosystem compares them

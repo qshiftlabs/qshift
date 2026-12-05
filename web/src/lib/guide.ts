@@ -58,6 +58,10 @@ const plain: Record<string, Plain> = {
     why: "An attacker could make a fake certificate that looks the same. Browsers already distrust these.",
   },
   "cert-expired": { title: "The certificate has expired", why: "Browsers show visitors a warning page instead of the site." },
+  "tls-server-end-of-support": {
+    title: "The server says it runs an OpenSSL version that no longer gets security fixes",
+    why: "OpenSSL does the encryption for the web server. Flaws found in an unsupported version stay open. The supported versions are also the ones that bring post-quantum protection. Some Linux distributions patch their own older builds for longer, so check with whoever runs the server.",
+  },
   "cert-expires-soon": { title: "The certificate expires soon", why: "If it is not renewed in time, browsers will show visitors a warning page." },
   "ssh-no-pq-kex": {
     title: "SSH sessions are not protected against future quantum computers",
@@ -140,10 +144,11 @@ const askHost: Record<string, string> = {
   "cert-sig-weak-hash": "replace the certificate with one signed with SHA-256.",
   "cert-expired": "renew the certificate.",
   "cert-ca-p256-chrome": "get a certificate from a CA with a P-384 or RSA key before 2027-03-15.",
+  "tls-server-end-of-support": "update OpenSSL on the server to a supported version (3.5 LTS or newer) and hide version numbers from the Server header.",
 };
 
 /** rules the guide has steps for, in the order to do them */
-const tlsOrder = ["tls-no-tls13", "tls-no-pq-kex", "tls-pq-not-preferred", "tls-old-version", "tls-weak-cipher", "tls-rsa-kex", "cert-sig-weak-hash", "cert-expired", "cert-ca-p256-chrome"];
+const tlsOrder = ["tls-no-tls13", "tls-no-pq-kex", "tls-pq-not-preferred", "tls-old-version", "tls-weak-cipher", "tls-rsa-kex", "cert-sig-weak-hash", "cert-expired", "cert-ca-p256-chrome", "tls-server-end-of-support"];
 
 function tlsSteps(platform: string, rules: Set<string>): { title: string; steps: Step[] } {
   const has = (r: string) => rules.has(r);
@@ -153,6 +158,9 @@ function tlsSteps(platform: string, rules: Set<string>): { title: string; steps:
   const cert = has("cert-sig-weak-hash") || has("cert-expired") || has("cert-ca-p256-chrome");
   const certStep: Step = { text: "Get a new certificate from your certificate provider. With Let's Encrypt (certbot or your control panel) renewal is automatic and free." };
   const s: Step[] = [];
+  if (has("tls-server-end-of-support") && !pq) {
+    s.push({ text: "Update the server's OpenSSL to a supported version, 3.5 LTS or newer: usually by updating the operating system (Ubuntu 26.04 and Debian 13 come with OpenSSL 3.5). Then hide version numbers from the Server header (Apache: ServerTokens Prod; nginx: server_tokens off)." });
+  }
   switch (platform) {
     case "nginx":
       if (pq) {

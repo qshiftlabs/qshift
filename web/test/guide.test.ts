@@ -20,6 +20,13 @@ describe("check page guide", () => {
     expect(plainFor("some-new-rule", "What the scanner said")).toEqual({ title: "What the scanner said", why: "" });
   });
 
+  it("asks to update an OpenSSL without security fixes", () => {
+    expect(plainFor("tls-server-end-of-support", "x").title).toContain("no longer gets security fixes");
+    const g = setupFor({ ...base, platform: "apache", server: "Apache/2.4.6 OpenSSL/1.0.2k", rules: ["tls-server-end-of-support"] })!;
+    expect(g.ownSteps[0]!.text).toContain("OpenSSL to a supported version");
+    expect(g.hostMessage).toContain("update OpenSSL on the server");
+  });
+
   it("gives nothing to do when nothing can be fixed", () => {
     expect(setupFor({ ...base, rules: ["tls-pq-kex-below-cnsa2"] })).toBeNull();
     expect(setupFor({ ...base, ssh: true, rules: ["ssh-pq-kex-below-cnsa2"] })).toBeNull();

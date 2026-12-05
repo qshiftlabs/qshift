@@ -5,6 +5,7 @@
 #          without below, a full sentence about the library.
 # good:    what versions from below on have (reported as level ok); empty means no ok finding.
 # names:   package names as the ecosystem writes them (maven: group:artifact; go: module path).
+# support: product in internal/support; a pinned version on a branch without security fixes gets dep-end-of-support.
 #
 # Ecosystems: pypi, npm, maven, nuget, golang, cargo, composer, conan, vcpkg.
 
@@ -167,6 +168,7 @@
   good: "Has ML-KEM, ML-DSA and SLH-DSA, and offers X25519MLKEM768 in TLS by default."
   cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
   fix: "Use OpenSSL 3.5 LTS or later."
+  support: openssl
 
 - id: dep-c-libressl
   ecosystems: [conan, vcpkg]
@@ -195,6 +197,7 @@
   problem: "Mbed TLS has no ML-KEM and no hybrid TLS key exchange yet (only LMS signatures)."
   cnsa2: "Plan the move: CNSA 2.0 key establishment needs ML-KEM-1024."
   fix: "Watch the TF-PSA-Crypto roadmap, or use wolfSSL 5.7.4+ / OpenSSL 3.5+ where post-quantum is needed now."
+  support: mbedtls
 
 - id: dep-c-libsodium
   ecosystems: [conan, vcpkg]

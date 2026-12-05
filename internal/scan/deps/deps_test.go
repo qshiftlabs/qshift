@@ -28,7 +28,7 @@ func TestLibrariesLoad(t *testing.T) {
 }
 
 func TestScanCorpus(t *testing.T) {
-	fs, n, err := Scan("../../../testdata/deps", nil, Options{})
+	fs, n, err := Scan("../../../testdata/deps", nil, Options{Now: time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +41,7 @@ func TestScanCorpus(t *testing.T) {
 	}
 	want := []string{
 		"cpp/conanfile.txt:2 dep-c-openssl medium",
+		"cpp/conanfile.txt:2 dep-end-of-support high",
 		"cpp/conanfile.txt:3 dep-c-mbedtls info",
 		"cpp2/vcpkg.json:4 dep-c-openssl-ok ok",
 		"cpp2/vcpkg.json:5 dep-c-libsodium info",
@@ -280,7 +281,7 @@ func TestParsersEdgeCases(t *testing.T) {
 			lock.add("pypi", "pycrypto", "2.6.1", true, true, 1)
 			tools := &file{rel: "tools/requirements.txt"}
 			tools.add("pypi", "pycrypto", "2.6.1", true, false, 1)
-			if got := evaluate([]*file{lock, tools}, libs); len(got) != want {
+			if got := evaluate([]*file{lock, tools}, libs, time.Now()); len(got) != want {
 				t.Errorf("root %s: %d findings, want %d", lockName, len(got), want)
 			}
 		}

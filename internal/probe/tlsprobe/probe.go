@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/qshiftlabs/qshift/internal/certs"
 	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/support"
 )
 
 const (
@@ -377,6 +379,19 @@ func (r *Result) Findings(now time.Time) []model.Finding {
 			"Enable TLS 1.3; post-quantum key exchange exists only there.")
 	}
 
+	if r.Software != nil {
+		if m := serverOpenSSL.FindStringSubmatch(r.Software.Server); m != nil {
+			if st, ok := support.Check("openssl", m[1], now); ok && st.Ended {
+				//distributions patch their own old OpenSSL builds, so a vendor build is below the profile, not weak
+				lvl, note := model.LevelHigh, ""
+				if vendorBuild.MatchString(r.Software.Server) {
+					lvl, note = model.LevelMedium, " The header names a vendor build, and Linux distributions patch their own builds of old branches for longer: check the distribution's support."
+				}
+				add("tls-server-end-of-support", lvl, "OpenSSL "+m[1], "library", "The server's Server header says it runs "+st.Sentence(m[1])+note,
+					"Update the server's OpenSSL to a supported branch, "+st.Upgrade+", and hide version numbers from the Server header (Apache: ServerTokens Prod).")
+			}
+		}
+	}
 	if r.WeakCipher != "" {
 		add("tls-weak-cipher", model.LevelHigh, r.WeakCipher, "cipher", "Server accepts broken "+r.WeakCipher+" cipher suites, which can be attacked today",
 			"Allow only AES-GCM and ChaCha20 cipher suites (nginx: ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20; Apache: SSLCipherSuite ECDHE+AESGCM:ECDHE+CHACHA20).")
@@ -455,3 +470,8 @@ func (r *Result) Endpoint() string {
 	}
 	return "tls://" + r.Address
 }
+
+var (
+	serverOpenSSL = regexp.MustCompile(`(?i)\bOpenSSL/(\d+\.\d+\.\d+[a-z]{0,2})`)
+	vendorBuild   = regexp.MustCompile(`(?i)-fips|red ?hat|centos|rocky|alma|ubuntu|debian|suse|amazon|oracle`)
+)

@@ -332,3 +332,28 @@ func TestPQNotPreferred(t *testing.T) {
 		t.Errorf("default unknown: %v", got)
 	}
 }
+
+func TestServerEndOfSupport(t *testing.T) {
+	now := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		server string
+		level  model.Level
+	}{
+		{"Apache/2.4.29 (Unix) OpenSSL/1.1.1w", model.LevelHigh},
+		{"Apache/2.4.6 (CentOS) OpenSSL/1.0.2k-fips", model.LevelMedium},
+		{"Apache/2.4.65 (Unix) OpenSSL/3.5.4", ""},
+		{"nginx/1.30.0", ""},
+	}
+	for _, c := range cases {
+		r := &Result{Address: "example.com:443", versions: map[uint16]bool{VersionTLS13: true}, Software: &Software{Server: c.server}}
+		var got model.Level
+		for _, f := range r.Findings(now) {
+			if f.RuleID == "tls-server-end-of-support" {
+				got = f.Level
+			}
+		}
+		if got != c.level {
+			t.Errorf("%s: level %q, want %q", c.server, got, c.level)
+		}
+	}
+}
