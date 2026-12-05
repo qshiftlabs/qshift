@@ -1,0 +1,20 @@
+id: cs-secp256k1
+language: csharp
+description: secp256k1 keys and signatures with NBitcoin, NBitcoin.Secp256k1 or Nethereum
+match:
+  requires_import:
+    - 'using NBitcoin'
+    - 'using Nethereum.Signer'
+  patterns:
+    - '\bnew\s+(Key|ExtKey|EthECKey|EthereumMessageSigner)\s*\('
+    - '\b(Key|ExtKey|BitcoinSecret|BitcoinExtKey)\.Parse\s*\('
+    - '\b(ECPrivKey|ECPubKey|ECXOnlyPubKey)\.(Create|TryCreate)\s*\('
+    - '\.(SignCompact|SignMessage|SignTaprootKeySpend|SignBIP340|DeriveExtKey)\s*\('
+    - '\bEthECKey\.GenerateKey\s*\('
+finding:
+  algorithm: ECDSA secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the chain protocol (Bitcoin script, ecrecover): keep keys off reused addresses and follow the chain's post-quantum plans; .NET 10+ MLDsa (ML-DSA-87) or BouncyCastle.Cryptography 2.5+ for signatures outside the chain."

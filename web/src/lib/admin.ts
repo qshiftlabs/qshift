@@ -1,0 +1,172 @@
+import type { Env } from "../env";
+import { worstGrade, type Grade } from "./grade";
+
+/** workspaces owned by an address in ADMIN_EMAILS are the team's own, not customers */
+export function customersOnly(env: Env, col = "w.id"): { sql: string; binds: string[] } {
+  const list = env.ADMIN_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!list.length) return { sql: "1 = 1", binds: [] };
+  return {
+    sql: `${col} NOT IN (SELECT m.workspace_id FROM members m JOIN users u ON u.id = m.user_id WHERE m.role = 'owner' AND lower(u.email) IN (${list.map(() => "?").join(",")}))`,
+    binds: list,
+  };
+}
+
+export const dayMs = 86400000;
+export const badgeDays = 90;
+export const badgeWarnDays = 7;
+export const stuckMinDays = 2;
+export const stuckMaxDays = 14;
+export const chartDays = 28;
+
+export interface Kpis {
+  workspaces: number;
+  newWorkspaces30: number;
+  users: number;
+  scansToday: number;
+  scansSameTimeLastWeek: number;
+  activeBadges: number;
+}
+
+export async function kpis(env: Env, now = Date.now()): Promise<Kpis> {
+  const dayStart = Math.floor(now / dayMs) * dayMs;
+  const w = customersOnly(env, "w.id");
+  const ws_ = customersOnly(env, "workspace_id");
+  const [ws, ws30, users, today, lastWeek, badges] = await env.DB.batch<{ n: number }>([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM workspaces w WHERE ${w.sql}`).bind(...w.binds),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM workspaces w WHERE created_at > ? AND ${w.sql}`).bind(now - 30 * dayMs, ...w.binds),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM users WHERE ${w.binds.length ? `lower(email) NOT IN (${w.binds.map(() => "?").join(",")})` : "1 = 1"}`).bind(...w.binds),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM scans WHERE created_at >= ? AND ${ws_.sql}`).bind(dayStart, ...ws_.binds),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM scans WHERE created_at >= ? AND created_at < ? AND ${ws_.sql}`).bind(dayStart - 7 * dayMs, now - 7 * dayMs, ...ws_.binds),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM repos r WHERE r.public_badge = 1 AND (SELECT MAX(created_at) FROM scans WHERE repo_id = r.id) > ? AND ${customersOnly(env, "r.workspace_id").sql}`,
+    ).bind(now - badgeDays * dayMs, ...w.binds),
+  ]);
+  const n = (r: D1Result<{ n: number }> | undefined) => r?.results[0]?.n ?? 0;
+  return {
+    workspaces: n(ws),
+    newWorkspaces30: n(ws30),
+    users: n(users),
+    scansToday: n(today),
+    scansSameTimeLastWeek: n(lastWeek),
+    activeBadges: n(badges),
+  };
+}
+
+export interface StuckSignup {
+  workspace_id: string;
+  name: string;
+  email: string;
+  created_at: number;
+}
+
+/** workspaces 2 to 14 days old without any scan, whose owner got no setup tips yet */
+export async function stuckSignups(env: Env, now = Date.now()): Promise<StuckSignup[]> {
+  const r = await env.DB.prepare(
+    `SELECT w.id AS workspace_id, w.name, u.email, w.created_at FROM workspaces w
+     JOIN members m ON m.workspace_id = w.id AND m.role = 'owner' JOIN users u ON u.id = m.user_id
+     WHERE w.created_at BETWEEN ? AND ? AND w.disabled = 0 AND ${customersOnly(env).sql}
+       AND NOT EXISTS (SELECT 1 FROM scans s WHERE s.workspace_id = w.id)
+       AND NOT EXISTS (SELECT 1 FROM mail_log l WHERE l.to_addr = u.email AND l.kind = 'setup_tips')
+     ORDER BY w.created_at`,
+  )
+    .bind(now - stuckMaxDays * dayMs, now - stuckMinDays * dayMs, ...customersOnly(env).binds)
+    .all<StuckSignup>();
+  return r.results;
+}
+
+export interface ExpiringBadge {
+  repo_id: string;
+  repo: string;
+  workspace: string;
+  email: string;
+  last_scan: number;
+}
+
+/** public badges whose newest scan turns badgeDays old within a week, owner not yet reminded for that repo and scan */
+export async function expiringBadges(env: Env, now = Date.now()): Promise<ExpiringBadge[]> {
+  const r = await env.DB.prepare(
+    `SELECT r.id AS repo_id, r.name AS repo, w.name AS workspace, u.email, x.last_scan FROM repos r
+     JOIN (SELECT repo_id, MAX(created_at) AS last_scan FROM scans GROUP BY repo_id) x ON x.repo_id = r.id
+     JOIN workspaces w ON w.id = r.workspace_id
+     JOIN members m ON m.workspace_id = w.id AND m.role = 'owner' JOIN users u ON u.id = m.user_id
+     WHERE r.public_badge = 1 AND w.disabled = 0 AND x.last_scan BETWEEN ? AND ?
+       AND NOT EXISTS (SELECT 1 FROM mail_log l WHERE l.to_addr = u.email AND l.kind = 'badge_expiry' AND l.ref = r.id AND l.created_at > x.last_scan)
+     ORDER BY x.last_scan`,
+  )
+    .bind(now - badgeDays * dayMs, now - (badgeDays - badgeWarnDays) * dayMs)
+    .all<ExpiringBadge>();
+  return r.results;
+}
+
+export async function failedMails(env: Env, now = Date.now()): Promise<number> {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM mail_log WHERE status LIKE 'failed%' AND created_at > ?").bind(now - 7 * dayMs).first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+/** scans per UTC day for the last chartDays days, oldest first, missing days as 0 */
+export async function scansPerDay(env: Env, now = Date.now()): Promise<{ day: number; n: number }[]> {
+  const first = Math.floor(now / dayMs) - (chartDays - 1);
+  const r = await env.DB.prepare("SELECT created_at / 86400000 AS d, COUNT(*) AS n FROM scans WHERE created_at >= ? GROUP BY d")
+    .bind(first * dayMs)
+    .all<{ d: number; n: number }>();
+  const map = new Map(r.results.map((x) => [Math.floor(x.d), x.n]));
+  return Array.from({ length: chartDays }, (_, i) => ({ day: (first + i) * dayMs, n: map.get(first + i) ?? 0 }));
+}
+
+export interface CustomerRow {
+  id: string;
+  slug: string;
+  name: string;
+  disabled: number;
+  created_at: number;
+  owner_email: string;
+  repos: number;
+  last_scan: number | null;
+  badges: number;
+  grade: Grade | null;
+  plan: string;
+  sub_status: string;
+}
+
+export async function customers(env: Env, q: string, limit = 100): Promise<CustomerRow[]> {
+  const like = `%${q.replace(/[%_]/g, "")}%`;
+  const only = customersOnly(env);
+  const rows = await env.DB.prepare(
+    `SELECT w.id, w.slug, w.name, w.disabled, w.created_at, w.plan, w.sub_status,
+       (SELECT u.email FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = w.id ORDER BY m.role = 'owner' DESC, m.created_at LIMIT 1) AS owner_email,
+       (SELECT COUNT(*) FROM repos r WHERE r.workspace_id = w.id) AS repos,
+       (SELECT COUNT(*) FROM repos r WHERE r.workspace_id = w.id AND r.public_badge = 1) AS badges,
+       (SELECT MAX(created_at) FROM scans s WHERE s.workspace_id = w.id) AS last_scan
+     FROM workspaces w
+     WHERE (? = '' OR w.name LIKE ? OR w.slug LIKE ? OR EXISTS (SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = w.id AND u.email LIKE ?))
+       AND ${only.sql}
+     ORDER BY w.created_at DESC LIMIT ?`,
+  )
+    .bind(q, like, like, like, ...only.binds, limit)
+    .all<Omit<CustomerRow, "grade">>();
+  const ids = rows.results.map((r) => r.id);
+  const grades = await latestGrades(env, ids);
+  return rows.results.map((r) => ({ ...r, grade: grades.get(r.id) ?? null }));
+}
+
+/** worst grade over the newest scan of each repo, per workspace */
+export async function latestGrades(env: Env, workspaceIds: string[]): Promise<Map<string, Grade>> {
+  const out = new Map<string, Grade[]>();
+  for (let i = 0; i < workspaceIds.length; i += 90) {
+    const ids = workspaceIds.slice(i, i + 90);
+    if (!ids.length) break;
+    const r = await env.DB.prepare(
+      `SELECT s.workspace_id, s.grade FROM scans s
+       JOIN (SELECT repo_id, MAX(created_at) AS m FROM scans WHERE workspace_id IN (${ids.map(() => "?").join(",")}) GROUP BY repo_id) x
+         ON x.repo_id = s.repo_id AND x.m = s.created_at`,
+    )
+      .bind(...ids)
+      .all<{ workspace_id: string; grade: Grade }>();
+    for (const row of r.results) {
+      const list = out.get(row.workspace_id) ?? [];
+      list.push(row.grade);
+      out.set(row.workspace_id, list);
+    }
+  }
+  return new Map([...out].map(([k, v]) => [k, worstGrade(v)]));
+}

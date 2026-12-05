@@ -1,0 +1,87 @@
+id: conf-tls-old
+language: conf
+description: SSL 3.0, TLS 1.0 or TLS 1.1 enabled in a server config (nginx, Apache, HAProxy, Caddy, Postfix, Dovecot)
+match:
+  patterns:
+    - '^\s*ssl_protocols\s[^;#]*\b(SSLv2|SSLv3|TLSv1|TLSv1\.1)(\s|;|$)'
+    - '(?i)^\s*SSL(Proxy)?Protocol\s(.*\s)?\+?(SSLv3|TLSv1|TLSv1\.1)(\s|$)'
+    - '\bssl-min-ver\s+(SSLv3|TLSv1\.0|TLSv1\.1)\b'
+    - '\bforce-(sslv3|tlsv10|tlsv11)\b'
+    - '^\s*protocols\s+tls1\.[01]\b'
+    - '(?i)^\s*ssl_min_protocol\s*=\s*(SSLv3|TLSv1|TLSv1\.1)\s*$'
+    - '^\s*(smtpd|smtp|lmtp)_tls_(mandatory_)?protocols\s*=\s*>=\s*(SSLv3|TLSv1|TLSv1\.1)\s*$'
+    - '^\s*(smtpd|smtp|lmtp)_tls_(mandatory_)?protocols\s*=\s*([^#>=<]*[\s,:])?(SSLv3|TLSv1|TLSv1\.1)(\s|,|:|$)'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Allow TLS 1.2 and 1.3 only: nginx ssl_protocols TLSv1.2 TLSv1.3; Apache SSLProtocol -all +TLSv1.2 +TLSv1.3; HAProxy ssl-min-ver TLSv1.2; Caddy protocols tls1.2; Dovecot ssl_min_protocol = TLSv1.2."
+---
+id: conf-tls-weak-cipher
+language: conf
+description: RC4, DES, 3DES, NULL, export or MD5 cipher suites enabled in a server config
+match:
+  patterns:
+    - '^\s*ssl_ciphers.*?[\s:''"]\+?([A-Za-z0-9][A-Za-z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+    - '(?i)^\s*SSL(Proxy)?CipherSuite.*?[\s:''"]\+?([A-Za-z0-9][A-Za-z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+    - '\bssl-default-(bind|server)-ciphers.*?[\s:''"]\+?([A-Za-z0-9][A-Za-z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+    - '(?i)^\s*CipherString\s*=.*?[\s:=''"]\+?([A-Za-z0-9][A-Za-z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Remove the weak suites, or exclude them with !RC4:!DES:!3DES:!aNULL:!eNULL:!EXPORT:!MD5; prefer AES-256-GCM suites."
+---
+id: conf-groups-no-pq
+language: conf
+description: TLS group list without an ML-KEM group in a server or OpenSSL config (switches off the hybrid default of OpenSSL 3.5+ and Go)
+match:
+  patterns:
+    - '^\s*ssl_ecdh_curve\s+[A-Za-z0-9]'
+    - '(?i)^\s*(ssl_conf_command|SSLOpenSSLConfCmd)\s+(Groups|Curves|ECDHParameters)\s+[A-Za-z0-9]'
+    - '(?i)\bcurves\s+(X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)'
+    - '(?i)^\s*(Groups|Curves)\s*=\s*(X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)'
+  not_patterns:
+    - '(?i)mlkem'
+    - '^\s*ssl_ecdh_curve\s+auto\s*;'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Put X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0) first, e.g. nginx ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1; or remove the list to keep the OpenSSL 3.5+ default. Needs OpenSSL 3.5+ (or AWS-LC) and TLS 1.3."
+---
+id: conf-groups-pq-below-cnsa2
+language: conf
+description: TLS group list with a hybrid group below CNSA 2.0 (X25519MLKEM768 or SecP256r1MLKEM768)
+match:
+  patterns:
+    - '(?i)(ssl_ecdh_curve|ssl_conf_command\s+(groups|curves)|SSLOpenSSLConfCmd\s+(groups|curves)|\bcurves|^\s*(groups|curves)\s*=)\s*[^#;]*(X25519MLKEM768|SecP256r1MLKEM768)'
+  not_patterns:
+    - '(?i)MLKEM1024'
+finding:
+  algorithm: X25519MLKEM768
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024 (SecP384r1MLKEM1024 or MLKEM1024)."
+  fix: "For National Security Systems put SecP384r1MLKEM1024 first; keep X25519MLKEM768 after it for other clients."
+---
+id: conf-groups-pq-cnsa2
+language: conf
+description: TLS group list with an ML-KEM-1024 group (SecP384r1MLKEM1024 or MLKEM1024)
+match:
+  patterns:
+    - '(?i)(ssl_ecdh_curve|ssl_conf_command\s+(groups|curves)|SSLOpenSSLConfCmd\s+(groups|curves)|\bcurves|^\s*(groups|curves)\s*=)\s*[^#;]*(SecP384r1MLKEM1024|MLKEM1024)'
+finding:
+  algorithm: SecP384r1MLKEM1024
+  primitive: key-agreement
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment."
+  fix: "None needed."

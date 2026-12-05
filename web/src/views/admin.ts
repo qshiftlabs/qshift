@@ -1,0 +1,276 @@
+import { html, raw } from "hono/html";
+import type { User } from "../env";
+import type { CustomerRow, ExpiringBadge, Kpis, StuckSignup } from "../lib/admin";
+import type { StatsSummary } from "../lib/stats";
+import { planLabel, teamPrice } from "../lib/billing";
+import { plural } from "../lib/grade";
+import { ago, appShell, fmtDate, gradePill, levelLabel, type H, type NavItem } from "./layout";
+
+export function adminNav(attention: number): NavItem[] {
+  return [
+    { href: "/admin", label: "Today", badge: attention || undefined },
+    { href: "/admin/visitors", label: "Visitors" },
+    { href: "/admin/customers", label: "Customers" },
+    { href: "/admin/activity", label: "Activity" },
+    { href: "/admin/optouts", label: "Opt-outs" },
+  ];
+}
+
+interface Ctx {
+  user: User;
+  attention: number;
+  flash?: string;
+}
+
+const shell = (c: Ctx, title: string, active: string, body: H) =>
+  appShell({ title, nav: adminNav(c.attention), active, user: c.user, brandLabel: "QShift Admin", body, flash: c.flash });
+
+const icon = {
+  user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+  badge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2l3 6 6 1-4.5 4.5L17 20l-5-3-5 3 .5-6.5L3 9l6-1z"/></svg>',
+  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+};
+
+/** the number to compare with is always shown, and the change in percent when there is one */
+function change(now: number, before: number, unit: string): H {
+  if (before === 0) return html`<small class="muted">${before} ${unit}</small>`;
+  const p = Math.round(((now - before) / before) * 100);
+  return html`<small class="${p < 0 ? "down" : ""}">${p >= 0 ? "+" : ""}${p}%, ${before} ${unit}</small>`;
+}
+
+function chart(days: { day: number; n: number }[], one = "scan", many = "scans"): H {
+  const max = Math.max(1, ...days.map((d) => d.n));
+  const w = 100 / days.length;
+  const total = days.reduce((a, d) => a + d.n, 0);
+  return html`<svg class="bars" viewBox="0 0 100 50" preserveAspectRatio="none" role="img" aria-label="${many} per day, ${total} in ${days.length} days">
+  ${days.map((d, i) => {
+    const h = (d.n / max) * 48;
+    const wd = new Date(d.day).getUTCDay();
+    return html`<rect x="${(i * w + w * 0.15).toFixed(2)}" y="${(50 - h).toFixed(2)}" width="${(w * 0.7).toFixed(2)}" height="${Math.max(h, 0.4).toFixed(2)}" rx="0.6" class="${wd === 0 || wd === 6 ? "wk" : ""}"><title>${fmtDate(d.day)}: ${d.n}</title></rect>`;
+  })}
+</svg>
+<div class="axisx"><span>${fmtDate(days[0]!.day)}</span><span>${total} ${plural(total, one, many)} in ${days.length} days</span><span>Today</span></div>`;
+}
+
+export function todayView(c: Ctx, k: Kpis, stuck: StuckSignup[], expiring: ExpiringBadge[], failed: number, days: { day: number; n: number }[], recent: CustomerRow[], paying = 0): H {
+  const todos: H[] = [];
+  if (expiring.length)
+    todos.push(html`<div class="todo"><div class="ico i-badge">${raw(icon.badge)}</div><div><b>${expiring.length} ${plural(expiring.length, "badge expires", "badges expire")} this week</b><span>${expiring
+      .slice(0, 3)
+      .map((e) => e.repo)
+      .join(", ")}${expiring.length > 3 ? ", ..." : ""}, expire without a fresh scan</span></div>
+    <form method="post" action="/admin/actions/badge-reminders"><button class="btn mini pri" type="submit">Email owners</button></form></div>`);
+  if (stuck.length)
+    todos.push(html`<div class="todo"><div class="ico i-mail">${raw(icon.user)}</div><div><b>${stuck.length} new ${plural(stuck.length, "customer has", "customers have")} not scanned yet</b><span>${stuck
+      .slice(0, 3)
+      .map((s) => s.email)
+      .join(", ")}${stuck.length > 3 ? ", ..." : ""}</span></div>
+    <form method="post" action="/admin/actions/setup-tips"><button class="btn mini pri" type="submit">Send setup tips</button></form></div>`);
+  if (failed)
+    todos.push(html`<div class="todo"><div class="ico i-pay">${raw(icon.mail)}</div><div><b>${failed} ${plural(failed, "mail", "mails")} could not be sent</b><span>In the last 7 days</span></div>
+    <a class="btn mini" href="/admin/activity">Look</a></div>`);
+
+  return shell(
+    c,
+    "Today",
+    "/admin",
+    html`<div class="top"><div><h1>Today</h1><p>${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}, what needs you first</p></div>
+<div class="btns"><a class="btn" href="/admin/customers.csv">Export customers (CSV)</a></div></div>
+<div class="kpis">
+  <section class="panel kpi"><span>Customers</span><b class="num">${k.workspaces}</b><small>+${k.newWorkspaces30} in 30 days, team accounts not counted</small></section>
+  <section class="panel kpi"><span>Active badges</span><b class="num">${k.activeBadges}</b><small class="muted">scanned in the last 90 days</small></section>
+  <section class="panel kpi"><span>Scans today</span><b class="num">${k.scansToday}</b>${change(k.scansToday, k.scansSameTimeLastWeek, "by this time last week")}</section>
+  <section class="panel kpi"><span>People</span><b class="num">${k.users}</b><small class="muted">signed up, team accounts not counted</small></section>
+  <section class="panel kpi"><span>Team</span><b class="num">${paying}</b><small class="muted">paying workspaces, $${paying * teamPrice} a month</small></section>
+</div>
+<div class="row">
+  <section class="panel sec"><div class="head"><h2>Needs you</h2></div>${todos.length ? todos : html`<p class="empty">Nothing needs you today.</p>`}</section>
+  <section class="panel sec"><div class="head"><h2>Scans per day</h2><div class="legend"><span><i></i>Weekdays</span><span><i class="wk"></i>Weekend</span></div></div>${chart(days)}</section>
+</div>
+<section class="panel sec"><div class="head"><h2>Newest customers</h2><a href="/admin/customers">All ${k.workspaces}</a></div>${customerTable(recent)}</section>`,
+  );
+}
+
+const eventLabels: Record<string, string> = {
+  signup: "Signed up with",
+  "key.create": "Made upload key",
+  "key.revoke": "Turned off an upload key",
+  "pack.download": "Downloaded the customer pack",
+  "repo.delete": "Deleted repository",
+  "statement.cancel": "Cancelled a statement",
+  "badge.on": "Turned badge on for",
+  "badge.off": "Turned badge off for",
+  "snippets.on": "Keeps code lines",
+  "snippets.off": "Stopped keeping code lines",
+  "workspace.delete": "Deleted workspace and account",
+  "admin.pause": "Paused by an admin",
+  "admin.resume": "Turned back on by an admin",
+  "admin.setup_tips": "Sent setup tips",
+  "admin.badge_reminders": "Sent badge reminders",
+  "admin.plan": "Plan changed",
+  "admin.optout": "Added to the opt-out list",
+  "admin.optin": "Took off the opt-out list",
+};
+/** history line in words, unknown actions as they are */
+function eventText(action: string, detail: string): string {
+  const label = eventLabels[action];
+  if (!label) return detail ? `${action}: ${detail}` : action;
+  if (!detail || /^[0-9a-f-]{36}$/.test(detail)) return label;
+  return action === "signup" ? `${label} ${detail}` : `${label} "${detail}"`;
+}
+
+export function customerTable(rows: CustomerRow[]): H {
+  if (!rows.length) return html`<p class="empty">No customers found.</p>`;
+  return html`<table>
+<thead><tr><th scope="col">Grade</th><th scope="col">Customer</th><th scope="col">Repos</th><th scope="col">Last scan</th><th scope="col">Status</th></tr></thead>
+<tbody>${rows.map(
+    (r) => html`<tr>
+  <td>${r.grade ? gradePill(r.grade) : html`<span class="pill">-</span>`}</td>
+  <td class="cell"><a class="rowlink" href="/admin/customers/${r.id}"><b>${r.name}</b></a><span>${r.owner_email}, ${planLabel(r.plan, r.sub_status)}</span></td>
+  <td class="num">${r.repos}</td>
+  <td>${r.last_scan ? ago(r.last_scan) : html`<span class="muted">never</span>`}</td>
+  <td>${r.disabled ? html`<span class="tag bad">Paused</span>` : r.badges ? html`<span class="tag good">${r.badges} ${plural(r.badges, "badge", "badges")}</span>` : r.last_scan ? html`<span class="tag">Active</span>` : html`<span class="tag warn">No scan yet</span>`}</td>
+</tr>`,
+  )}</tbody></table>`;
+}
+
+export function customersView(c: Ctx, rows: CustomerRow[], q: string): H {
+  return shell(
+    c,
+    "Customers",
+    "/admin/customers",
+    html`<div class="top"><div><h1>Customers</h1><p>${rows.length} shown${q ? ` for "${q}"` : ""}</p></div>
+<div class="btns"><a class="btn" href="/admin/customers.csv">Export CSV</a></div></div>
+<section class="panel sec">
+  <form method="get" class="inline-form search-form" role="search"><label for="q" class="sr-only">Search customers</label><input id="q" name="q" value="${q}" placeholder="Name or email"><button class="btn" type="submit">Search</button>${q ? html`<a class="btn" href="/admin/customers">Clear</a>` : ""}</form>
+  ${customerTable(rows)}
+</section>`,
+  );
+}
+
+export interface CustomerDetail {
+  ws: { id: string; slug: string; name: string; disabled: number; created_at: number; plan: string; sub_status: string; next_billed_at: number | null; cancel_at: number | null };
+  members: { email: string; name: string; role: string; last_login_at: number | null }[];
+  repos: { id: string; name: string; public_badge: number; grade: string | null; last_scan: number | null; critical: number | null; high: number | null; check_code: string | null }[];
+  events: { at: number; action: string; target: string; detail: string }[];
+}
+
+export function customerView(c: Ctx, d: CustomerDetail): H {
+  return shell(
+    c,
+    d.ws.name,
+    "/admin/customers",
+    html`<div class="top"><div><p class="crumb"><a href="/admin/customers">Customers</a></p><h1>${d.ws.name}</h1><p>Since ${fmtDate(d.ws.created_at)}${d.ws.disabled ? ", paused" : ""}. ${planLabel(d.ws.plan, d.ws.sub_status)}${d.ws.cancel_at ? `, ends ${fmtDate(d.ws.cancel_at)}` : d.ws.next_billed_at && d.ws.plan === "team" ? `, next bill ${fmtDate(d.ws.next_billed_at)}` : ""}</p></div>
+<div class="btns">
+  <form method="post" action="/admin/customers/${d.ws.id}/pause" data-confirm="${d.ws.disabled ? "Turn this workspace back on?" : "Pause this workspace? Uploads are refused and badges stop showing."}" data-ok="${d.ws.disabled ? "Turn back on" : "Pause workspace"}"><input type="hidden" name="paused" value="${d.ws.disabled ? "0" : "1"}"><button class="btn ${d.ws.disabled ? "pri" : "danger"}" type="submit">${d.ws.disabled ? "Turn back on" : "Pause"}</button></form>
+</div></div>
+<div class="cols">
+<section class="panel sec"><div class="head"><h2>Repositories</h2></div>
+${d.repos.length
+  ? html`<table><thead><tr><th scope="col">Grade</th><th scope="col">Repository</th><th scope="col">${levelLabel.high}</th><th scope="col">${levelLabel.critical}</th><th scope="col">Last scan</th></tr></thead><tbody>
+  ${d.repos.map(
+    (r) => html`<tr><td>${r.grade ? gradePill(r.grade) : "-"}</td><td class="cell"><b>${r.name}</b><span>${r.public_badge ? html`Badge on, <a href="/v/${d.ws.slug}/${r.name}">public verify page</a>` : "Badge off"}${r.check_code ? html`, <a href="/verify?code=${r.check_code}">check code ${r.check_code}</a>` : ""}</span></td><td class="num">${r.high ?? 0}</td><td class="num">${r.critical ?? 0}</td><td>${r.last_scan ? ago(r.last_scan) : "never"}</td></tr>`,
+  )}
+  </tbody></table>`
+  : html`<p class="empty">No scans uploaded yet.</p>`}
+</section>
+<div class="side">
+<section class="panel sec"><div class="head"><h2>People</h2></div>
+<table class="compact"><tbody>${d.members.map((m) => html`<tr><td>${m.name && m.name !== m.email ? html`<b>${m.name}</b><br><span class="muted small">${m.email}</span>` : html`<b>${m.email}</b>`}</td><td>${m.role}<br><span class="muted small">${m.last_login_at ? `seen ${ago(m.last_login_at)}` : "never signed in"}</span></td></tr>`)}</tbody></table></section>
+<section class="panel sec"><div class="head"><h2>History</h2></div>
+${d.events.length ? html`<ul class="events">${d.events.map((e) => html`<li><span class="muted small">${ago(e.at)}</span> ${eventText(e.action, e.detail)}</li>`)}</ul>` : html`<p class="empty">Nothing yet.</p>`}</section>
+</div></div>`,
+  );
+}
+
+export function activityView(c: Ctx, mails: { to_addr: string; subject: string; status: string; created_at: number }[], events: { at: number; email: string | null; action: string; target: string; detail: string }[]): H {
+  return shell(
+    c,
+    "Activity",
+    "/admin/activity",
+    html`<div class="top"><div><h1>Activity</h1><p>Mails the site sent and what people did</p></div></div>
+<div class="cols even">
+<section class="panel sec"><div class="head"><h2>Mails</h2></div>
+<table><thead><tr><th scope="col">To</th><th scope="col">Subject</th><th scope="col">Status</th><th scope="col">When</th></tr></thead><tbody>
+${mails.map((m) => html`<tr><td>${m.to_addr}</td><td>${m.subject}</td><td><span class="tag ${m.status.startsWith("failed") ? "bad" : "good"}">${m.status}</span></td><td>${ago(m.created_at)}</td></tr>`)}
+</tbody></table></section>
+<section class="panel sec"><div class="head"><h2>Events</h2></div>
+<ul class="events">${events.map((e) => html`<li><span class="muted small">${ago(e.at)}</span> ${e.email ?? "system"}: ${eventText(e.action, e.detail)}</li>`)}</ul></section>
+</div>`,
+  );
+}
+
+export function optoutsView(c: Ctx, rows: { value: string; note: string; created_at: number }[], error = "", value = "", note = ""): H {
+  return shell(
+    c,
+    "Opt-outs",
+    "/admin/optouts",
+    html`<div class="top"><div><h1>Opt-outs</h1><p>Servers whose owners asked not to be checked. The free check and Team monitoring refuse them.</p></div></div>
+<section class="panel sec"><div class="head"><h2>Add</h2></div>
+<form method="post" action="/admin/optouts" class="inline-form">
+  <label for="ov" class="sr-only">Host name or address</label><input id="ov" name="value" required maxlength="260" placeholder="example.com, 203.0.113.7 or 203.0.113.0/24" value="${value}"${error ? html` aria-invalid="true" aria-describedby="ov-err"` : ""}>
+  <label for="on" class="sr-only">Note</label><input id="on" name="note" maxlength="200" placeholder="Who asked, and when" value="${note}">
+  <button class="btn pri" type="submit">Add</button>
+</form>
+${error ? html`<p class="error" id="ov-err" role="alert">${error}</p>` : ""}
+<p class="muted small">A name covers its subdomains. An address or range is refused after DNS, so every name that points there is covered. Saved results of a listed name are deleted.</p></section>
+<section class="panel sec"><div class="head"><h2>On the list</h2></div>
+${rows.length
+      ? html`<table><thead><tr><th scope="col">Server</th><th scope="col">Note</th><th scope="col">Added</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead><tbody>
+${rows.map((r) => html`<tr><td><b>${r.value}</b></td><td>${r.note}</td><td>${ago(r.created_at)}</td><td><form method="post" action="/admin/optouts/remove" data-confirm="Take ${r.value} off the list? It can be checked again." data-ok="Remove"><input type="hidden" name="value" value="${r.value}"><button class="btn mini" type="submit">Remove</button></form></td></tr>`)}
+</tbody></table>`
+      : html`<p class="empty">Nobody asked yet.</p>`}
+</section>`,
+  );
+}
+
+const pageNames: Record<string, string> = {
+  "/": "Home",
+  "/check": "Server check",
+  "/check/result": "Server check results",
+  "/pricing": "Pricing",
+  "/contact": "Contact",
+  "/privacy": "Privacy",
+  "/terms": "Terms",
+  "/refunds": "Refunds",
+  "/open-source": "Open source",
+  "/top-sites": "Top sites",
+  "/open-source/*": "Open source project",
+  "/verify": "Check a code",
+  "/login": "Sign in",
+  "/v/repo": "Public repository pages",
+};
+
+function countTable(rows: { key: string; n: number }[], head: string, name: (k: string) => string, empty: string): H {
+  if (!rows.length) return html`<p class="empty">${empty}</p>`;
+  return html`<table class="compact"><thead><tr><th scope="col">${head}</th><th scope="col" class="num">Last 7 days</th></tr></thead><tbody>${rows.map((r) => html`<tr><td>${name(r.key)}</td><td class="num">${r.n}</td></tr>`)}</tbody></table>`;
+}
+
+export function visitorsView(c: Ctx, s: StatsSummary): H {
+  const t = s.totals;
+  const kpi = (label: string, x: { today: number; week: number; month: number }, note: string) =>
+    html`<section class="panel kpi"><span>${label}</span><b class="num">${x.today}</b><small class="muted">today, ${x.week} in 7 days, ${x.month} in 30 days${note ? `, ${note}` : ""}</small></section>`;
+  return shell(
+    c,
+    "Visitors",
+    "/admin/visitors",
+    html`<div class="top"><div><h1>Visitors</h1><p>Counted on the server, no cookies. Bots and your own visits are left out.</p></div></div>
+<div class="kpis">
+  ${kpi("Visitors", t.visitors, "")}
+  ${kpi("Page views", t.views, "")}
+  ${kpi("Server checks", t.check, "run on the free check page")}
+  ${kpi("Reports opened", t.report, "readiness report in the dashboard")}
+</div>
+<div class="kpis">
+  ${kpi("Codes and public pages looked at", t.verify, "")}
+  ${kpi("Statements downloaded", t.statement, "")}
+  ${kpi("Badges shown", t.badge, "on other sites")}
+</div>
+<section class="panel sec"><div class="head"><h2>Visitors per day</h2><div class="legend"><span><i></i>Weekdays</span><span><i class="wk"></i>Weekend</span></div></div>${chart(s.visitorDays, "visitor", "visitors")}</section>
+<div class="cols even">
+  <section class="panel sec"><div class="head"><h2>Pages</h2></div>${countTable(s.pages, "Page", (k) => pageNames[k] ?? k, "No page views yet.")}</section>
+  <section class="panel sec"><div class="head"><h2>Came from</h2></div>${countTable(s.refs, "Site", (k) => k, "No visits from other sites yet.")}</section>
+</div>`,
+  );
+}
+

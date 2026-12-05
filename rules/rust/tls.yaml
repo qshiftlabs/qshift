@@ -1,0 +1,116 @@
+id: rust-rustls-ring-provider
+language: rust
+description: rustls with the ring crypto provider (no post-quantum key exchange)
+match:
+  requires_import:
+    - "rustls"
+  patterns:
+    - '\bcrypto::ring::(default_provider|DEFAULT_KX_GROUPS|ALL_KX_GROUPS|kx_group)\b'
+    - '\bcrypto::ring\s+as\b'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "The rustls ring provider has no ML-KEM group, so every key exchange is classic. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Use the default aws-lc-rs provider (rustls 0.23.27+ prefers X25519MLKEM768; kx_group::MLKEM1024 for CNSA 2.0)."
+---
+id: rust-rustls-kx-no-pq
+language: rust
+description: rustls key exchange groups set without an ML-KEM group
+match:
+  requires_import:
+    - "rustls"
+  patterns:
+    - '\bkx_groups\s*:\s*(vec!\s*)?&?\[[^\]]*\]'
+  not_patterns:
+    - 'MLKEM'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Explicit group list without ML-KEM turns off the hybrid X25519MLKEM768 default. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Leave kx_groups at the provider default, or put kx_group::X25519MLKEM768 (kx_group::MLKEM1024 for CNSA 2.0) first."
+---
+id: rust-rustls-tls12-only
+language: rust
+description: rustls limited to TLS 1.2 (no post-quantum key exchange possible)
+match:
+  requires_import:
+    - "rustls"
+  patterns:
+    - '\b(builder_)?with_protocol_versions\s*\(\s*&\[\s*&(rustls::)?(version::)?TLS12\s*\]'
+finding:
+  algorithm: TLS 1.2
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so traffic recorded today can be decrypted later."
+  fix: "Use with_protocol_versions(&[&rustls::version::TLS13]) or the default versions."
+---
+id: rust-rustls-pq-below-cnsa2
+language: rust
+description: rustls key exchange with ML-KEM-768 groups only (below CNSA 2.0)
+match:
+  requires_import:
+    - "rustls"
+  patterns:
+    - '\b(X25519MLKEM768|SECP256R1MLKEM768|MLKEM768)\b'
+  not_patterns:
+    - 'MLKEM1024'
+finding:
+  algorithm: X25519MLKEM768
+  primitive: key-agreement
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum key exchange, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "Also offer kx_group::MLKEM1024 (rustls aws-lc-rs provider, in 0.23.48)."
+---
+id: rust-rustls-pq-cnsa2
+language: rust
+description: rustls ML-KEM-1024 key exchange
+match:
+  requires_import:
+    - "rustls"
+  patterns:
+    - '\bMLKEM1024\b'
+finding:
+  algorithm: MLKEM1024
+  primitive: key-agreement
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment algorithm."
+  fix: "None needed."
+---
+id: rust-native-tls-old
+language: rust
+description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed with native-tls
+match:
+  requires_import:
+    - "native_tls"
+  patterns:
+    - '\bmin_protocol_version\s*\(\s*Some\s*\(\s*(native_tls::)?Protocol::(Sslv3|Tlsv10|Tlsv11)\b'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Obsolete protocol version. Hybrid and ML-KEM key exchange need TLS 1.3."
+  fix: "Use min_protocol_version(Some(Protocol::Tlsv12)); native-tls follows the system TLS library for post-quantum key exchange."
+---
+id: rust-jwt-classic-alg
+language: rust
+description: JWT signed with RSA, ECDSA or EdDSA (jsonwebtoken crate)
+match:
+  requires_import:
+    - "jsonwebtoken"
+  patterns:
+    - '\bAlgorithm::((RS|PS|ES)(256|384|512)|EdDSA)\b'
+finding:
+  algorithm: RSA/ECDSA (JWT)
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable signature. JOSE ML-DSA algorithms are still being standardized; plan ML-DSA-87."
+  fix: "Keep the algorithm configurable and tokens short-lived; switch to ML-DSA when your JOSE library supports it."

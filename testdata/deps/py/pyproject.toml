@@ -1,0 +1,9 @@
+[project]
+name = "demo"
+dependencies = [
+    "cryptography[ssh]>=42,<52",
+    "httpx",
+]
+
+[project.optional-dependencies]
+fast = ["pycryptodomex==4.6.0"]

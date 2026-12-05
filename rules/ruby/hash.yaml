@@ -1,0 +1,31 @@
+id: ruby-weak-password-hash
+language: ruby
+description: Password or secret hashed with MD5 or SHA-1
+match:
+  patterns:
+    - '(?i)\b(Digest::(MD5|SHA1)|OpenSSL::Digest::(MD5|SHA1))\.(hexdigest|digest|base64digest)\s*\(?\s*[@:]?\w*(pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash for a secret. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Store passwords with bcrypt (has_secure_password) or Argon2."
+---
+id: ruby-weak-hash
+language: ruby
+description: MD5, MD4 or SHA-1 from Digest or OpenSSL::Digest
+match:
+  patterns:
+    - '\bDigest::(MD5|SHA1)\.(new|digest|hexdigest|base64digest|file)\b'
+    - '\bOpenSSL::Digest::(MD4|MD5|SHA1)\b'
+    - '(?i)\bOpenSSL::Digest\.(new|digest|hexdigest)\s*\(\s*[''"](md4|md5|sha1)[''"]'
+  not_patterns:
+    - '(?i)\b(Digest::(MD5|SHA1)|OpenSSL::Digest::(MD5|SHA1))\.(hexdigest|digest|base64digest)\s*\(?\s*[@:]?\w*(pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use Digest::SHA384 / Digest::SHA512 or OpenSSL::Digest.new(\"SHA384\"). If it is only a cache key or ETag, suppress it with a reason (# qshift:ignore ruby-weak-hash etag)."

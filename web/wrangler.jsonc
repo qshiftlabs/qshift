@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "qshift-web",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "qshiftlabs.com", "custom_domain": true },
+    { "pattern": "www.qshiftlabs.com", "custom_domain": true }
+  ],
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": false },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "qshift", "database_id": "1359c748-6e4d-4d32-a10b-0671c0044316", "migrations_dir": "migrations" }
+  ],
+  //daily cleanup of expired sessions, old sign-in links, checks and logs
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    "APP_URL": "https://qshiftlabs.com",
+    "ENVIRONMENT": "production",
+    "ADMIN_EMAILS": "hello@qshiftlabs.com",
+    "MAIL_FROM": "QShift Labs <hello@qshiftlabs.com>",
+    "PROBE_URL": "https://probe.qshift.dev"
+  }
+  // npm run dev adds ENVIRONMENT=dev; set APP_URL for the dev machine in .dev.vars
+  // secrets (wrangler secret put / .dev.vars): SIGNING_KEY, RESEND_API_KEY, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
+  // GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, PROBE_TOKEN; optional PAST_PUBLIC_KEYS after a key rotation
+  // PROBE_URL (https:// address of qshift serve) can be a var or a secret; see README.md, Deploy
+}

@@ -1,0 +1,33 @@
+id: ruby-x25519-ed25519
+language: ruby
+description: X25519 or Ed25519 from RbNaCl, the ed25519 gem or the x25519 gem
+match:
+  patterns:
+    - '\bRbNaCl::(PrivateKey|SigningKey|Box|GroupElement|Boxes::Curve25519\w*|Signatures::Ed25519\w*)\b'
+    - '\bRbNaCl::SimpleBox\.from_keypair\b'
+    - '\bEd25519::SigningKey\.(new|generate)\b'
+    - '\bX25519::(Scalar|MontgomeryU)\b'
+finding:
+  algorithm: X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key agreement) or ML-DSA-87 (signatures)."
+  fix: "libsodium has no ML-KEM or ML-DSA yet: keep the symmetric parts (RbNaCl::SecretBox, AEAD) and move key exchange and signatures to OpenSSL 3.5+ (OpenSSL::PKey.generate_key(\"ML-KEM-1024\"))."
+---
+id: ruby-jwt-classic-alg
+language: ruby
+description: JWT signed with RSA, ECDSA or EdDSA (jwt gem)
+match:
+  requires_import:
+    - "JWT"
+  patterns:
+    - '\bJWT\.(encode|decode)\b[^#]*[''"]((RS|PS|ES)(256|384|512)K?|EdDSA|ED25519)[''"]'
+    - '\balgorithms?:\s*\[?\s*[''"]((RS|PS|ES)(256|384|512)K?|EdDSA|ED25519)[''"]'
+finding:
+  algorithm: RSA/ECDSA (JWT)
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable signature. JOSE ML-DSA algorithms are still being standardized; plan ML-DSA-87."
+  fix: "Keep the algorithm configurable and tokens short-lived; switch to ML-DSA when your JWT library supports it."

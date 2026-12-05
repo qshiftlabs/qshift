@@ -1,0 +1,123 @@
+id: rust-ring-rsa
+language: rust
+description: RSA from ring or aws-lc-rs
+match:
+  requires_import:
+    - "ring::"
+    - "aws_lc_rs::"
+  patterns:
+    - '\bRsaKeyPair::(generate|from_pkcs8|from_der|from_components)\s*\('
+    - '\bRSA_(PKCS1|PSS)_\w+'
+  not_patterns:
+    - 'SignatureScheme::'
+finding:
+  algorithm: RSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "aws-lc-rs has ML-DSA-87 (unstable::signature::ML_DSA_87_SIGNING); ring has no post-quantum algorithms."
+  key_size_capture: 'KeySize::Rsa(\d+)'
+---
+id: rust-ring-ecdsa
+language: rust
+description: ECDSA from ring or aws-lc-rs
+match:
+  requires_import:
+    - "ring::"
+    - "aws_lc_rs::"
+  patterns:
+    - '\bEcdsaKeyPair::(generate|generate_pkcs8|from_pkcs8|from_private_key_and_public_key|from_private_key_der)\s*\('
+    - '\bECDSA_P(256|384|521)_SHA\w+'
+finding:
+  algorithm: ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "aws-lc-rs has ML-DSA-87 (unstable::signature::ML_DSA_87_SIGNING); ring has no post-quantum algorithms."
+---
+id: rust-ring-ed25519
+language: rust
+description: Ed25519 from ring or aws-lc-rs
+match:
+  requires_import:
+    - "ring::"
+    - "aws_lc_rs::"
+  patterns:
+    - '\bEd25519KeyPair::(generate|generate_pkcs8|from_pkcs8|from_pkcs8_maybe_unchecked|from_seed_unchecked|from_seed_and_public_key)\s*\('
+    - '\bsignature::ED25519\b'
+finding:
+  algorithm: Ed25519
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "aws-lc-rs has ML-DSA-87 (unstable::signature::ML_DSA_87_SIGNING); ring has no post-quantum algorithms."
+---
+id: rust-ring-agreement
+language: rust
+description: X25519 or ECDH from ring or aws-lc-rs
+match:
+  requires_import:
+    - "ring::"
+    - "aws_lc_rs::"
+  patterns:
+    - '\bagreement::(X25519|ECDH_P256|ECDH_P384|ECDH_P521)\b'
+    - 'PrivateKey::generate\s*\(\s*&(X25519|ECDH_P256|ECDH_P384|ECDH_P521)\b'
+finding:
+  algorithm: X25519/ECDH
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024."
+  fix: "aws-lc-rs has ML-KEM-1024 (kem::DecapsulationKey::generate(&kem::ML_KEM_1024)); ring has no post-quantum algorithms."
+---
+id: rust-ring-weak-hash
+language: rust
+description: SHA-1 from ring or aws-lc-rs (the *_SHA1_FOR_LEGACY_USE_ONLY algorithms)
+match:
+  requires_import:
+    - "ring::"
+    - "aws_lc_rs::"
+  patterns:
+    - 'SHA1_FOR_LEGACY_USE_ONLY\b'
+finding:
+  algorithm: SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use digest::SHA384 or digest::SHA512."
+---
+id: rust-awslc-pq-below-cnsa2
+language: rust
+description: ML-KEM-512/768 or ML-DSA-44/65 from aws-lc-rs
+match:
+  requires_import:
+    - "aws_lc_rs"
+  patterns:
+    - '\bML_(KEM_512|KEM_768|DSA_44|DSA_65)(_SIGNING)?\b'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87). NIST IR 8547 accepts them."
+  fix: "Use kem::ML_KEM_1024 / unstable::signature::ML_DSA_87_SIGNING for National Security Systems."
+---
+id: rust-awslc-pq-cnsa2
+language: rust
+description: ML-KEM-1024 or ML-DSA-87 from aws-lc-rs
+match:
+  requires_import:
+    - "aws_lc_rs"
+  patterns:
+    - '\bML_(KEM_1024|DSA_87)(_SIGNING)?\b'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

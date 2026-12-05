@@ -1,0 +1,45 @@
+id: ruby-tls-old
+language: ruby
+description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed (OpenSSL::SSL::SSLContext, Net::HTTP, Faraday and friends)
+match:
+  patterns:
+    - '\bssl_version\s*(=>?|:)\s*:?[''"]?(SSLv2|SSLv3|SSLv23|TLSv1|TLSv1_1)\b'
+    - '\bmin_version\s*(=>?|:)\s*(:|OpenSSL::SSL::)?(SSL3|TLS1|TLS1_1)(_VERSION)?\b'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Obsolete protocol version. Hybrid and ML-KEM key exchange need TLS 1.3."
+  fix: "Use min_version = OpenSSL::SSL::TLS1_2_VERSION (or :TLS1_2), better TLS1_3_VERSION where peers allow it."
+---
+id: ruby-tls12-cap
+language: ruby
+description: TLS capped at 1.2 (no post-quantum key exchange possible)
+match:
+  patterns:
+    - '\bmax_version\s*(=>?|:)\s*(:|OpenSSL::SSL::)?(SSL3|TLS1|TLS1_1|TLS1_2)(_VERSION)?\b'
+    - '\bssl_version\s*(=>?|:)\s*:?[''"]?TLSv1_2\b'
+finding:
+  algorithm: TLS 1.2
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so traffic recorded today can be decrypted later."
+  fix: "Drop max_version / ssl_version and set min_version instead; with OpenSSL 3.5+ TLS 1.3 then offers X25519MLKEM768."
+---
+id: ruby-groups-no-pq
+language: ruby
+description: TLS group list set without an ML-KEM group (switches off the OpenSSL 3.5+ hybrid default)
+match:
+  patterns:
+    - '\.(groups|ecdh_curves)\s*=\s*[''"][^''"]*(?i:x25519|x448|p-256|p-384|p-521|prime256v1|secp\d+r1)'
+  not_patterns:
+    - '(?i)mlkem'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Put X25519MLKEM768 (or SecP384r1MLKEM1024 / MLKEM1024 for CNSA 2.0) first in the list, or leave the OpenSSL 3.5+ default."

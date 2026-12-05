@@ -1,0 +1,225 @@
+id: java-keypair-classic
+language: java
+description: Quantum-vulnerable KeyPairGenerator (RSA, DSA, EC, DH, EdDSA, XDH)
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\bKeyPairGenerator\.getInstance\s*\(\s*"(RSA|RSASSA-PSS|DSA|EC|DH|DiffieHellman|Ed25519|Ed448|EdDSA|X25519|X448|XDH)"'
+finding:
+  algorithm: RSA/DSA/EC/DH/EdDSA/XDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "JDK 24+ has KeyPairGenerator \"ML-DSA-87\" and \"ML-KEM-1024\"; BouncyCastle 1.79+ for older JDKs."
+  key_size_capture: '\.initialize\s*\(\s*(\d+)'
+---
+id: java-signature-classic
+language: java
+description: RSA, ECDSA, DSA or EdDSA Signature
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\bSignature\.getInstance\s*\(\s*"[A-Za-z0-9]*with(RSA|ECDSA|DSA|PLAIN-ECDSA)[A-Za-z0-9/]*"'
+    - '\bSignature\.getInstance\s*\(\s*"(Ed25519|Ed448|EdDSA|RSASSA-PSS)"'
+finding:
+  algorithm: RSA/ECDSA/DSA/EdDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "JDK 24+ Signature.getInstance(\"ML-DSA-87\"); BouncyCastle 1.79+ for older JDKs."
+---
+id: java-keyagreement-classic
+language: java
+description: ECDH, DH or XDH KeyAgreement
+match:
+  requires_import:
+    - "javax.crypto"
+  patterns:
+    - '\bKeyAgreement\.getInstance\s*\(\s*"(ECDH|DH|DiffieHellman|X25519|X448|XDH)"'
+finding:
+  algorithm: ECDH/DH/XDH
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024."
+  fix: "JDK 24+ KEM.getInstance(\"ML-KEM\") with ML-KEM-1024 keys; BouncyCastle 1.79+ for older JDKs."
+---
+id: java-cipher-rsa
+language: java
+description: RSA encryption with Cipher
+match:
+  requires_import:
+    - "javax.crypto"
+  patterns:
+    - '\bCipher\.getInstance\s*\(\s*"RSA'
+finding:
+  algorithm: RSA
+  primitive: kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key transport. Replace with ML-KEM-1024."
+  fix: "Use KEM.getInstance(\"ML-KEM\") (JDK 24+) to agree a key, then AES-256-GCM."
+---
+id: java-weak-hash
+language: java
+description: MD2, MD5 or SHA-1 MessageDigest
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\bMessageDigest\.getInstance\s*\(\s*"(MD2|MD5|SHA-?1|SHA)"'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use MessageDigest.getInstance(\"SHA-384\") or \"SHA-512\"."
+---
+id: java-weak-cipher
+language: java
+description: DES, 3DES, RC4, RC2 or Blowfish Cipher
+match:
+  requires_import:
+    - "javax.crypto"
+  patterns:
+    - '\bCipher\.getInstance\s*\(\s*"(DES|DESede|TripleDES|RC4|ARCFOUR|RC2|Blowfish)\b'
+finding:
+  algorithm: DES/3DES/RC4/RC2/Blowfish
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use Cipher.getInstance(\"AES/GCM/NoPadding\") with a 256-bit key."
+---
+id: java-tls-old
+language: java
+description: SSL or TLS 1.0 / 1.1 in SSLContext or enabled protocols
+match:
+  requires_import:
+    - "javax.net.ssl"
+  patterns:
+    - '\bSSLContext\.getInstance\s*\(\s*"(SSLv2|SSLv3|TLSv1|TLSv1\.1)"'
+    - '\bsetEnabledProtocols\s*\(.*"(SSLv3|TLSv1|TLSv1\.1)"'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Obsolete protocol version. Hybrid and ML-KEM key exchange need TLS 1.3."
+  fix: "Use SSLContext.getInstance(\"TLSv1.3\"). JDK 25.0.5+ / 27 offer X25519MLKEM768 by default (jdk.tls.namedGroups)."
+---
+id: java-tls12-cap
+language: java
+description: TLS 1.2 as the newest protocol in SSLContext or enabled protocols (no post-quantum key exchange possible)
+match:
+  requires_import:
+    - "javax.net.ssl"
+  patterns:
+    - '\bSSLContext\.getInstance\s*\(\s*"TLSv1\.2"'
+    - '\bsetEnabledProtocols\s*\(.*"TLSv1\.2"'
+  not_patterns:
+    - 'TLSv1\.3'
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: medium
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so traffic recorded today can be decrypted later."
+  fix: "Use SSLContext.getInstance(\"TLSv1.3\") (or \"TLS\") and enable TLSv1.3; JDK 25.0.5+ / 27 then offer X25519MLKEM768."
+---
+id: java-pq-below-cnsa2
+language: java
+description: ML-KEM-512/768 or ML-DSA-44/65 (post-quantum, not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '"ML-KEM-(512|768)"'
+    - '"ML-DSA-(44|65)"'
+    - '\bNamedParameterSpec\.ML_(KEM_512|KEM_768|DSA_44|DSA_65)\b'
+finding:
+  algorithm: ML-KEM-512/768 or ML-DSA-44/65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST IR 8547 accepts these)."
+  fix: "Use \"ML-KEM-1024\" and \"ML-DSA-87\" for National Security Systems."
+---
+id: java-pq-cnsa2
+language: java
+description: ML-KEM-1024 or ML-DSA-87
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '"ML-KEM-1024"'
+    - '"ML-DSA-87"'
+    - '\bNamedParameterSpec\.ML_(KEM_1024|DSA_87)\b'
+finding:
+  algorithm: ML-KEM-1024 or ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm."
+  fix: "None needed."
+---
+id: java-keyfactory-classic
+language: java
+description: RSA, EC, DSA, EdDSA or XDH keys loaded with KeyFactory
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\bKeyFactory\.getInstance\s*\(\s*"(RSA|RSASSA-PSS|EC|DSA|DH|DiffieHellman|Ed25519|Ed448|EdDSA|X25519|X448|XDH)"'
+finding:
+  algorithm: RSA/EC/DSA/EdDSA/XDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key type. CNSA 2.0 replacements: ML-DSA-87, ML-KEM-1024."
+  fix: "JDK 24+ KeyFactory.getInstance(\"ML-DSA\") and (\"ML-KEM\"); BouncyCastle 1.79+ for older JDKs."
+---
+id: java-jwt-classic-alg
+language: java
+description: RSA, ECDSA or EdDSA token algorithms (Nimbus JOSE, jjwt, Auth0 java-jwt, Spring Security)
+match:
+  requires_import:
+    - "com.nimbusds"
+    - "io.jsonwebtoken"
+    - "com.auth0.jwt"
+    - "security.oauth2"
+  patterns:
+    - '\bJWSAlgorithm\.(RS\d+|PS\d+|ES\d+|ES256K|EdDSA|Ed25519)\b'
+    - '\bJWEAlgorithm\.(RSA_OAEP\w*|RSA1_5|ECDH_ES\w*)\b'
+    - '\bSignatureAlgorithm\.(RS\d+|PS\d+|ES\d+)\b'
+    - '\bJwts\.SIG\.(RS\d+|PS\d+|ES\d+|EdDSA)\b'
+    - '\bAlgorithm\.(RSA|ECDSA)\d+\s*\('
+finding:
+  algorithm: RSA/ECDSA/EdDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable token signatures. Replace with ML-DSA-87 once your token libraries and clients support it."
+  fix: "Plan ML-DSA tokens (draft JOSE ML-DSA algorithms); keep token lifetimes short and make the algorithm a setting."
+---
+id: java-bouncycastle-classic
+language: java
+description: RSA, EC, EdDSA, X25519, DSA or DH with BouncyCastle lightweight classes
+match:
+  requires_import:
+    - "org.bouncycastle"
+  patterns:
+    - '\bnew\s+(RSA|EC|Ed25519|Ed448|X25519|X448|DSA|DH)KeyPairGenerator\s*\('
+    - '\bnew\s+(ECDSASigner|ECNRSigner|Ed25519Signer|Ed25519ctxSigner|Ed25519phSigner|Ed448Signer|RSADigestSigner|PSSSigner|DSASigner|X25519Agreement|X448Agreement|ECDHBasicAgreement|ECDHCBasicAgreement|DHBasicAgreement|RSAEngine|RSABlindedEngine)\s*\('
+finding:
+  algorithm: RSA/EC/EdDSA/XDH/DSA/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "BouncyCastle 1.79+ has MLDSASigner and MLKEMGenerator."

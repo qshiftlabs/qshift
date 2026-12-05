@@ -1,0 +1,146 @@
+# Verified scan. Call it from a workflow in your repository:
+#
+#   jobs:
+#     qshift:
+#       permissions:
+#         contents: read
+#         id-token: write
+#       uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.8
+#       secrets:
+#         upload-key: ${{ secrets.QSHIFT_KEY }}
+#
+# GitHub runs this as a job of its own on a GitHub machine: only the steps below run in it.
+# GitHub's signed token for the job names this workflow and its release, the repository and
+# the commit, so the website can check that this workflow scanned that commit and mark the
+# result verified. Results from push, manual and scheduled runs on the default branch count; pull
+# requests do not.
+name: qshift verified scan
+
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: "Grading profile: cnsa2 or nist. Empty uses .qshift.yml, else cnsa2"
+        type: string
+        default: ""
+      snippets:
+        description: Send the matching lines of code with the result
+        type: boolean
+        default: false
+      site:
+        description: Address of the qshift website
+        type: string
+        default: https://qshiftlabs.com
+    secrets:
+      upload-key:
+        description: Upload key (qsk_...) of your workspace
+        required: true
+    outputs:
+      grade:
+        description: Grade the website gave, A+ (best) to F
+        value: ${{ jobs.scan.outputs.grade }}
+
+permissions: {}
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      grade: ${{ steps.upload.outputs.grade }}
+    steps:
+      - name: Find the release of this workflow
+        id: release
+        shell: bash
+        env:
+          SITE: ${{ inputs.site }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          #the badge stands for the repository, so only its default branch counts (scheduled runs always use it)
+          if [ "$EVENT" != "schedule" ] && [ "$REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            echo "::error::qshift: verified scans run on the default branch ($DEFAULT_BRANCH) only, not $REF"
+            exit 1
+          fi
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::qshift: the calling job needs permissions id-token: write"
+            exit 1
+          fi
+          token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${SITE%/}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          ref="$(python3 - "$token" <<'PY'
+          import base64, json, sys
+          p = sys.argv[1].split(".")[1]
+          print(json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))["job_workflow_ref"])
+          PY
+          )"
+          tag="${ref##*@refs/tags/}"
+          if [ "$tag" = "$ref" ] || ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::qshift: call this workflow by a release tag, e.g. @v0.2.8 (now $ref)"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Get qshift
+        uses: actions/checkout@v5
+        with:
+          repository: qshiftlabs/qshift
+          ref: ${{ steps.release.outputs.tag }}
+          path: .qshift-tool
+          persist-credentials: false
+
+      - name: Install qshift
+        id: install
+        shell: bash
+        env:
+          QSHIFT_VERSION: ${{ steps.release.outputs.tag }}
+        run: bash .qshift-tool/action/install.sh
+
+      - name: Get the code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: code
+          persist-credentials: false
+
+      - name: Scan
+        shell: bash
+        env:
+          QSHIFT_BIN: ${{ steps.install.outputs.bin }}
+          PROFILE: ${{ inputs.profile }}
+          SNIPPETS: ${{ inputs.snippets }}
+        run: |
+          set -euo pipefail
+          #--no-gitignore: everything committed is scanned, a .gitignore cannot hide files from a verified result
+          args=(scan code --format json --no-gitignore)
+          [ -n "$PROFILE" ] && args+=(--profile "$PROFILE")
+          [ "$SNIPPETS" = "true" ] || args+=(--no-snippets)
+          "$QSHIFT_BIN" "${args[@]}" > "$RUNNER_TEMP/qshift.json"
+
+      - name: Upload
+        id: upload
+        shell: bash
+        env:
+          SITE: ${{ inputs.site }}
+          QSHIFT_UPLOAD_KEY: ${{ secrets.upload-key }}
+        run: |
+          set -euo pipefail
+          #a fresh token, so it is still valid however long the scan took
+          token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=${SITE%/}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          resp="$(mktemp)"
+          status="$(curl -sS --retry 2 -o "$resp" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $QSHIFT_UPLOAD_KEY" -H "X-QShift-GitHub-Token: $token" -H "Content-Type: application/json" \
+            --data-binary "@$RUNNER_TEMP/qshift.json" "${SITE%/}/api/v1/scans")" || status=000
+          if [ "$status" != "201" ]; then
+            echo "::error::qshift upload failed (HTTP $status): $(head -c 300 "$resp")"
+            exit 1
+          fi
+          grade="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["grade"])' "$resp")"
+          echo "grade=$grade" >> "$GITHUB_OUTPUT"
+          code="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("checkCode", ""))' "$resp")"
+          echo "### qshift: grade $grade, verified" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$code" ] && echo "Check code: **$code**, anyone can check it at ${SITE%/}/verify" >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded: $(head -c 300 "$resp")"

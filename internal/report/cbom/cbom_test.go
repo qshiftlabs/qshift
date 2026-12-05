@@ -1,0 +1,249 @@
+package cbom
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/probe/sshprobe"
+	"github.com/qshiftlabs/qshift/internal/probe/tlsprobe"
+)
+
+func schema(t *testing.T, version string) *jsonschema.Schema {
+	t.Helper()
+	c := jsonschema.NewCompiler()
+	c.AssertFormat()
+	files, err := filepath.Glob("testdata/schema/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("schema files: %v", err)
+	}
+	for _, f := range files {
+		r, err := os.Open(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := jsonschema.UnmarshalJSON(r)
+		r.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if err := c.AddResource("http://cyclonedx.org/schema/"+filepath.Base(f), doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := c.Compile("http://cyclonedx.org/schema/bom-" + version + ".schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func sample() *model.ScanResult {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	cert := &model.CertInfo{Subject: "api.example", Issuer: "Example CA", NotBefore: now.Add(-24 * time.Hour), NotAfter: now.Add(90 * 24 * time.Hour),
+		KeyAlg: "RSA", KeyBits: 2048, SigAlg: "SHA1-RSA", Fingerprint: strings.Repeat("ab", 32)}
+	return &model.ScanResult{
+		Tool: "qshift", Version: "test", Root: "/src/app", FilesScanned: 3, StartedAt: now, FinishedAt: now,
+		Findings: []model.Finding{
+			{RuleID: "py-rsa", Kind: model.KindSource, Location: model.Location{Path: "a.py", Line: 3, Column: 5}, Algorithm: "RSA", Primitive: "signature", KeySize: 2048, Level: model.LevelCritical},
+			{RuleID: "py-rsa", Kind: model.KindSource, Location: model.Location{Path: "b.py", Line: 9}, Algorithm: "RSA", Primitive: "signature", KeySize: 2048, Level: model.LevelCritical},
+			{RuleID: "py-md5", Kind: model.KindSource, Location: model.Location{Path: "c.py", Line: 1}, Algorithm: "MD5", Primitive: "hash", Level: model.LevelHigh, Suppressed: true},
+			{RuleID: "js-des", Kind: model.KindSource, Location: model.Location{Path: "d.js", Line: 2}, Algorithm: "DES/3DES/RC4", Primitive: "cipher", Level: model.LevelHigh},
+			{RuleID: "go-mlkem", Kind: model.KindSource, Location: model.Location{Path: "e.go", Line: 4}, Algorithm: "ML-KEM-1024", Primitive: "kem", Level: model.LevelOK},
+			{RuleID: "cs-tls10", Kind: model.KindSource, Location: model.Location{Path: "f.cs", Line: 7}, Algorithm: "TLS 1.0/1.1", Primitive: "protocol", Level: model.LevelHigh},
+			{RuleID: "cert-key-rsa", Kind: model.KindCertificate, Location: model.Location{Path: "certs/api.crt", Line: 1}, Algorithm: "RSA", KeySize: 2048, Primitive: "signature", Level: model.LevelCritical, Cert: cert},
+			{RuleID: "cert-sig-weak-hash", Kind: model.KindCertificate, Location: model.Location{Path: "certs/api.crt", Line: 1}, Algorithm: "SHA1-RSA", Primitive: "signature", Level: model.LevelHigh, Cert: cert},
+			{RuleID: "key-private-in-repo", Kind: model.KindCertificate, Location: model.Location{Path: "certs/api.key", Line: 1}, Algorithm: "RSA", Level: model.LevelHigh},
+			{RuleID: "tls-no-pq-kex", Kind: model.KindEndpoint, Location: model.Location{Endpoint: "tls://h:443"}, Algorithm: "x25519", Level: model.LevelCritical},
+			{RuleID: "dep-maven-bouncycastle", Kind: model.KindDependency, Location: model.Location{Path: "pom.xml", Line: 9}, Algorithm: "org.bouncycastle:bcprov-jdk18on 1.78.1", Primitive: "library", Level: model.LevelMedium,
+				Package: &model.PackageInfo{Ecosystem: "maven", Name: "org.bouncycastle:bcprov-jdk18on", Version: "1.78.1", Exact: true, PURL: "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.78.1"}},
+			{RuleID: "dep-pypi-cryptography", Kind: model.KindDependency, Location: model.Location{Path: "requirements.txt", Line: 2}, Algorithm: "cryptography >=42", Primitive: "library", Level: model.LevelMedium,
+				Package: &model.PackageInfo{Ecosystem: "pypi", Name: "cryptography", Version: ">=42", PURL: "pkg:pypi/cryptography"}},
+		},
+		Endpoints: []any{
+			&tlsprobe.Result{Address: "h:443", Versions: []string{"TLS 1.2", "TLS 1.3"}, Groups: []tlsprobe.GroupInfo{
+				{ID: 0x11ec, Name: "X25519MLKEM768", Kind: tlsprobe.KindHybrid}, {ID: 0x001d, Name: "x25519", Kind: tlsprobe.KindClassic}}},
+			&sshprobe.Result{Address: "h:22", Banner: "SSH-2.0-OpenSSH_10.0", Kex: []string{"mlkem768x25519-sha256", "curve25519-sha256", "ext-info-s"},
+				HostKeys: []string{"ssh-ed25519"}, Ciphers: []string{"aes256-gcm@openssh.com", "aes256-ctr"}, MACs: []string{"hmac-sha2-256-etm@openssh.com"}},
+		},
+	}
+}
+
+type outComp struct {
+	BOMRef string `json:"bom-ref"`
+	Name   string `json:"name"`
+	Crypto struct {
+		AssetType string `json:"assetType"`
+		Algorithm *struct {
+			Primitive string `json:"primitive"`
+			Level     *int   `json:"nistQuantumSecurityLevel"`
+		} `json:"algorithmProperties"`
+		Cert *struct {
+			SignatureRef string `json:"signatureAlgorithmRef"`
+			PublicKeyRef string `json:"subjectPublicKeyRef"`
+		} `json:"certificateProperties"`
+		Protocol *struct {
+			CryptoRef []string `json:"cryptoRefArray"`
+		} `json:"protocolProperties"`
+	} `json:"cryptoProperties"`
+	Evidence struct {
+		Occurrences []struct {
+			Location string `json:"location"`
+			Line     int    `json:"line"`
+		} `json:"occurrences"`
+	} `json:"evidence"`
+	Properties []struct{ Name, Value string } `json:"properties"`
+}
+
+func prop(c outComp, name string) string {
+	for _, p := range c.Properties {
+		if p.Name == name {
+			return p.Value
+		}
+	}
+	return ""
+}
+
+func TestSchemaValid(t *testing.T) {
+	for _, v := range Versions {
+		t.Run(v, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := Write(&buf, sample(), v); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schema(t, v).Validate(doc); err != nil {
+				t.Fatalf("not valid CycloneDX %s: %v\n%s", v, err, buf.String())
+			}
+		})
+	}
+}
+
+func TestContent(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Write(&buf, sample(), "1.6"); err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Components []outComp `json:"components"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]outComp{}
+	refs := map[string]bool{}
+	for _, c := range out.Components {
+		if _, dup := byName[c.Name]; dup && c.Crypto.AssetType == "algorithm" {
+			t.Errorf("algorithm %s listed twice", c.Name)
+		}
+		byName[c.Name] = c
+		refs[c.BOMRef] = true
+	}
+
+	rsa := byName["RSA-2048"]
+	//a.py, b.py, certs/api.crt; the private key finding is about storage, not a use
+	if n := len(rsa.Evidence.Occurrences); n != 3 {
+		t.Errorf("RSA-2048 occurrences %d: %+v", n, rsa.Evidence.Occurrences)
+	}
+	if rsa.Crypto.Algorithm.Level == nil || *rsa.Crypto.Algorithm.Level != 0 {
+		t.Errorf("RSA quantum level %v", rsa.Crypto.Algorithm.Level)
+	}
+	if kem := byName["ML-KEM-1024"]; kem.Crypto.Algorithm.Level == nil || *kem.Crypto.Algorithm.Level != 5 {
+		t.Errorf("ML-KEM-1024 level %+v", kem.Crypto.Algorithm)
+	}
+	if p := byName["DES/3DES/RC4"].Crypto.Algorithm.Primitive; p != "other" {
+		t.Errorf("mixed cipher primitive %q", p)
+	}
+	if _, ok := byName["MD5"]; !ok {
+		t.Error("suppressed findings are still crypto in use and belong in the inventory")
+	}
+
+	cert := byName["api.example"]
+	if cert.Crypto.AssetType != "certificate" || !refs[cert.Crypto.Cert.SignatureRef] || !refs[cert.Crypto.Cert.PublicKeyRef] {
+		t.Errorf("certificate %+v", cert.Crypto)
+	}
+	if cert.Crypto.Cert.PublicKeyRef != rsa.BOMRef {
+		t.Errorf("certificate key ref %s, want %s", cert.Crypto.Cert.PublicKeyRef, rsa.BOMRef)
+	}
+
+	tls13 := byName["TLS 1.3"]
+	if tls13.Crypto.Protocol == nil || len(tls13.Crypto.Protocol.CryptoRef) != 2 {
+		t.Errorf("TLS 1.3 %+v", tls13.Crypto.Protocol)
+	}
+	for _, r := range tls13.Crypto.Protocol.CryptoRef {
+		if !refs[r] {
+			t.Errorf("dangling ref %s", r)
+		}
+	}
+	if byName["X25519MLKEM768"].Crypto.Algorithm.Primitive != "kem" {
+		t.Error("hybrid group should be a kem")
+	}
+	if _, ok := byName["ext-info-s"]; ok {
+		t.Error("SSH extension markers are not algorithms")
+	}
+	if _, ok := byName["x25519"]; !ok {
+		t.Error("TLS groups from the probe are missing")
+	}
+	if ssh := byName["SSH 2.0"]; ssh.Crypto.Protocol == nil || len(ssh.Crypto.Protocol.CryptoRef) != 6 {
+		t.Errorf("SSH protocol %+v", ssh.Crypto.Protocol)
+	}
+	if lvl := prop(byName["x25519"], "qshift:level"); lvl != "critical" {
+		t.Errorf("endpoint finding should grade the group it names, got %q", lvl)
+	}
+	if lvl := prop(rsa, "qshift:level"); lvl != "critical" {
+		t.Errorf("RSA-2048 level %q", lvl)
+	}
+	if n := len(byName["SHA1-RSA"].Evidence.Occurrences); n != 1 {
+		t.Errorf("certificate signature occurrences %d", n)
+	}
+	if byName["TLS 1.0/1.1"].Crypto.AssetType != "protocol" {
+		t.Error("protocol findings should be protocol components")
+	}
+
+	var libs map[string]map[string]any
+	var raw struct {
+		Components []map[string]any `json:"components"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	libs = map[string]map[string]any{}
+	for _, c := range raw.Components {
+		if c["type"] == "library" {
+			libs[c["name"].(string)] = c
+		}
+	}
+	bc := libs["bcprov-jdk18on"]
+	if bc == nil || bc["group"] != "org.bouncycastle" || bc["version"] != "1.78.1" || bc["purl"] != "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.78.1" {
+		t.Errorf("maven library %+v", bc)
+	}
+	if lvl := prop(byName["bcprov-jdk18on"], "qshift:level"); lvl != "medium" {
+		t.Errorf("library level %q", lvl)
+	}
+	cr := libs["cryptography"]
+	if cr == nil || cr["version"] != nil || prop(byName["cryptography"], "qshift:version-range") != ">=42" {
+		t.Errorf("range library %+v", cr)
+	}
+	if last := raw.Components[len(raw.Components)-1]; last["type"] != "library" {
+		t.Errorf("libraries should come last, got %v", last["name"])
+	}
+	if _, ok := byName["cryptography >=42"]; ok {
+		t.Error("a dependency must not become an algorithm component")
+	}
+}
+
+func TestBadVersion(t *testing.T) {
+	if err := Write(&bytes.Buffer{}, sample(), "1.5"); err == nil {
+		t.Error("want an error for 1.5")
+	}
+}

@@ -1,0 +1,85 @@
+id: php-phpseclib-rsa
+language: php
+description: RSA from phpseclib (2, 3 and 4)
+match:
+  requires_import:
+    - "phpseclib"
+  patterns:
+    - '\bRSA::createKey\s*\('
+    - '->createKey\s*\(\s*\d+'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "phpseclib has no ML-KEM or ML-DSA yet: keep the key type configurable and plan the move."
+  key_size_capture: 'createKey\s*\(\s*(\d+)'
+---
+id: php-phpseclib-ec-dh-dsa
+language: php
+description: EC (ECDSA, Ed25519, Curve25519), DH or DSA from phpseclib
+match:
+  requires_import:
+    - "phpseclib"
+  patterns:
+    - '\b(EC|DH|DSA)::createKey\s*\('
+    - '\bDSA::createParameters\s*\('
+finding:
+  algorithm: ECDSA/EdDSA/DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "phpseclib has no ML-KEM or ML-DSA yet: keep the key type configurable and plan the move."
+---
+id: php-phpseclib-weak
+language: php
+description: DES, 3DES, RC4, RC2, Blowfish or an MD5/SHA-1 hash from phpseclib
+match:
+  requires_import:
+    - "phpseclib"
+  patterns:
+    - '\bnew\s+(\\?phpseclib\d?\\Crypt\\)?(DES|TripleDES|RC4|RC2|Blowfish)\s*\('
+    - '\bnew\s+(\\?phpseclib\d?\\Crypt\\)?Hash\s*\(\s*[''"](md2|md5|sha1)[''"]'
+finding:
+  algorithm: DES/3DES/RC4/MD5/SHA-1
+  primitive: cipher-or-hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated algorithm. CNSA 2.0: AES-256, SHA-384 or SHA-512."
+  fix: "Use new AES('gcm') with a 32-byte key, and new Hash('sha384') or new Hash('sha512')."
+---
+id: php-sodium-x25519-ed25519
+language: php
+description: X25519 or Ed25519 from the sodium extension or sodium_compat (crypto_box, crypto_kx, crypto_sign)
+match:
+  patterns:
+    - '\bsodium_crypto_(box_keypair|box_seed_keypair|box|box_seal|kx_keypair|kx_seed_keypair|kx_client_session_keys|kx_server_session_keys|scalarmult|scalarmult_base|sign_keypair|sign_seed_keypair|sign_detached|sign)\s*\('
+    - '\bParagonIE_Sodium_Compat::crypto_(box_keypair|box|box_seal|kx_keypair|kx|scalarmult|sign_keypair|sign_detached|sign)\s*\('
+finding:
+  algorithm: X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key agreement) or ML-DSA-87 (signatures)."
+  fix: "libsodium has no ML-KEM or ML-DSA yet: keep the symmetric parts (sodium_crypto_secretbox, sodium_crypto_aead_*) and plan the move of key exchange and signatures."
+---
+id: php-jwt-classic-alg
+language: php
+description: JWT signed with RSA, ECDSA or EdDSA (firebase/php-jwt, lcobucci/jwt)
+match:
+  requires_import:
+    - "JWT"
+  patterns:
+    - '\bJWT::encode\s*\([^;]*[''"]((RS|PS|ES)(256|384|512)K?|EdDSA)[''"]'
+    - '\bnew\s+Key\s*\([^;]*[''"]((RS|PS|ES)(256|384|512)K?|EdDSA)[''"]'
+    - '\bSigner\\(Rsa|Ecdsa)\\Sha(256|384|512)\b'
+    - '\bSigner\\Eddsa\b'
+finding:
+  algorithm: RSA/ECDSA (JWT)
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable signature. JOSE ML-DSA algorithms are still being standardized; plan ML-DSA-87."
+  fix: "Keep the algorithm configurable and tokens short-lived; switch to ML-DSA when your JWT library supports it."

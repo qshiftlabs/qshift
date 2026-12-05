@@ -1,0 +1,25 @@
+id: java-secp256k1
+language: java
+description: secp256k1 keys and signatures with bitcoinj, Sparrow's drongo, web3j or the libsecp256k1 bindings
+match:
+  requires_import:
+    - 'org.bitcoinj.'
+    - 'com.sparrowwallet.drongo'
+    - 'org.web3j.crypto'
+    - 'fr.acinq.secp256k1'
+    - 'org.bitcoin.NativeSecp256k1'
+  patterns:
+    - '\bECKey\.(fromPrivate|fromPublicOnly|fromPrivateAndPrecalculatedPublic|fromASN1|fromEncrypted|signedMessageToKey|signedHashToKey|recoverFromSignature)\s*\('
+    - '\bnew\s+ECKey\s*\('
+    - '\bHDKeyDerivation\.createMasterPrivateKey\s*\('
+    - '\b(Keys\.createEcKeyPair|ECKeyPair\.create|Credentials\.create)\s*\('
+    - '\bSign\.(signMessage|signPrefixedMessage|signedMessageToKey|signedPrefixedMessageToKey)\s*\('
+    - '\bSecp256k1\.(get\(\)\.)?(sign|signSchnorr|pubkeyCreate|ecdh)\s*\('
+    - '\bNativeSecp256k1\.(sign|computePubkey|createECDHSecret)\s*\('
+finding:
+  algorithm: ECDSA secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the chain protocol (Bitcoin script, ecrecover): keep keys off reused addresses and follow the chain's post-quantum plans; JDK 24+ KeyPairGenerator \"ML-DSA-87\" (or BouncyCastle 1.79+) for signatures outside the chain."

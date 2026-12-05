@@ -1,0 +1,114 @@
+id: c-wolfssl-rsa
+language: c
+description: RSA from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+  patterns:
+    - '\b(wc_MakeRsaKey|wc_RsaSSL_Sign|wc_RsaPSS_Sign|wc_RsaPublicEncrypt|wc_RsaPrivateDecrypt)\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "wolfSSL 5.7.4+ has ML-DSA (wc_dilithium_*, level 5 = ML-DSA-87) and ML-KEM (wc_MlKemKey_*, WC_ML_KEM_1024)."
+  key_size_capture: 'wc_MakeRsaKey\s*\([^,]+,\s*(\d+)'
+---
+id: c-wolfssl-ecc
+language: c
+description: ECC, X25519 or Ed25519 from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+  patterns:
+    - '\b(wc_ecc_make_key(_ex)?|wc_ecc_sign_hash|wc_ecc_shared_secret|wc_curve25519_make_key|wc_curve25519_shared_secret|wc_ed25519_make_key|wc_ed25519_sign_msg|wc_curve448_make_key|wc_ed448_make_key)\s*\('
+finding:
+  algorithm: ECC/X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key agreement) or ML-DSA-87 (signatures)."
+  fix: "wolfSSL 5.7.4+: wc_MlKemKey_Init with WC_ML_KEM_1024, wc_dilithium_set_level(key, 5) for ML-DSA-87."
+---
+id: c-wolfssl-dh-dsa
+language: c
+description: Diffie-Hellman or DSA from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+  patterns:
+    - '\b(wc_DhGenerateKeyPair|wc_DhAgree|wc_MakeDsaKey|wc_DsaSign)\s*\('
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 or ML-DSA-87."
+  fix: "wolfSSL 5.7.4+: ML-KEM-1024 and ML-DSA-87."
+---
+id: c-wolfssl-weak
+language: c
+description: MD5, SHA-1, DES, 3DES or RC4 from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+  patterns:
+    - '\b(wc_InitMd5|wc_Md5Update|wc_Md5Hash|wc_InitSha|wc_ShaUpdate|wc_ShaHash|wc_Des_SetKey|wc_Des3_SetKey|wc_Arc4SetKey)\s*\('
+finding:
+  algorithm: MD5/SHA-1/DES
+  primitive: hash-or-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger and AES-256."
+  fix: "Use wc_InitSha384 / wc_InitSha512 and wc_AesGcmSetKey with a 32-byte key."
+---
+id: c-wolfssl-pq-below-cnsa2
+language: c
+description: ML-KEM-512/768 or ML-DSA-44/65 from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+  patterns:
+    - '\b(WC_ML_KEM_512|WC_ML_KEM_768|WOLFSSL_ML_KEM_512|WOLFSSL_ML_KEM_768|WOLFSSL_P256_ML_KEM_768|WOLFSSL_X25519_ML_KEM_768)\b'
+    - '\bwc_dilithium_set_level\s*\([^,]+,\s*[23]\s*\)'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87)."
+  fix: "Use WC_ML_KEM_1024 and wc_dilithium_set_level(key, 5) for National Security Systems."
+---
+id: c-wolfssl-pq-cnsa2
+language: c
+description: ML-KEM-1024 or ML-DSA-87 from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+  patterns:
+    - '\b(WC_ML_KEM_1024|WOLFSSL_ML_KEM_1024|WOLFSSL_P384_ML_KEM_1024)\b'
+    - '\bwc_dilithium_set_level\s*\([^,]+,\s*5\s*\)'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: medium
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."
+---
+id: c-wolfssl-kyber
+language: c
+description: Pre-standard Kyber in wolfSSL
+match:
+  requires_import:
+    - "wolfssl/"
+  patterns:
+    - '\b(KYBER512|KYBER768|KYBER1024|WOLFSSL_KYBER_LEVEL[135]|WOLFSSL_P256_KYBER_LEVEL1|WOLFSSL_P384_KYBER_LEVEL3|WOLFSSL_P521_KYBER_LEVEL5)\b'
+finding:
+  algorithm: Kyber/Dilithium (pre-standard)
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Pre-standard Kyber/Dilithium: the drafts before FIPS 203/204, not interoperable with ML-KEM/ML-DSA and not a CNSA 2.0 algorithm."
+  fix: "Use the ML-KEM groups (WOLFSSL_ML_KEM_1024, WOLFSSL_P384_ML_KEM_1024) of wolfSSL 5.7.4+."

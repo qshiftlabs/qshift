@@ -1,0 +1,199 @@
+package deps
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+)
+
+// pep508 splits "name[extras] spec ; marker" into name and spec
+var pep508 = regexp.MustCompile(`^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$`)
+
+// addRequirement adds one PEP 508 requirement string
+func addRequirement(f *file, req string, line int) {
+	req = strings.TrimSpace(strings.SplitN(req, ";", 2)[0])
+	m := pep508.FindStringSubmatch(req)
+	if m == nil {
+		return
+	}
+	spec := strings.TrimSpace(m[2])
+	if strings.HasPrefix(spec, "@") {
+		//direct URL: no version to compare
+		spec = ""
+	}
+	exact := strings.HasPrefix(spec, "==") && !strings.Contains(spec, ",") && !strings.Contains(spec, "*")
+	if exact {
+		spec = strings.TrimSpace(strings.TrimLeft(spec, "="))
+	}
+	f.add("pypi", m[1], spec, exact, false, line)
+}
+
+func parseRequirements(f *file, _ []byte) {
+	for i, raw := range f.lines {
+		t := strings.TrimSpace(raw)
+		if j := strings.Index(t, " #"); j >= 0 {
+			t = t[:j]
+		}
+		t = strings.TrimSpace(strings.TrimSuffix(t, "\\"))
+		if t == "" || t[0] == '#' || t[0] == '-' {
+			continue
+		}
+		//hashes after the requirement: "pkg==1.0 --hash=sha256:..."
+		if j := strings.Index(t, " --"); j >= 0 {
+			t = t[:j]
+		}
+		addRequirement(f, t, i+1)
+	}
+}
+
+// setupReq is a quoted requirement with a version operator, as in install_requires=["cryptography>=42"]
+var setupReq = regexp.MustCompile(`["']([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?\s*(?:===|==|>=|<=|~=|!=|>|<)[^"']*)["']`)
+
+// parseSetupPy takes only quoted strings with a version operator, so a name mentioned elsewhere is not a dependency
+func parseSetupPy(f *file, _ []byte) {
+	for i, raw := range f.lines {
+		if strings.HasPrefix(strings.TrimSpace(raw), "#") {
+			continue
+		}
+		for _, m := range setupReq.FindAllStringSubmatch(raw, -1) {
+			addRequirement(f, m[1], i+1)
+		}
+	}
+}
+
+// parseSetupCfg reads install_requires, extras_require and tests_require under [options] sections
+func parseSetupCfg(f *file, _ []byte) {
+	section, inList := "", false
+	for i, raw := range f.lines {
+		t := strings.TrimSpace(raw)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			section, inList = t, false
+			continue
+		}
+		if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, ";") {
+			continue
+		}
+		indented := raw != strings.TrimLeft(raw, " \t")
+		if !indented {
+			key, value, ok := strings.Cut(t, "=")
+			key = strings.TrimSpace(key)
+			inList = ok && (section == "[options.extras_require]" ||
+				(section == "[options]" && (key == "install_requires" || key == "tests_require" || key == "setup_requires")))
+			if inList && strings.TrimSpace(value) != "" {
+				addRequirement(f, value, i+1)
+			}
+			continue
+		}
+		if inList {
+			addRequirement(f, t, i+1)
+		}
+	}
+}
+
+func parsePyproject(f *file, content []byte) {
+	for _, e := range parseTOML(content) {
+		switch {
+		//PEP 621 and PEP 735 lists of requirement strings
+		case e.table == "project" && e.key == "dependencies",
+			e.table == "project.optional-dependencies",
+			e.table == "dependency-groups",
+			e.table == "build-system" && e.key == "requires",
+			strings.HasPrefix(e.table, "tool.uv") && (e.key == "dev-dependencies" || e.key == "constraint-dependencies" || e.key == "override-dependencies"):
+			for _, s := range e.strs {
+				addRequirement(f, s.text, s.line)
+			}
+		//Poetry tables: name = "^1.0" or name = { version = "^1.0" }
+		case strings.HasPrefix(e.table, "tool.poetry") && strings.HasSuffix(e.table, "dependencies"):
+			addPoetry(f, e)
+		}
+	}
+}
+
+func addPoetry(f *file, e tomlEntry) {
+	if strings.EqualFold(e.key, "python") {
+		return
+	}
+	v, ok := e.str()
+	if !ok {
+		v, _ = e.inlineField("version")
+	}
+	if v == "*" {
+		v = ""
+	}
+	//a bare version in Poetry means exactly that version
+	f.add("pypi", e.key, v, isPlainVersion(v), false, e.line)
+}
+
+func parsePipfile(f *file, content []byte) {
+	for _, e := range parseTOML(content) {
+		if e.table != "packages" && e.table != "dev-packages" {
+			continue
+		}
+		v, ok := e.str()
+		if !ok {
+			v, _ = e.inlineField("version")
+		}
+		if v == "*" {
+			v = ""
+		}
+		exact := strings.HasPrefix(v, "==")
+		if exact {
+			v = strings.TrimLeft(v, "=")
+		}
+		f.add("pypi", e.key, v, exact, false, e.line)
+	}
+}
+
+func parsePipfileLock(f *file, content []byte) {
+	var lock map[string]json.RawMessage
+	if json.Unmarshal(content, &lock) != nil {
+		return
+	}
+	for _, section := range []string{"default", "develop"} {
+		var pkgs map[string]struct {
+			Version string `json:"version"`
+		}
+		if json.Unmarshal(lock[section], &pkgs) != nil {
+			continue
+		}
+		from := f.keyOffset(content, section, 0)
+		for name, p := range pkgs {
+			v := strings.TrimLeft(p.Version, "=")
+			f.add("pypi", name, v, v != "", true, f.lineAt(content, f.keyOffset(content, name, from)))
+		}
+	}
+}
+
+// parsePackageLockTOML reads [[package]] name / version blocks (poetry.lock, uv.lock, pdm.lock, Cargo.lock)
+func parsePackageLockTOML(eco string) parser {
+	return func(f *file, content []byte) {
+		type pkg struct {
+			name, version string
+			line          int
+		}
+		blocks := map[int]*pkg{}
+		var order []int
+		for _, e := range parseTOML(content) {
+			if e.table != "package" {
+				continue
+			}
+			p := blocks[e.block]
+			if p == nil {
+				p = &pkg{}
+				blocks[e.block] = p
+				order = append(order, e.block)
+			}
+			v, _ := e.str()
+			switch e.key {
+			case "name":
+				p.name, p.line = v, e.line
+			case "version":
+				p.version = v
+			}
+		}
+		for _, b := range order {
+			p := blocks[b]
+			f.add(eco, p.name, p.version, p.version != "", true, p.line)
+		}
+	}
+}

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>Post-quantum readiness report: {{.Title}}</title>
+<style>
+:root{
+  --ink:#13233B; --muted:#56698A; --rule:#DFE6F1; --rule2:#C9D3E4; --paper:#FFFFFF; --wash:#F4F7FC; --brand:#4257D8;
+  --critical:#C8243A; --high:#9A5D00; --medium:#3349C8; --info:#56698A; --ok:#12734F; --waiting:#6B5B8C;
+  --gA:#0E6B4A; --gA-bg:#DDF6EC; --gB:#12734F; --gB-bg:#E5F5EC; --gC:#7F4600; --gC-bg:#FDF1D3; --gD:#9A400A; --gD-bg:#FCE6D4; --gF:#A81C32; --gF-bg:#FCE3E6;
+  --mono:ui-monospace,"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--wash)}
+body{font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.55;color:var(--ink);background:var(--paper);max-width:900px;margin:32px auto;padding:56px 64px;border:1px solid var(--rule)}
+h1{font-size:34px;line-height:1.15;font-weight:650;letter-spacing:-.01em;margin:6px 0 18px;max-width:22ch}
+h2{font-size:21px;font-weight:650;margin:44px 0 6px;padding-top:18px;border-top:2px solid var(--ink)}
+h3{font-size:15.5px;font-weight:650;margin:0}
+p{max-width:72ch}
+.mark{font-weight:700;font-size:15px;color:var(--brand);letter-spacing:.01em}
+.mark span{color:var(--ink);font-weight:500}
+.meta{display:grid;grid-template-columns:max-content 1fr;gap:3px 18px;font-size:14px;color:var(--muted)}
+.meta dd{color:var(--ink)}
+.lead{font-size:13.5px;color:var(--muted);margin-bottom:14px}
+.num{font-variant-numeric:tabular-nums}
+
+.verdict{display:grid;grid-template-columns:148px 1fr;gap:32px;align-items:start;margin-top:36px;padding:28px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.tile{width:148px;height:148px;border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.tile b{font-size:92px;line-height:1;font-weight:700}
+.tile small{font-size:12.5px;margin-top:4px}
+.gA{background:var(--gA-bg);color:var(--gA)} .gB{background:var(--gB-bg);color:var(--gB)} .gC{background:var(--gC-bg);color:var(--gC)}
+.gD{background:var(--gD-bg);color:var(--gD)} .gF{background:var(--gF-bg);color:var(--gF)} .g-{background:var(--wash);color:var(--muted)}
+.verdict .head{font-size:18px;font-weight:600;line-height:1.4;margin-bottom:14px}
+.steps{padding-left:22px}
+.steps li{margin:6px 0;padding-left:4px}
+.steps li::marker{font-weight:650;color:var(--muted)}
+.done{color:var(--ok);font-weight:600}
+
+.bar{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--wash);margin:18px 0 12px}
+.bar i{display:block;height:100%}
+.legend{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.legend div{border-top:3px solid;padding-top:6px}
+.legend b{display:block;font-size:24px;font-weight:650;line-height:1.2}
+.legend span{display:block;font-size:13px;font-weight:600}
+.legend small{display:block;font-size:12px;color:var(--muted);line-height:1.35;margin-top:2px}
+.c-critical{border-color:var(--critical)!important;background-color:var(--critical)} .c-high{border-color:var(--high)!important;background-color:var(--high)}
+.c-medium{border-color:var(--medium)!important;background-color:var(--medium)} .c-info{border-color:var(--info)!important;background-color:var(--info)} .c-ok{border-color:var(--ok)!important;background-color:var(--ok)} .c-waiting{border-color:var(--waiting)!important;background-color:var(--waiting)}
+.legend .c-critical,.legend .c-high,.legend .c-medium,.legend .c-info,.legend .c-ok,.legend .c-waiting{background-color:transparent}
+.t-critical{color:var(--critical)} .t-high{color:var(--high)} .t-medium{color:var(--medium)} .t-info{color:var(--info)} .t-ok{color:var(--ok)} .t-waiting{color:var(--waiting)}
+
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:6px 10px 6px 0;border-bottom:1px solid var(--rule2)}
+td{padding:8px 10px 8px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+tr.past td{color:var(--muted)}
+.when{white-space:nowrap;font-weight:600}
+.src{white-space:nowrap}
+
+.finding{display:grid;grid-template-columns:132px 1fr;gap:18px;padding:16px 0;border-bottom:1px solid var(--rule);break-inside:avoid}
+.finding .lvl{font-size:13px;font-weight:650}
+.finding .lvl small{display:block;font-weight:500;color:var(--muted);font-size:12.5px}
+.finding .alg{font-family:var(--mono);font-size:13px;color:var(--muted);font-weight:400;margin-left:6px}
+.finding p{margin-top:4px}
+.fix{margin-top:8px;padding-left:12px;border-left:3px solid var(--brand)}
+.fix b{font-weight:600}
+.places{margin-top:8px;font-family:var(--mono);font-size:12.5px;color:var(--muted);list-style:none;columns:2;column-gap:24px}
+.places li{break-inside:avoid;overflow-wrap:anywhere}
+.more{font-size:12.5px;color:var(--muted);margin-top:4px}
+.rule{font-family:var(--mono);font-size:12px;color:var(--muted)}
+
+.server{padding:14px 0;border-bottom:1px solid var(--rule);break-inside:avoid}
+.server h3{font-family:var(--mono);font-size:14px}
+.server h3 small{font-family:inherit;font-weight:500;color:var(--muted);margin-left:8px}
+.server dl{display:grid;grid-template-columns:170px 1fr;gap:2px 14px;margin-top:6px;font-size:13.5px}
+.server dt{color:var(--muted)}
+.server dd{overflow-wrap:anywhere}
+
+.small{font-size:13.5px;color:var(--muted)}
+.small p+p{margin-top:8px}
+footer{margin-top:44px;padding-top:12px;border-top:1px solid var(--rule);font-size:12.5px;color:var(--muted)}
+a{color:var(--brand)}
+
+@media (max-width:760px){
+  body{margin:0;padding:28px 20px;border:0}
+  .verdict{grid-template-columns:1fr}
+  .legend{grid-template-columns:repeat(2,1fr)}
+  .finding{grid-template-columns:1fr;gap:4px}
+  .places{columns:1}
+  .server dl{grid-template-columns:1fr}
+}
+@page{size:A4;margin:16mm 15mm}
+@media print{
+  html{background:none}
+  body{margin:0;padding:0;border:0;max-width:none;font-size:10.5pt}
+  h2{break-after:avoid}
+  .verdict,.legend,tr{break-inside:avoid}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="mark">qshift <span>post-quantum readiness</span></div>
+  <h1>Post-quantum readiness report: {{.Title}}</h1>
+  <dl class="meta">
+    <dt>Date</dt><dd>{{.Date}}</dd>
+    <dt>Graded against</dt><dd>{{.ProfileName}}</dd>
+    <dt>Scanned</dt><dd>{{range $i, $s := .Scope}}{{if $i}}; {{end}}{{$s}}{{end}}</dd>
+  </dl>
+</header>
+
+<section class="verdict" aria-label="Summary">
+  <div class="tile g{{.Grade}}" role="img" aria-label="Grade {{.Grade}}"><b>{{.Grade}}</b><small>Grade</small></div>
+  <div>
+    <p class="head">{{.Headline}}</p>
+    {{if .Next}}<ol class="steps">{{range .Next}}<li>{{.}}</li>{{end}}</ol>
+    {{else}}<p class="done">Nothing left to fix for this profile. Scan again after changes to keep this result current.</p>{{end}}
+  </div>
+</section>
+
+<section aria-labelledby="h-counts">
+  <h2 id="h-counts">What was found</h2>
+  <p class="lead">{{.Active}} {{plural .Active "finding" "findings"}}{{if .Suppressed}}, plus {{.Suppressed}} marked as accepted in the code (listed at the end){{end}}.</p>
+  {{if .Active}}<div class="bar" role="img" aria-label="Findings by level">{{range .Counts}}{{if .N}}<i class="c-{{.Level}}" style="width:{{.Pct}}%"></i>{{end}}{{end}}</div>{{end}}
+  <div class="legend">{{range .Counts}}<div class="c-{{.Level}}"><b class="num">{{.N}}</b><span class="t-{{.Level}}">{{.Label}}</span><small>{{.Meaning}}</small></div>{{end}}</div>
+</section>
+
+<section aria-labelledby="h-dates">
+  <h2 id="h-dates">Deadlines</h2>
+  <p class="lead">Dates from NSA policy for national security systems (CNSSP 15) and from NIST. Suppliers to those systems usually receive them through contracts.</p>
+  <table>
+    <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Source</th></tr></thead>
+    <tbody>{{range .Milestones}}<tr{{if .Past}} class="past"{{end}}><td class="when">{{.Label}}</td><td>{{.Text}}</td><td class="src">{{.Source}}</td></tr>{{end}}</tbody>
+  </table>
+</section>
+
+{{range .Areas}}
+<section aria-labelledby="h-{{.ID}}">
+  <h2 id="h-{{.ID}}">{{.Title}}</h2>
+  <p class="lead">{{.Intro}} {{.Count}} {{plural .Count "finding" "findings"}}.</p>
+  {{range .Groups}}
+  <article class="finding">
+    <div class="lvl t-{{.Level}}">{{.Label}}<small>{{.Total}} {{plural .Total "place" "places"}}</small></div>
+    <div>
+      <h3>{{.Description}}{{if .Algorithm}}<span class="alg">{{.Algorithm}}</span>{{end}}</h3>
+      {{if .CNSA2}}<p class="small">{{.CNSA2}}</p>{{end}}
+      {{if .Fix}}<p class="fix"><b>Fix:</b> {{.Fix}}{{if .FixURL}} <a href="{{.FixURL}}">Guide</a>{{end}}</p>{{end}}
+      <ul class="places">{{range .Places}}<li>{{.}}</li>{{end}}</ul>
+      {{if .More}}<p class="more">and {{.More}} more (all of them are in the JSON and SARIF output)</p>{{end}}
+      <p class="rule">{{.RuleID}}</p>
+    </div>
+  </article>
+  {{end}}
+</section>
+{{end}}
+
+{{if .Servers}}
+<section aria-labelledby="h-servers-detail">
+  <h2 id="h-servers-detail">Server details</h2>
+  <p class="lead">What each server offered when it was checked.</p>
+  {{range .Servers}}
+  <div class="server">
+    <h3>{{.Address}}<small>{{.Kind}}{{if .Problems}}, {{.Problems}} {{plural .Problems "finding" "findings"}} to fix{{end}}</small></h3>
+    <dl>{{range .Lines}}<dt>{{index . 0}}</dt><dd>{{index . 1}}</dd>{{end}}</dl>
+  </div>
+  {{end}}
+</section>
+{{end}}
+
+{{if .Ignored}}
+<section aria-labelledby="h-ignored">
+  <h2 id="h-ignored">Accepted by the team</h2>
+  <p class="lead">Findings the team marked as accepted, with a <code>qshift:ignore</code> comment in the code or in the config file. They do not count toward the grade, and are listed here so a reviewer can check the reasons.</p>
+  <table>
+    <thead><tr><th scope="col">Where</th><th scope="col">What</th><th scope="col">Reason given</th></tr></thead>
+    <tbody>{{range .Ignored}}<tr><td class="rule">{{.Place}}</td><td>{{.Algorithm}} <span class="rule">{{.RuleID}}</span></td><td>{{if .Reason}}{{.Reason}}{{else}}<span class="small">none given</span>{{end}}{{if .By}} <span class="small">({{.By}})</span>{{end}}</td></tr>{{end}}</tbody>
+  </table>
+</section>
+{{end}}
+
+{{if or .Excluded .LevelChanges .Warnings}}
+<section aria-labelledby="h-settings">
+  <h2 id="h-settings">What the settings changed</h2>
+  <p class="lead">The grade above already takes these into account. They are listed so a reviewer can see what was left out or rated differently.</p>
+  {{if .Excluded}}<p><b>Left out by the config file:</b> {{range $i, $e := .Excluded}}{{if $i}}, {{end}}<code>{{$e}}</code>{{end}}</p>{{end}}
+  {{if .LevelChanges}}<table>
+    <thead><tr><th scope="col">Where</th><th scope="col">Rule</th><th scope="col">Level</th></tr></thead>
+    <tbody>{{range .LevelChanges}}<tr><td class="rule">{{.Place}}</td><td class="rule">{{.RuleID}}</td><td>{{.To}}, set by {{.By}}{{if .From}} (was {{.From}}){{end}}</td></tr>{{end}}</tbody>
+  </table>{{end}}
+  {{if .Warnings}}<p><b>Warnings:</b></p><ul>{{range .Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</section>
+{{end}}
+
+<section aria-labelledby="h-method" class="small">
+  <h2 id="h-method">How to read this report</h2>
+  <p><b>Grades.</b> F: a live server accepts settings that are weak today. D: cryptography that is weak today is in use. C: quantum-vulnerable public-key cryptography is in use. B: none of those, but more than three uses below the profile. A: none of the above. Accepted findings do not count.</p>
+  <p><b>Profile.</b> {{.ProfileText}}</p>
+  <p><b>Scope and limitations.</b> This report lists what the qshift scanner found in the files and servers named above, at the time shown. A scanner reports what it finds; it cannot prove that no other cryptography is in use, for example in binary libraries, hardware or services it did not reach. Server results describe what each server offered to the scanner, not what every client negotiates. It is the result of an automated scan, not an audit by a third party, and does not imply approval by any government agency.</p>
+</section>
+
+<footer>
+  qshift {{.Version}}, scan started {{.Started}}, finished {{.Finished}}{{if .Files}}, {{.Files}} {{plural .Files "file" "files"}}, {{.Rules}} rules{{end}}. Made with qshift, the open source scanner from QShift Labs.
+</footer>
+</body>
+</html>

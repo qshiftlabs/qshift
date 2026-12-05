@@ -1,0 +1,51 @@
+id: py-pycryptodome-rsa
+language: python
+description: RSA key generation with PyCryptodome / PyCrypto
+match:
+  requires_import:
+    - "Crypto.PublicKey"
+    - "Cryptodome.PublicKey"
+  patterns:
+    - '\bRSA\.generate\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "pycryptodome 4.2+ has ML-KEM, 4.1+ ML-DSA; plan the move."
+  key_size_capture: 'RSA\.generate\s*\(\s*(\d+)'
+---
+id: py-pycryptodome-ecc
+language: python
+description: ECC key generation with PyCryptodome
+match:
+  requires_import:
+    - "Crypto.PublicKey"
+    - "Cryptodome.PublicKey"
+  patterns:
+    - '\bECC\.generate\s*\('
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 / ML-KEM-1024."
+  fix: "pycryptodome 4.2+ has ML-KEM, 4.1+ ML-DSA."
+---
+id: py-pycryptodome-weak-cipher
+language: python
+description: DES, 3DES, RC4, RC2 or Blowfish with PyCryptodome / PyCrypto
+match:
+  requires_import:
+    - "Crypto.Cipher"
+    - "Cryptodome.Cipher"
+  patterns:
+    - '\b(DES|DES3|ARC4|ARC2|Blowfish)\.new\s*\('
+finding:
+  algorithm: DES/3DES/RC4/RC2/Blowfish
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use AES-256 in GCM mode (AES.new(key32, AES.MODE_GCM))."

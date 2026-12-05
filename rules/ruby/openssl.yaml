@@ -1,0 +1,96 @@
+id: ruby-openssl-rsa
+language: ruby
+description: RSA from OpenSSL::PKey
+match:
+  patterns:
+    - '\bOpenSSL::PKey::RSA\.(new|generate)\b'
+    - '(?i)\bOpenSSL::PKey\.generate_key\s*\(\s*[''"]rsa[''"]'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "With OpenSSL 3.5+ use OpenSSL::PKey.generate_key(\"ML-DSA-87\") and OpenSSL::PKey.generate_key(\"ML-KEM-1024\")."
+  key_size_capture: 'RSA\.(?:new|generate)\s*\(?\s*(\d+)'
+---
+id: ruby-openssl-ec-ecx
+language: ruby
+description: EC (ECDSA / ECDH), Ed25519/Ed448 or X25519/X448 from OpenSSL::PKey
+match:
+  patterns:
+    - '\bOpenSSL::PKey::EC\.(new|generate)\b'
+    - '(?i)\bOpenSSL::PKey\.generate_(key|parameters)\s*\(\s*[''"](ec|ed25519|ed448|x25519|x448)[''"]'
+finding:
+  algorithm: ECDSA/ECDH/EdDSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "With OpenSSL 3.5+ use OpenSSL::PKey.generate_key(\"ML-DSA-87\") and OpenSSL::PKey.generate_key(\"ML-KEM-1024\")."
+---
+id: ruby-openssl-dh-dsa
+language: ruby
+description: DH or DSA from OpenSSL::PKey
+match:
+  patterns:
+    - '\bOpenSSL::PKey::(DH|DSA)\.(new|generate)\b'
+    - '(?i)\bOpenSSL::PKey\.generate_(key|parameters)\s*\(\s*[''"](dh|dhx|dsa)[''"]'
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "With OpenSSL 3.5+ use OpenSSL::PKey.generate_key(\"ML-DSA-87\") and OpenSSL::PKey.generate_key(\"ML-KEM-1024\")."
+---
+id: ruby-openssl-weak-cipher
+language: ruby
+description: DES, 3DES, RC4, RC2, Blowfish, IDEA or CAST5 from OpenSSL::Cipher
+match:
+  patterns:
+    - '(?i)\bOpenSSL::Cipher(::Cipher)?\.new\s*\(\s*[''"](des|des3|des-[a-z0-9-]+|rc4[a-z0-9-]*|rc2[a-z0-9-]*|bf-[a-z0-9-]+|bf|idea[a-z0-9-]*|cast5[a-z0-9-]*)[''"]'
+    - '\bOpenSSL::Cipher::(DES|RC4|RC2|BF|CAST5|IDEA)\b'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use OpenSSL::Cipher.new(\"aes-256-gcm\")."
+---
+id: ruby-openssl-pq-below-cnsa2
+language: ruby
+description: ML-KEM-512/768, ML-DSA-44/65 or a hybrid group below CNSA 2.0 with OpenSSL
+match:
+  requires_import:
+    - "OpenSSL"
+    - "openssl"
+  patterns:
+    - '[''"](ML-KEM-512|ML-KEM-768|ML-DSA-44|ML-DSA-65|MLKEM512|MLKEM768)[''"]'
+    - '\.(groups|ecdh_curves)\s*=\s*[''"](X25519MLKEM768|SecP256r1MLKEM768)'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87)."
+  fix: "Use \"ML-KEM-1024\" / \"ML-DSA-87\", and SecP384r1MLKEM1024 or MLKEM1024 first in the TLS group list, for National Security Systems."
+---
+id: ruby-openssl-pq-cnsa2
+language: ruby
+description: ML-KEM-1024, ML-DSA-87 or a CNSA 2.0 group with OpenSSL
+match:
+  requires_import:
+    - "OpenSSL"
+    - "openssl"
+  patterns:
+    - '[''"](ML-KEM-1024|ML-DSA-87|MLKEM1024|SecP384r1MLKEM1024)[''"]'
+    - '\.(groups|ecdh_curves)\s*=\s*[''"](MLKEM1024|SecP384r1MLKEM1024)'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: medium
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

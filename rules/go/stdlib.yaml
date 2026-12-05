@@ -1,0 +1,296 @@
+id: go-rsa
+language: go
+description: RSA from crypto/rsa
+match:
+  requires_import:
+    - '"crypto/rsa"'
+  patterns:
+    - '\brsa\.(GenerateKey|GenerateMultiPrimeKey|SignPKCS1v15|SignPSS|EncryptOAEP|EncryptPKCS1v15)\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Go 1.27 has crypto/mldsa, Go 1.24+ crypto/mlkem (use the 1024 variants); plan the move per use."
+  key_size_capture: 'rsa\.GenerateKey\s*\([^,]+,\s*(\d+)'
+---
+id: go-ecdsa
+language: go
+description: ECDSA from crypto/ecdsa
+match:
+  requires_import:
+    - '"crypto/ecdsa"'
+  patterns:
+    - '\becdsa\.(GenerateKey|Sign|SignASN1)\s*\('
+finding:
+  algorithm: ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "Go 1.27 has crypto/mldsa (ML-DSA-87)."
+---
+id: go-ecdh
+language: go
+description: ECDH or X25519 from crypto/ecdh
+match:
+  requires_import:
+    - '"crypto/ecdh"'
+  patterns:
+    - '\becdh\.(P256|P384|P521|X25519)\s*\(\s*\)'
+finding:
+  algorithm: ECDH/X25519
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024."
+  fix: "Use crypto/mlkem GenerateKey1024 (Go 1.24+), or crypto/hpke with a PQ hybrid KEM (Go 1.26+)."
+---
+id: go-ed25519
+language: go
+description: Ed25519 from crypto/ed25519
+match:
+  requires_import:
+    - '"crypto/ed25519"'
+  patterns:
+    - '\bed25519\.(GenerateKey|NewKeyFromSeed|Sign)\s*\('
+finding:
+  algorithm: Ed25519
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "Go 1.27 has crypto/mldsa (ML-DSA-87)."
+---
+id: go-x-curve25519
+language: go
+description: X25519 from golang.org/x/crypto/curve25519
+match:
+  requires_import:
+    - "golang.org/x/crypto/curve25519"
+  patterns:
+    - '\bcurve25519\.(X25519|ScalarMult|ScalarBaseMult)\s*\('
+finding:
+  algorithm: X25519
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024."
+  fix: "Use crypto/mlkem GenerateKey1024 (Go 1.24+)."
+---
+id: go-dsa
+language: go
+description: DSA from crypto/dsa
+match:
+  requires_import:
+    - '"crypto/dsa"'
+  patterns:
+    - '\bdsa\.(GenerateKey|GenerateParameters|Sign)\s*\('
+finding:
+  algorithm: DSA
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Quantum-vulnerable and deprecated. Replace with ML-DSA-87."
+  fix: "Go 1.27 has crypto/mldsa (ML-DSA-87)."
+---
+id: go-weak-hash
+language: go
+description: MD5 or SHA-1 from crypto/md5 / crypto/sha1
+match:
+  requires_import:
+    - '"crypto/md5"'
+    - '"crypto/sha1"'
+  patterns:
+    - '\b(md5|sha1)\.(New|Sum)\s*\('
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use crypto/sha512 (sha512.New384 or sha512.New)."
+---
+id: go-weak-cipher
+language: go
+description: DES, 3DES or RC4 from crypto/des / crypto/rc4
+match:
+  requires_import:
+    - '"crypto/des"'
+    - '"crypto/rc4"'
+  patterns:
+    - '\bdes\.(NewCipher|NewTripleDESCipher)\s*\('
+    - '\brc4\.NewCipher\s*\('
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use crypto/aes with a 32-byte key and cipher.NewGCM."
+---
+id: go-tls-old-version
+language: go
+description: TLS 1.0 / 1.1 or SSL 3.0 allowed in crypto/tls Config
+match:
+  requires_import:
+    - '"crypto/tls"'
+  patterns:
+    - '\bMinVersion\s*:?=?\s*tls\.(VersionSSL30|VersionTLS10|VersionTLS11)\b'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Obsolete protocol version. Hybrid and ML-KEM key exchange need TLS 1.3."
+  fix: "Set MinVersion: tls.VersionTLS13 where peers allow it (at least tls.VersionTLS12)."
+---
+id: go-tls12-cap
+language: go
+description: crypto/tls MaxVersion below TLS 1.3 (no post-quantum key exchange possible)
+match:
+  requires_import:
+    - '"crypto/tls"'
+  patterns:
+    - '\bMaxVersion\s*:?=?\s*tls\.(VersionSSL30|VersionTLS10|VersionTLS11|VersionTLS12)\b'
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so traffic recorded today can be decrypted later."
+  fix: "Remove MaxVersion (or set tls.VersionTLS13) so Go 1.24+ can use X25519MLKEM768."
+---
+id: go-tls-curves-no-pq
+language: go
+description: crypto/tls CurvePreferences set without an ML-KEM group (switches off the Go 1.24+ hybrid default)
+match:
+  requires_import:
+    - '"crypto/tls"'
+  patterns:
+    - '\bCurvePreferences\s*[:=]\s*\[\]tls\.CurveID\{'
+  not_patterns:
+    - 'MLKEM'
+  block: true
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Explicit curve list without ML-KEM disables the hybrid X25519MLKEM768 default of Go 1.24+. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Leave CurvePreferences nil, or put tls.X25519MLKEM768 (or tls.MLKEM1024, Go 1.27, opt-in) first in the list."
+---
+id: go-godebug-pq-off
+language: go
+description: GODEBUG setting that switches off hybrid ML-KEM in crypto/tls
+match:
+  patterns:
+    - '\btls(secp)?mlkem=0\s*($|["''`,])'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Disables the post-quantum hybrid key exchange. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Remove tlsmlkem=0 / tlssecpmlkem=0 (//go:debug, go.mod godebug, GODEBUG env) once peers are fixed."
+---
+id: go-mlkem-768
+language: go
+description: ML-KEM-768 from crypto/mlkem (post-quantum, not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - '"crypto/mlkem"'
+  patterns:
+    - '\bmlkem\.(GenerateKey768|NewEncapsulationKey768|NewDecapsulationKey768)\s*\('
+finding:
+  algorithm: ML-KEM-768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-768)."
+  fix: "Use mlkem.GenerateKey1024 for National Security Systems."
+---
+id: go-mlkem-1024
+language: go
+description: ML-KEM-1024 from crypto/mlkem
+match:
+  requires_import:
+    - '"crypto/mlkem"'
+  patterns:
+    - '\bmlkem\.(GenerateKey1024|NewEncapsulationKey1024|NewDecapsulationKey1024)\s*\('
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment algorithm."
+  fix: "None needed."
+---
+id: go-mldsa-below-87
+language: go
+description: ML-DSA-44 or ML-DSA-65 from crypto/mldsa (post-quantum, not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - '"crypto/mldsa"'
+  patterns:
+    - '\bmldsa\.MLDSA(44|65)\s*\('
+finding:
+  algorithm: ML-DSA-44/65
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-DSA-87 (NIST IR 8547 accepts ML-DSA-65)."
+  fix: "Use mldsa.MLDSA87() for National Security Systems."
+---
+id: go-mldsa-87
+language: go
+description: ML-DSA-87 from crypto/mldsa
+match:
+  requires_import:
+    - '"crypto/mldsa"'
+  patterns:
+    - '\bmldsa\.MLDSA87\s*\('
+finding:
+  algorithm: ML-DSA-87
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 signature algorithm."
+  fix: "None needed."
+---
+id: go-jwt-classic-alg
+language: go
+description: RSA, ECDSA or EdDSA token algorithms (golang-jwt, go-jose, jwx)
+match:
+  requires_import:
+    - "/jwt"
+    - "go-jose"
+    - "lestrrat-go/jwx"
+  patterns:
+    - '\bjwt\.SigningMethod(RS\d+|PS\d+|ES\d+|EdDSA)\b'
+    - '\bjose\.(RS\d+|PS\d+|ES\d+|EdDSA|RSA_OAEP\w*|RSA1_5|ECDH_ES\w*)\b'
+    - '\bjwa\.(RS\d+|PS\d+|ES\d+|EdDSA|RSA_OAEP\w*|RSA1_5|ECDH_ES\w*)\b'
+finding:
+  algorithm: RSA/ECDSA/EdDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable token signatures. Replace with ML-DSA-87 once your token libraries and clients support it."
+  fix: "Plan ML-DSA tokens (draft JOSE ML-DSA algorithms, Go crypto/mldsa); keep token lifetimes short and make the algorithm a setting."
+---
+id: go-x509-classic-key
+language: go
+description: RSA or EC private keys read or written in PKCS#1 or SEC 1 form
+match:
+  requires_import:
+    - '"crypto/x509"'
+  patterns:
+    - '\bx509\.(ParsePKCS1PrivateKey|ParsePKCS1PublicKey|MarshalPKCS1PrivateKey|MarshalPKCS1PublicKey|ParseECPrivateKey|MarshalECPrivateKey)\s*\('
+finding:
+  algorithm: RSA/ECDSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key type. CNSA 2.0 replacements: ML-DSA-87, ML-KEM-1024."
+  fix: "Store new keys as PKCS#8 (x509.MarshalPKCS8PrivateKey) so ML-DSA and ML-KEM keys fit the same code."

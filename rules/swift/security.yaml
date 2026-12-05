@@ -1,0 +1,107 @@
+id: swift-sec-rsa
+language: swift
+description: RSA keys or RSA algorithms from the Security framework
+match:
+  patterns:
+    - '\bkSecAttrKeyTypeRSA\b'
+    - '\.rsa(Signature|Encryption)\w+'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Use MLDSA87 and MLKEM1024 from CryptoKit (iOS 26 / macOS 26)."
+  key_size_capture: 'kSecAttrKeySizeInBits\b[^:]*:\s*(\d+)'
+---
+id: swift-sec-ec
+language: swift
+description: Elliptic curve keys (ECDSA / ECDH) from the Security framework
+match:
+  patterns:
+    - '\bkSecAttrKeyType(EC|ECSECPrimeRandom)\b'
+    - '\.(ecdsaSignature|ecdhKeyExchange)\w+'
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "Use MLDSA87 and MLKEM1024 from CryptoKit (iOS 26 / macOS 26)."
+---
+id: swift-commoncrypto-weak-hash
+language: swift
+description: MD2, MD4, MD5 or SHA-1 from CommonCrypto
+match:
+  patterns:
+    - '\bCC_(MD2|MD4|MD5|SHA1)\s*\('
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use SHA384 or SHA512 from CryptoKit."
+---
+id: swift-commoncrypto-weak-cipher
+language: swift
+description: DES, 3DES, RC4, RC2, Blowfish or CAST from CommonCrypto
+match:
+  patterns:
+    - '\bkCCAlgorithm(DES|3DES|RC4|RC2|Blowfish|CAST)\b'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use AES.GCM from CryptoKit with a 256-bit key."
+---
+id: swift-tls-old
+language: swift
+description: TLS 1.0 / 1.1 or SSL 3.0 allowed (URLSessionConfiguration, Network framework)
+match:
+  patterns:
+    - '\btlsMinimumSupportedProtocol(Version)?\s*=\s*[\w.]*\b(TLSv10|TLSv11|tlsProtocol1|tlsProtocol11|sslProtocol3|kTLSProtocol1|kTLSProtocol11|kSSLProtocol3)\b'
+    - '\bsec_protocol_options_set_min_tls_protocol_version\s*\([^,]+,\s*[\w.]*\b(TLSv10|TLSv11)\b'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Obsolete protocol version. Hybrid and ML-KEM key exchange need TLS 1.3."
+  fix: "Use .TLSv12 as the minimum (better .TLSv13); Apple platforms offer X25519MLKEM768 in TLS 1.3 from iOS 26 / macOS 26."
+---
+id: swift-tls12-cap
+language: swift
+description: TLS capped at 1.2 (no post-quantum key exchange possible)
+match:
+  patterns:
+    - '\btlsMaximumSupportedProtocol(Version)?\s*=\s*[\w.]*\b(TLSv10|TLSv11|TLSv12|tlsProtocol1|tlsProtocol11|tlsProtocol12|kTLSProtocol12)\b'
+    - '\bsec_protocol_options_set_max_tls_protocol_version\s*\([^,]+,\s*[\w.]*\b(TLSv10|TLSv11|TLSv12)\b'
+finding:
+  algorithm: TLS 1.2
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so traffic recorded today can be decrypted later."
+  fix: "Remove the maximum version so TLS 1.3 (with X25519MLKEM768 on iOS 26 / macOS 26) can be used."
+---
+id: swift-jwt-classic-alg
+language: swift
+description: JWT signed with RSA, ECDSA or EdDSA (JWTKit, SwiftJWT)
+match:
+  requires_import:
+    - "JWT"
+  patterns:
+    - '\.add\s*\(\s*(rsa|pss|ecdsa|eddsa)\s*:'
+    - '\bES(256|384|512)(PrivateKey|PublicKey)\b'
+    - '\bEdDSA\.(PrivateKey|PublicKey)\b'
+    - '\bJWTSigner\.(rs|ps|es)(256|384|512)\b'
+finding:
+  algorithm: RSA/ECDSA (JWT)
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable signature. JOSE ML-DSA algorithms are still being standardized; plan ML-DSA-87."
+  fix: "Keep the algorithm configurable and tokens short-lived; JWTKit 5 has ML-DSA keys (keys.add(mldsa:)) for when your peers accept them."

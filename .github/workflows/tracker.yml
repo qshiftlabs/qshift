@@ -1,0 +1,143 @@
+# Open-source tracker: every week, scan the public projects in tracker/projects.json with the
+# latest qshift release and send the results to qshiftlabs.com/open-source. Runs on GitHub's own
+# machines; the website takes the results only with GitHub's signed token for this workflow on main.
+name: open-source tracker
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: tracker
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      projects: ${{ steps.list.outputs.projects }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: list
+        shell: bash
+        run: echo "projects=$(jq -c '[.projects[].repo]' tracker/projects.json)" >> "$GITHUB_OUTPUT"
+
+  scan:
+    needs: list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        repo: ${{ fromJSON(needs.list.outputs.projects) }}
+    env:
+      SITE: https://qshiftlabs.com
+      REPO: ${{ matrix.repo }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: .qshift-tool
+          persist-credentials: false
+
+      - name: Install qshift
+        id: install
+        shell: bash
+        env:
+          QSHIFT_VERSION: latest
+        run: bash .qshift-tool/action/install.sh
+
+      - name: Get the project
+        id: clone
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --single-branch "https://github.com/$REPO.git" code
+          echo "sha=$(git -C code rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Scan
+        shell: bash
+        env:
+          QSHIFT_BIN: ${{ steps.install.outputs.bin }}
+        run: |
+          set -uo pipefail
+          #the project's own .qshift.yml is not read, so every project is graded the same way
+          "$QSHIFT_BIN" scan code --format json --profile cnsa2 --no-config --no-snippets > "$RUNNER_TEMP/qshift.json"
+          code=$?
+          if [ "$code" -gt 1 ] || ! jq -e '.tool == "qshift"' "$RUNNER_TEMP/qshift.json" > /dev/null; then
+            echo "::error::qshift scan of $REPO failed (exit $code)"
+            exit 1
+          fi
+          jq -r '"\(.filesScanned) files, \(.findings | length) findings"' "$RUNNER_TEMP/qshift.json"
+
+      - name: Upload
+        shell: bash
+        env:
+          SHA: ${{ steps.clone.outputs.sha }}
+        run: |
+          set -euo pipefail
+          token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$SITE" | jq -r .value)"
+          resp="$(mktemp)"
+          status="$(curl -sS --retry 2 -o "$resp" -w '%{http_code}' -X POST \
+            -H "X-QShift-GitHub-Token: $token" -H "Content-Type: application/json" \
+            --data-binary "@$RUNNER_TEMP/qshift.json" "$SITE/api/v1/tracker?project=$REPO&commit=$SHA")" || status=000
+          if [ "$status" != "201" ]; then
+            echo "::error::upload for $REPO failed (HTTP $status): $(head -c 300 "$resp")"
+            exit 1
+          fi
+          echo "$REPO: grade $(jq -r .grade "$resp")"
+
+  cards:
+    needs: scan
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SITE: https://qshiftlabs.com
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Draw the preview images
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix tracker --no-save --ignore-scripts --no-audit --no-fund @resvg/resvg-js@2.6.2
+          node tracker/render-cards.mjs "$SITE" "$RUNNER_TEMP/cards"
+
+      - name: Upload the preview images
+        shell: bash
+        run: |
+          set -uo pipefail
+          failed=0
+          for png in "$RUNNER_TEMP"/cards/*.png; do
+            name="$(basename "$png" .png)"
+            repo="${name/__//}"
+            commit="$(cat "$RUNNER_TEMP/cards/$name.commit")"
+            query="project=$repo&commit=$commit"
+            case "$name" in category__*) query="category=${name#category__}" ;; esac
+            #each upload takes a fresh GitHub token, the site takes every token once
+            token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$SITE" | jq -r .value)"
+            status="$(curl -sS --retry 2 -o /dev/null -w '%{http_code}' -X POST \
+              -H "X-QShift-GitHub-Token: $token" -H "Content-Type: image/png" \
+              --data-binary "@$png" "$SITE/api/v1/tracker/card?$query")" || status=000
+            if [ "$status" != "201" ]; then
+              echo "::warning::preview image for $repo not taken (HTTP $status)"
+              failed=$((failed + 1))
+            fi
+          done
+          echo "images not taken: $failed"

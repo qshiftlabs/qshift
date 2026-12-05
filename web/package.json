@@ -1,0 +1,32 @@
+{
+  "name": "qshift-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/copy-assets.mjs",
+    "dev": "npm run assets && WRANGLER_SEND_METRICS=false wrangler d1 migrations apply qshift --local --persist-to $HOME/qshift-wrangler && WRANGLER_SEND_METRICS=false wrangler dev --var ENVIRONMENT:dev --ip 0.0.0.0 --port 8787 --persist-to $HOME/qshift-wrangler",
+    "deploy": "npm run assets && wrangler d1 migrations apply qshift --remote && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run"
+  },
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1",
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.2",
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "@fontsource-variable/sora": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20260815.1": true,
+    "workerd@1.20261129.1": true
+  }
+}

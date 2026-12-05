@@ -1,0 +1,10 @@
+{
+    "_meta": {"hash": {"sha256": "00"}},
+    "default": {
+        "pycryptodomex": {
+            "hashes": [],
+            "version": "==4.1.0"
+        }
+    },
+    "develop": {}
+}

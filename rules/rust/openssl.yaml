@@ -1,0 +1,166 @@
+id: rust-openssl-rsa
+language: rust
+description: RSA from the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bRsa::(generate|generate_with_e)\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "With OpenSSL 3.5+ use the \"ML-DSA-87\" and \"ML-KEM-1024\" key types, or aws-lc-rs."
+  key_size_capture: 'Rsa::generate(?:_with_e)?\s*\(\s*(\d+)'
+---
+id: rust-openssl-ec
+language: rust
+description: Elliptic curve keys (ECDSA / ECDH) from the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bEcKey::(generate|from_private_components)\s*\('
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "With OpenSSL 3.5+ use the \"ML-DSA-87\" and \"ML-KEM-1024\" key types, or aws-lc-rs."
+---
+id: rust-openssl-ecx
+language: rust
+description: Ed25519, Ed448, X25519 or X448 keys from the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bPKey::(generate_ed25519|generate_ed448|generate_x25519|generate_x448)\s*\('
+finding:
+  algorithm: Ed25519/X25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "With OpenSSL 3.5+ use the \"ML-DSA-87\" and \"ML-KEM-1024\" key types, or aws-lc-rs."
+---
+id: rust-openssl-dh-dsa
+language: rust
+description: DH or DSA from the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bDsa::(generate|from_private_components)\s*\('
+    - '\bDh::(get_\w+|generate_params|from_pqg|params_from_pem|params_from_der)\s*\('
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "With OpenSSL 3.5+ use the \"ML-DSA-87\" and \"ML-KEM-1024\" key types, or aws-lc-rs."
+---
+id: rust-openssl-weak-hash
+language: rust
+description: MD4, MD5 or SHA-1 from the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bMessageDigest::(md4|md5|sha1)\s*\('
+    - '\bsha::(sha1|Sha1)\b'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use MessageDigest::sha384() or MessageDigest::sha512()."
+---
+id: rust-openssl-weak-cipher
+language: rust
+description: DES, 3DES, RC4 or Blowfish from the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bCipher::(des_\w+|rc4|rc4_\w+|bf_\w+)\s*\('
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use Cipher::aes_256_gcm()."
+---
+id: rust-openssl-tls-old
+language: rust
+description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed with the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bset_min_proto_version\s*\(\s*Some\s*\(\s*(openssl::ssl::)?SslVersion::(SSL3|TLS1|TLS1_1)\b'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Obsolete protocol version. Hybrid and ML-KEM key exchange need TLS 1.3."
+  fix: "Use set_min_proto_version(Some(SslVersion::TLS1_3)) where peers allow it (at least TLS1_2)."
+---
+id: rust-openssl-groups-no-pq
+language: rust
+description: TLS group list set without an ML-KEM group with the openssl crate (switches off the OpenSSL 3.5+ hybrid default)
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '\bset_groups_list\s*\(\s*"[^"]*"'
+  not_patterns:
+    - '(?i)mlkem'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Put X25519MLKEM768 (or SecP384r1MLKEM1024 / MLKEM1024 for CNSA 2.0) first in the list, or leave the OpenSSL 3.5+ default."
+---
+id: rust-openssl-pq-below-cnsa2
+language: rust
+description: ML-KEM-512/768, ML-DSA-44/65 or a hybrid group below CNSA 2.0 with the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '"(ML-KEM-512|ML-KEM-768|ML-DSA-44|ML-DSA-65|MLKEM512|MLKEM768)"'
+    - '\bset_groups_list\s*\(\s*"(X25519MLKEM768|SecP256r1MLKEM768)'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87)."
+  fix: "Use \"ML-KEM-1024\" / \"ML-DSA-87\", and SecP384r1MLKEM1024 or MLKEM1024 first in the TLS group list, for National Security Systems."
+---
+id: rust-openssl-pq-cnsa2
+language: rust
+description: ML-KEM-1024, ML-DSA-87 or a CNSA 2.0 group with the openssl crate
+match:
+  requires_import:
+    - "openssl::"
+  patterns:
+    - '"(ML-KEM-1024|ML-DSA-87|MLKEM1024|SecP384r1MLKEM1024)"'
+    - '\bset_groups_list\s*\(\s*"(MLKEM1024|SecP384r1MLKEM1024)'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: medium
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

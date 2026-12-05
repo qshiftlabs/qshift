@@ -1,0 +1,4 @@
+[tool.poetry.dependencies]
+python = "^3.11"
+cryptography = "^41.0"
+pycryptodome = { version = "4.1.0", optional = true }

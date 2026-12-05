@@ -1,0 +1,118 @@
+# OpenSSH sshd_config / ssh_config. A list that starts with + or ^ adds to the defaults and one that
+# starts with - removes from them, so only lists that replace the defaults are checked for a missing
+# post-quantum method, and removal lists never count as enabling an algorithm.
+id: conf-ssh-kex-no-pq
+language: conf
+description: SSH KexAlgorithms replaces the defaults with classic methods only
+match:
+  patterns:
+    - '(?i)^\s*KexAlgorithms\s+[^\s+\-^#]'
+  not_patterns:
+    - '(?i)mlkem|sntrup761'
+finding:
+  algorithm: classic key exchange only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Sessions recorded today can be decrypted later. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Put mlkem768x25519-sha256 first (OpenSSH 9.9+), or remove the line to keep the OpenSSH 10 default."
+---
+id: conf-ssh-kex-mlkem768
+language: conf
+description: SSH key exchange with mlkem768x25519-sha256 (post-quantum hybrid, not the CNSA 2.0 parameter set)
+match:
+  patterns:
+    - '(?i)^\s*KexAlgorithms\s+([^\s\-#][^#]*[\s,])?[+^]?mlkem768x25519-sha256\b'
+finding:
+  algorithm: mlkem768x25519
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "Keep mlkem768x25519-sha256 first; add an ML-KEM-1024 method once your SSH software ships one."
+---
+id: conf-ssh-kex-sntrup
+language: conf
+description: SSH key exchange with sntrup761x25519-sha512 and without ML-KEM
+match:
+  patterns:
+    - '(?i)^\s*KexAlgorithms\s+([^\s\-#][^#]*[\s,])?[+^]?sntrup761x25519-sha512'
+  not_patterns:
+    - '(?i)mlkem'
+finding:
+  algorithm: sntrup761x25519
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but not a NIST standardized algorithm; CNSA 2.0 requires ML-KEM-1024."
+  fix: "Put mlkem768x25519-sha256 first (OpenSSH 9.9+)."
+---
+id: conf-ssh-weak-kex
+language: conf
+description: SSH SHA-1 or 1024-bit Diffie-Hellman key exchange enabled
+match:
+  patterns:
+    - '(?i)^\s*KexAlgorithms\s+([^\s\-#][^#]*[\s,])?[+^]?(diffie-hellman-group1-sha1|diffie-hellman-group14-sha1|diffie-hellman-group-exchange-sha1)\b'
+finding:
+  algorithm: SHA-1 Diffie-Hellman
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Remove the SHA-1 methods from KexAlgorithms."
+---
+id: conf-ssh-weak-cipher
+language: conf
+description: SSH 3DES, RC4 (arcfour), Blowfish, CAST or DES cipher enabled
+match:
+  patterns:
+    - '(?i)^\s*Ciphers\s+([^\s\-#][^#]*[\s,])?[+^]?(3des-cbc|arcfour(128|256)?|blowfish-cbc|cast128-cbc|des-cbc)\b'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Use only aes256-gcm@openssh.com, chacha20-poly1305@openssh.com and aes256-ctr."
+---
+id: conf-ssh-weak-mac
+language: conf
+description: SSH MD5 MAC enabled
+match:
+  patterns:
+    - '(?i)^\s*MACs\s+([^\s\-#][^#]*[\s,])?[+^]?hmac-md5'
+finding:
+  algorithm: HMAC-MD5
+  primitive: mac
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger."
+  fix: "Use only hmac-sha2-512-etm@openssh.com and hmac-sha2-256-etm@openssh.com."
+---
+id: conf-ssh-legacy-mac
+language: conf
+description: SSH SHA-1 or 64-bit MAC enabled (not broken today, below CNSA 2.0)
+match:
+  patterns:
+    - '(?i)^\s*MACs\s+([^\s\-#][^#]*[\s,])?[+^]?(hmac-sha1|umac-64)'
+finding:
+  algorithm: HMAC-SHA1
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Below CNSA 2.0, which requires SHA-384 or stronger."
+  fix: "Use only hmac-sha2-512-etm@openssh.com and hmac-sha2-256-etm@openssh.com."
+---
+id: conf-ssh-weak-hostkey-alg
+language: conf
+description: SSH SHA-1 RSA (ssh-rsa) or DSA (ssh-dss) signatures enabled
+match:
+  patterns:
+    - '(?i)^\s*(HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|HostbasedAcceptedAlgorithms|CASignatureAlgorithms)\s+([^\s\-#][^#]*[\s,])?[+^]?(ssh-rsa|ssh-dss)(-cert-v01@openssh\.com)?(,|\s|$)'
+finding:
+  algorithm: ssh-rsa/ssh-dss
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today (SHA-1 signatures). CNSA 2.0 signatures: ML-DSA-87."
+  fix: "Remove ssh-rsa and ssh-dss; rsa-sha2-512 and ssh-ed25519 stay until post-quantum host keys are available."

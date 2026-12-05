@@ -1,0 +1,164 @@
+import { html, raw } from "hono/html";
+import deadlines from "../../../deadlines/milestones.json";
+import { maxMembers, maxServers, teamPrice } from "../lib/billing";
+import { linkMinutes } from "../lib/session";
+import { contactEmail } from "./legal";
+import { checkForm } from "./check";
+import { brand, page, themeToggle, type H } from "./layout";
+
+const githubIcon =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0C17.3 4.8 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>';
+const googleIcon =
+  '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z"/><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z"/></svg>';
+
+const siteLinks = () =>
+  html`<a href="/check">Check a server</a><a href="/open-source">Open source</a><a href="/top-sites">Top sites</a><a href="/verify">Check a grade</a><a href="/#how">How it works</a><a href="/#deadlines">CNSA 2.0 dates</a><a href="/pricing">Pricing</a>`;
+
+//on phones the links fold into a menu that needs no script: details opens and closes it
+export function publicBar(): H {
+  return html`<header class="wrap bar">
+  ${brand()}
+  <nav class="links" aria-label="Site">${siteLinks()}</nav>
+  <div class="right">${themeToggle()}<a class="btn" href="/login">Sign in</a>
+    <details class="menu">
+      <summary class="btn" aria-label="Menu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Menu</span></summary>
+      <div class="menu-panel"><nav aria-label="Site menu">${siteLinks()}</nav>${themeToggle()}</div>
+    </details>
+  </div>
+</header>`;
+}
+
+export function footer(): H {
+  return html`<footer class="wrap foot-site"><span>QShift Labs</span><nav aria-label="Legal"><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav><span>qshift is open source under Apache-2.0</span></footer>`;
+}
+
+export function homePage(): H {
+  return page(
+    "QShift Labs - post-quantum readiness for your code and servers",
+    html`${publicBar()}
+<main>
+<section class="wrap hero">
+  <div>
+    <h1>Know where your crypto stands before your customers ask.</h1>
+    <p class="lead">qshift finds RSA, elliptic curves, weak hashes and old TLS in your code, tells you what to replace them with, and grades you against CNSA 2.0.</p>
+    <div class="btns"><a class="btn pri" href="/login">Scan your first repo free</a><a class="btn" href="/#how">How it works</a></div>
+    <div class="install"><code>go install github.com/qshiftlabs/qshift/cmd/qshift@latest</code><button type="button" class="btn mini" data-copy="go install github.com/qshiftlabs/qshift/cmd/qshift@latest">Copy</button></div>
+  </div>
+  <div class="term" aria-label="Example scan output">
+    <div class="tbar"><i></i><i></i><i></i></div>
+<pre><span class="t-m">$</span> qshift scan .
+
+<span class="t-c">critical</span>  src/auth/KeyStore.java:41      <span class="td">RSA-2048 key pair
+</span>          <span class="t-p">fix:</span> ML-DSA-87 for signatures
+<span class="t-c">critical</span>  server/tls.go:88               <span class="td">TLS curves without ML-KEM
+</span>          <span class="t-p">fix:</span> add X25519MLKEM768
+<span class="t-h">high</span>      scripts/etag.py:12             <span class="td">MD5
+</span><span class="t-o">ok</span>        firmware/Sign.cs:30            <span class="td">ML-DSA-87
+</span>
+<span class="t-m">412 files scanned, 56 rules: <span class="td tsum">2 critical, 1 high, 1 ok</span></span></pre>
+  </div>
+</section>
+<section class="strip" id="deadlines" aria-label="CNSA 2.0 dates">
+  <div class="wrap">
+    ${deadlines.milestones.filter((m) => m.timeline).map((m) => html`<div class="d"><b>${m.label}</b><span>${m.short}</span></div>`)}
+  </div>
+</section>
+<section class="wrap quick" aria-labelledby="quick-h">
+  <div><h2 id="quick-h">Check a server in a few seconds</h2><p class="muted">See which TLS versions and key exchange groups your website offers, and whether it already uses ML-KEM. Nothing to install.</p></div>
+  ${checkForm()}
+</section>
+<section class="wrap steps" id="how">
+  <h2>From first scan to a badge your customers can check</h2>
+  <div class="step"><div class="n">1</div><b>Scan</b><p>Run one command on your laptop or in CI. Python, JavaScript, TypeScript, Java, Kotlin, Go, C#, C/C++, Rust, PHP, Ruby and Swift today, plus the crypto libraries in your dependencies and the TLS and SSH settings in your server configs.</p></div>
+  <div class="step"><div class="n">2</div><b>Fix</b><p>Every finding names the replacement: <span class="nobr">ML-KEM</span>, <span class="nobr">ML-DSA</span>, hybrid TLS, or a stronger hash.</p></div>
+  <div class="step"><div class="n">3</div><b>Show it</b><p>Upload the result, follow your grade over time and put the readiness badge in your README.</p><div class="shield"><span>PQC readiness</span><span>A</span></div></div>
+</section>
+</main>
+${footer()}`,
+    { bodyClass: "site", meta: { path: "/" } },
+  );
+}
+
+export function pricingPage(teamCheckout = false): H {
+  return page(
+    "Pricing - QShift Labs",
+    html`${publicBar()}
+<main class="wrap pricing">
+  <h1>Pricing</h1>
+  <p class="lead">The scanner is free and open source. The dashboard, the server check and the badges are free too. Team adds a customer pack for security questionnaires, your colleagues and a daily check of your servers.</p>
+  <div class="plans">
+    <section class="panel plan"><h2>Free</h2><p class="price">$0</p><ul><li>qshift command line tool and GitHub Action</li><li>Dashboard with grades and history</li><li>Free server check</li><li>Readiness badge and signed statement for your README</li><li>Readiness report to print or save as a PDF</li></ul><a class="btn pri" href="/login">Start free</a></section>
+    <section class="panel plan"><h2>Team</h2><p class="price">$${teamPrice} <span class="muted small">/ month</span></p><ul><li>Everything in Free</li><li>A customer pack: readiness report, migration plan, crypto inventory (CBOM) and draft questionnaire answers in one download</li><li>Up to ${maxMembers} people in one workspace</li><li>Daily monitoring of up to ${maxServers} servers, with mail alerts when something gets worse</li><li>Billed monthly through Paddle, cancel any time</li><li>Full refund within 30 days, see the <a href="/refunds">refund policy</a></li></ul>${teamCheckout
+      ? html`<a class="btn pri" href="/app/settings#plan">Upgrade to Team</a>`
+      : html`<p>Team: write to <a href="mailto:${contactEmail}">${contactEmail}</a></p>`}</section>
+    <section class="panel plan"><h2>Verified report</h2><p class="price">On request</p><ul><li>We run the scan with you</li><li>A person reviews every finding</li><li>Signed report to send to your customer</li></ul><a class="btn" href="/contact">Ask about it</a></section>
+  </div>
+</main>
+${footer()}`,
+    { bodyClass: "site", meta: { path: "/pricing", description: "The scanner, dashboard, server check and badges are free. Team adds a customer pack for security questionnaires, colleagues in one workspace and daily monitoring of your servers." } },
+  );
+}
+
+export function loginPage(opts: { github: boolean; google: boolean; error?: string; next?: string; email?: string }): H {
+  return page(
+    "Sign in - QShift Labs",
+    html`<main class="auth">
+  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <section class="panel auth-card">
+    <h1>Sign in</h1>
+    <p class="muted">New here? Signing in creates your free workspace.</p>
+    ${opts.error ? html`<p class="error" role="alert">${opts.error}</p>` : ""}
+    <div class="auth-buttons">
+      ${opts.github ? html`<a class="btn wide" href="/auth/github">${raw(githubIcon)}Continue with GitHub</a>` : ""}
+      ${opts.google ? html`<a class="btn wide" href="/auth/google">${raw(googleIcon)}Continue with Google</a>` : ""}
+    </div>
+    ${opts.github || opts.google ? html`<div class="or"><span>or</span></div>` : ""}
+    <form method="post" action="/auth/email" class="stack">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="email" required placeholder="you@company.com" value="${opts.email ?? ""}">
+      <button class="btn pri wide" type="submit">Email me a sign-in link</button>
+    </form>
+  </section>
+</main>`,
+    { bodyClass: "site", meta: { path: "/login" } },
+  );
+}
+
+export function checkMailPage(email: string, devLink?: string): H {
+  return page(
+    "Check your email - QShift Labs",
+    html`<main class="auth">
+  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <section class="panel auth-card">
+    <h1>Check your email</h1>
+    <p>We sent a sign-in link to <b>${email}</b>. It works once and for ${linkMinutes} minutes.</p>
+    ${devLink ? html`<p class="devnote">Test server: no mail is sent. <a href="${devLink}">Open the sign-in link</a></p>` : ""}
+    <p class="muted"><a href="/login">Use another address</a></p>
+  </section>
+</main>`,
+    { bodyClass: "site", meta: { noindex: true } },
+  );
+}
+
+/** a page with one button that sends a POST, for links opened from mails */
+export function followActionPage(title: string, text: string, action: string, label: string): H {
+  return page(
+    `${title} - QShift Labs`,
+    html`<main class="auth">
+  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <section class="panel auth-card"><h1>${title}</h1><p>${text}</p><form method="post" action="${action}"><button class="btn pri wide" type="submit" autofocus>${label}</button></form></section>
+</main>`,
+    { bodyClass: "site", meta: { noindex: true } },
+  );
+}
+
+export function messagePage(title: string, text: string, link?: { href: string; label: string }): H {
+  return page(
+    `${title} - QShift Labs`,
+    html`<main class="auth">
+  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <section class="panel auth-card"><h1>${title}</h1><p>${text}</p>${link ? html`<p><a class="btn pri" href="${link.href}">${link.label}</a></p>` : ""}</section>
+</main>`,
+    { bodyClass: "site", meta: { noindex: true } },
+  );
+}

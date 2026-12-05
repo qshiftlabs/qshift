@@ -1,0 +1,81 @@
+id: php-openssl-rsa
+language: php
+description: RSA keys or RSA encryption from the openssl extension
+match:
+  patterns:
+    - '\bOPENSSL_KEYTYPE_RSA\b'
+    - '\bopenssl_pkey_new\s*\(\s*\)'
+    - '\bopenssl_(public_encrypt|private_decrypt|private_encrypt|public_decrypt)\s*\('
+  not_patterns:
+    - '\bdefined\s*\(\s*[''"]OPENSSL_KEYTYPE_'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "The PHP openssl extension has no ML-KEM or ML-DSA yet: keep the key type configurable and plan the move (a service in another language, or liboqs bindings for prototypes)."
+  key_size_capture: '[''"]private_key_bits[''"]\s*=>\s*(\d+)'
+---
+id: php-openssl-ec-ecx
+language: php
+description: EC, Ed25519/Ed448 or X25519/X448 keys, or key derivation, from the openssl extension
+match:
+  patterns:
+    - '\bOPENSSL_KEYTYPE_(EC|ED25519|ED448|X25519|X448)\b'
+    - '\bopenssl_pkey_derive\s*\('
+  not_patterns:
+    - '\bdefined\s*\(\s*[''"]OPENSSL_KEYTYPE_'
+finding:
+  algorithm: ECDSA/ECDH/EdDSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "The PHP openssl extension has no ML-KEM or ML-DSA yet: keep the key type configurable and plan the move."
+---
+id: php-openssl-dh-dsa
+language: php
+description: DH or DSA from the openssl extension
+match:
+  patterns:
+    - '\bOPENSSL_KEYTYPE_(DH|DSA)\b'
+    - '\bopenssl_dh_compute_key\s*\('
+  not_patterns:
+    - '\bdefined\s*\(\s*[''"]OPENSSL_KEYTYPE_'
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "The PHP openssl extension has no ML-KEM or ML-DSA yet: keep the key type configurable and plan the move."
+---
+id: php-openssl-weak-digest
+language: php
+description: MD5, MD4, MD2 or SHA-1 signatures with openssl_sign / openssl_verify
+match:
+  patterns:
+    - '\bOPENSSL_ALGO_(MD2|MD4|MD5|SHA1)\b'
+    - '\bopenssl_(sign|verify)\s*\([^;]*[''"](md5|sha1|md4)[''"]'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use OPENSSL_ALGO_SHA384 or OPENSSL_ALGO_SHA512."
+---
+id: php-openssl-weak-cipher
+language: php
+description: DES, 3DES, RC4, RC2, Blowfish, IDEA or CAST5 with openssl_encrypt / openssl_decrypt
+match:
+  patterns:
+    - '(?i)\bopenssl_(encrypt|decrypt|seal|open)\s*\([^;]*[''"](des|des3|des-[a-z0-9-]+|rc4[a-z0-9-]*|rc2[a-z0-9-]*|bf-[a-z0-9-]+|bf|idea[a-z0-9-]*|cast5[a-z0-9-]*)[''"]'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use openssl_encrypt with 'aes-256-gcm'."

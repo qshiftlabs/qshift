@@ -1,0 +1,585 @@
+// Package source scans source files with import-gated regex rules.
+package source
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/rules"
+	"github.com/qshiftlabs/qshift/internal/walk"
+)
+
+// Languages by file extension.
+var extLang = map[string]string{
+	".py":     "python",
+	".pyw":    "python",
+	".cs":     "csharp",
+	".razor":  "csharp",
+	".cshtml": "csharp",
+	".js":     "javascript",
+	".mjs":    "javascript",
+	".cjs":    "javascript",
+	".jsx":    "javascript",
+	".ts":     "javascript",
+	".mts":    "javascript",
+	".cts":    "javascript",
+	".tsx":    "javascript",
+	//single-file components: the script block is JavaScript or TypeScript
+	".vue":    "javascript",
+	".svelte": "javascript",
+	".astro":  "javascript",
+	".java":   "java",
+	".kt":     "java",
+	".kts":    "java",
+	//other JVM languages call the same JCA and BouncyCastle classes
+	".scala":  "java",
+	".groovy": "java",
+	".go":     "go",
+	".rs":     "rust",
+	".php":    "php",
+	".phtml":  "php",
+	".php5":   "php",
+	".php7":   "php",
+	".php8":   "php",
+	".rb":     "ruby",
+	".rake":   "ruby",
+	".swift":  "swift",
+	//C and C++ share one rule set: headers are ambiguous and the libraries are C APIs
+	".c":   "c",
+	".h":   "c",
+	".cc":  "c",
+	".cpp": "c",
+	".cxx": "c",
+	".c++": "c",
+	".hh":  "c",
+	".hpp": "c",
+	".hxx": "c",
+	".h++": "c",
+	".ipp": "c",
+	".inl": "c",
+	".ino": "c",
+	//Objective-C++ (OpenSSL, CommonCrypto); .m is left out, MATLAB uses it too
+	".mm": "c",
+}
+
+// ConfLanguage is the rule language of server and library config files (nginx, Apache, HAProxy, Caddy,
+// OpenSSH, OpenSSL, Postfix, Dovecot). They are told apart by their directives, not by the file name.
+const ConfLanguage = "conf"
+
+// Config files by exact name, by extension, and every file in these folders.
+var (
+	confNames = map[string]bool{"sshd_config": true, "ssh_config": true, "caddyfile": true, "main.cf": true, "master.cf": true}
+	confExts  = map[string]bool{".conf": true, ".cnf": true, ".cfg": true, ".vhost": true}
+	confDirs  = map[string]bool{"sites-available": true, "sites-enabled": true, "conf.d": true, "conf-available": true, "conf-enabled": true,
+		"sshd_config.d": true, "ssh_config.d": true, "snippets": true}
+	//templates of config files (Ansible, Chef, Helm): nginx.conf.j2
+	templateExts = []string{".j2", ".jinja", ".jinja2", ".tmpl", ".tpl", ".template", ".erb"}
+	//docs and data that sit in config folders (snippets/README.md) but are not config
+	notConfExts = map[string]bool{".md": true, ".markdown": true, ".rst": true, ".txt": true, ".json": true, ".yaml": true, ".yml": true,
+		".xml": true, ".html": true, ".htm": true, ".csv": true, ".toml": true, ".sh": true, ".ps1": true, ".lua": true}
+)
+
+// Display names of the rule languages, for reports and the website.
+var langNames = map[string]string{
+	"python": "Python", "csharp": "C#", "javascript": "JavaScript", "java": "Java", "go": "Go", "c": "C/C++",
+	"rust": "Rust", "php": "PHP", "ruby": "Ruby", "swift": "Swift", ConfLanguage: "Server config",
+}
+
+// DisplayLanguage names the language of a scanned file: TypeScript and Kotlin apart from the rule
+// languages they share (javascript, java).
+func DisplayLanguage(rel, lang string) string {
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".ts", ".tsx", ".mts", ".cts":
+		return "TypeScript"
+	case ".kt", ".kts":
+		return "Kotlin"
+	}
+	return langNames[lang]
+}
+
+// LanguageOf returns the language of a file from its slash path relative to the scan root, "" when not supported.
+func LanguageOf(rel string) string {
+	name := strings.ToLower(path.Base(rel))
+	if l := Language(name); l != "" {
+		return l
+	}
+	for _, t := range templateExts {
+		if strings.HasSuffix(name, t) {
+			name = strings.TrimSuffix(name, t)
+			break
+		}
+	}
+	dir := strings.ToLower(path.Base(path.Dir(rel)))
+	ext := path.Ext(name)
+	if confNames[name] || confExts[ext] || (confDirs[dir] && !notConfExts[ext]) {
+		return ConfLanguage
+	}
+	return ""
+}
+
+// shebangLang names the language of a script without an extension from its first line (#!/usr/bin/env python3)
+var shebangLang = regexp.MustCompile(`^#![^\n]*?[/ ](python|node|ruby|php)[0-9.]*(\s|$)`)
+
+var shebangRules = map[string]string{"python": "python", "node": "javascript", "ruby": "ruby", "php": "php"}
+
+// scriptLanguage reads the first line of a file without an extension; "" when it is not a known script
+func scriptLanguage(abs string) string {
+	f, err := os.Open(abs)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	head := make([]byte, 256)
+	n, _ := io.ReadFull(f, head)
+	m := shebangLang.FindSubmatch(head[:n])
+	if m == nil {
+		return ""
+	}
+	return shebangRules[string(m[1])]
+}
+
+// Line comment prefixes per language: whole comment lines (and Python doctest lines) are not matched.
+// Languages with "/*" also have block comments, whose inner lines are tracked by commentLines.
+var lineComment = map[string][]string{
+	"python":     {"#", ">>>"},
+	"csharp":     {"//", "/*"},
+	"javascript": {"//", "/*"},
+	"java":       {"//", "/*"},
+	"go":         {"//", "/*"},
+	"c":          {"//", "/*"},
+	"rust":       {"//", "/*"},
+	"php":        {"//", "#", "/*"},
+	"ruby":       {"#"},
+	"swift":      {"//", "/*"},
+	ConfLanguage: {"#", ";"},
+}
+
+// C preprocessor lines that only test or name symbols (#ifdef CALG_DES, #include <openssl/md5.h>); #define stays code.
+var preprocessorRe = regexp.MustCompile(`^#\s*(if|ifdef|ifndef|elif|elifdef|elifndef|else|endif|undef|include|error|warning|pragma)\b`)
+
+// Comment lines that are still code: Go compiler directives such as //go:debug tlsmlkem=0.
+var directivePrefix = map[string]string{"go": "//go:"}
+
+// Generated or bundled files skipped by name suffix.
+var ignoreSuffixes = []string{".min.js", ".d.ts", ".pb.go", "_generated.go", ".designer.cs", ".g.cs", ".pb.h", ".pb.cc"}
+
+// Test files by naming convention, skipped with the default ignores.
+var testFileSuffixes = []string{
+	"_test.go", "_test.py", "_test.c", "_test.cc", "_test.cpp", "_unittest.cc", "_unittest.cpp", "_tests.cpp", "_spec.rb", "_test.rb",
+}
+
+// Test class suffixes matched case-sensitively: FooTest.java is a test, Latest.java and Init.java are not.
+var testClassSuffixes = []string{"Test.java", "Tests.java", "IT.java", "Test.kt", "Tests.kt", "Test.cs", "Tests.cs", "Tests.swift"}
+
+// IsTestFile reports whether a file name follows a test naming convention.
+func IsTestFile(name string) bool {
+	lower := strings.ToLower(name)
+	if strings.HasPrefix(lower, "test_") && (strings.HasSuffix(lower, ".py") || strings.HasSuffix(lower, ".rb")) || lower == "conftest.py" {
+		return true
+	}
+	if Language(lower) == "javascript" && (strings.Contains(lower, ".test.") || strings.Contains(lower, ".spec.")) {
+		return true
+	}
+	for _, s := range testFileSuffixes {
+		if strings.HasSuffix(lower, s) {
+			return true
+		}
+	}
+	for _, s := range testClassSuffixes {
+		if strings.HasSuffix(name, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultIgnoreDirs are skipped unless Options.NoDefaultIgnores is set.
+var DefaultIgnoreDirs = []string{
+	".git", ".hg", ".svn", "node_modules", "vendor", "third_party",
+	"test", "tests", "__tests__", "testdata", "testsuite", "fixtures", "__fixtures__", "test-fixtures", "__pycache__",
+	".venv", "venv", "obj", "dist", "build", ".wrangler", "thirdparty", "3rdparty", "third-party",
+	//test folders by suffix: jstests, mysql-test, Foo.Tests, foo_test
+	"*tests", "*-test", "*_test", "*.test",
+	//bundled release copies: curl-8.23.0, boost_1_92_0
+	walk.VersionedDirs,
+}
+
+const (
+	maxFileBytes    = 2 << 20
+	keySizeLookdown = 3
+	maxSnippetChars = 200
+)
+
+// marker starts a suppression comment
+const marker = "qshift:ignore"
+
+// suppressRe reads "qshift:ignore <rule-id>[,<rule-id>...] <reason>"; the id may be "*" or a list
+var suppressRe = regexp.MustCompile(`qshift:ignore\s+([A-Za-z0-9*][A-Za-z0-9_*.,-]*)(?:\s+(.*))?`)
+
+// Options control a source scan.
+type Options struct {
+	NoDefaultIgnores bool
+	IgnoreDirs       []string
+	// Exclude skips files and folders by their slash path relative to the root
+	Exclude func(rel string, dir bool) bool
+	// OnSkip is told about folders and files left out because they cannot be read or are too big
+	OnSkip func(rel string, err error)
+	// OnFile is told the display language of every file scanned
+	OnFile func(language string)
+	// OnWarn is told about suppression comments that name no known rule or give no reason
+	OnWarn func(msg string)
+}
+
+var utf8BOM = []byte{0xef, 0xbb, 0xbf}
+
+// Language returns the language of a file name, "" when not supported.
+func Language(name string) string {
+	return extLang[strings.ToLower(filepath.Ext(name))]
+}
+
+// Scan walks root and returns findings plus the number of files scanned.
+func Scan(root string, set *rules.Set, opts Options) ([]model.Finding, int, error) {
+	ignore := append([]string{}, opts.IgnoreDirs...)
+	if !opts.NoDefaultIgnores {
+		ignore = append(ignore, DefaultIgnoreDirs...)
+	}
+
+	list, err := walk.List(root, walk.Options{IgnoreDirs: ignore, Exclude: opts.Exclude, OnSkip: opts.OnSkip})
+	if err != nil {
+		return nil, 0, err
+	}
+	findings, files := ScanFiles(list, set, opts)
+	return findings, files, nil
+}
+
+// ScanFiles scans the source and config files among files, a list from walk.List, and returns findings
+// plus the number of files scanned. opts.IgnoreDirs and opts.Exclude are left to the list.
+func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding, int) {
+	var wanted []walk.File
+	scripts := map[string]string{}
+	for _, f := range list {
+		name := f.Entry.Name()
+		lang := LanguageOf(f.Rel)
+		if lang == "" && path.Ext(name) == "" && f.Entry.Type().IsRegular() {
+			if lang = scriptLanguage(f.Path); lang != "" {
+				scripts[f.Rel] = lang
+			}
+		}
+		if lang == "" || hasIgnoredSuffix(name) || (!opts.NoDefaultIgnores && IsTestFile(name)) || len(set.ForLanguage(lang)) == 0 {
+			continue
+		}
+		wanted = append(wanted, f)
+	}
+	var findings []model.Finding
+	files := 0
+	walk.Read(wanted, maxFileBytes, opts.OnSkip, func(f walk.File, content []byte) {
+		lang := LanguageOf(f.Rel)
+		if lang == "" {
+			lang = scripts[f.Rel]
+		}
+		content = Decode(content)
+		if bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 {
+			return
+		}
+		files++
+		if opts.OnFile != nil {
+			opts.OnFile(DisplayLanguage(f.Rel, lang))
+		}
+		findings = append(findings, ScanFile(f.Rel, lang, content, set.ForLanguage(lang))...)
+		if opts.OnWarn != nil && bytes.Contains(content, []byte(marker)) {
+			for _, w := range suppressionWarnings(f.Rel, SplitLines(content), set) {
+				opts.OnWarn(w)
+			}
+		}
+	})
+	SortFindings(findings)
+	return findings, files
+}
+
+// ScanFile matches rules against one file's content.
+func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Finding {
+	var active []*rules.Rule
+	text := string(content)
+	lower := ""
+	for _, r := range rs {
+		if !r.Gate(content) {
+			continue
+		}
+		if lower == "" && r.FoldsCase() {
+			lower = strings.ToLower(text)
+		}
+		if r.MayMatch(text, lower) {
+			active = append(active, r)
+		}
+	}
+	if len(active) == 0 {
+		return nil
+	}
+	lines := SplitLines(content)
+	comments := commentLines(lang, lines)
+
+	var out []model.Finding
+	for i, line := range lines {
+		if comments[i] {
+			continue
+		}
+		for _, r := range active {
+			col := r.MatchLine(line)
+			if col < 0 {
+				continue
+			}
+			if r.Match.Block && r.BlockCancelled(block(lines, i)) {
+				continue
+			}
+			kind := model.KindSource
+			if lang == ConfLanguage {
+				kind = model.KindConfig
+			}
+			f := model.Finding{
+				RuleID:      r.ID,
+				Kind:        kind,
+				Location:    model.Location{Path: rel, Line: i + 1, Column: col + 1},
+				Algorithm:   r.Finding.Algorithm,
+				Primitive:   r.Finding.Primitive,
+				Level:       r.Level(),
+				Confidence:  r.Finding.Confidence,
+				Description: r.Description,
+				CNSA2:       r.Finding.CNSA2,
+				Fix:         r.Finding.Fix,
+				FixDocURL:   r.Finding.FixDoc,
+				Snippet:     Snippet(line),
+			}
+			f.KeySize = r.KeySize(keySizeWindow(lines, i, r))
+			if f.Level == model.LevelCritical && model.WeakKeySize(f.Algorithm, f.KeySize) {
+				f.Level = model.LevelHigh
+				f.Description += fmt.Sprintf(" (%d bits: weak today)", f.KeySize)
+			}
+			if lvl, note, ok := r.DowngradeFor(line); ok {
+				f.Level = lvl
+				f.Description += " (" + note + ")"
+			}
+			if reason, ok := suppression(lines, comments, i, r.ID); ok {
+				f.Suppressed = true
+				f.SuppressReason = reason
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// block is line i plus the following lines up to where the brackets opened on it close again
+func block(lines []string, i int) string {
+	depth := 0
+	end := i
+	for ; end < len(lines) && end < i+rules.MaxBlockLines; end++ {
+		for _, c := range lines[end] {
+			switch c {
+			case '{', '[', '(':
+				depth++
+			case '}', ']', ')':
+				depth--
+			}
+		}
+		if depth <= 0 {
+			break
+		}
+	}
+	return strings.Join(lines[i:min(end+1, len(lines))], "\n")
+}
+
+// keySizeWindow is the matched line plus a few following lines, cut before the next match of the same rule.
+func keySizeWindow(lines []string, i int, r *rules.Rule) string {
+	end := i + 1
+	for end < len(lines) && end <= i+keySizeLookdown && r.MatchLine(lines[end]) < 0 {
+		end++
+	}
+	return strings.Join(lines[i:end], "\n")
+}
+
+func hasIgnoredSuffix(name string) bool {
+	lower := strings.ToLower(name)
+	for _, s := range ignoreSuffixes {
+		if strings.HasSuffix(lower, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCommentLine(lang, line string) bool {
+	t := strings.TrimSpace(line)
+	if d := directivePrefix[lang]; d != "" && strings.HasPrefix(t, d) {
+		return false
+	}
+	for _, p := range lineComment[lang] {
+		if strings.HasPrefix(t, p) {
+			return true
+		}
+	}
+	return lang == "c" && preprocessorRe.MatchString(t)
+}
+
+// commentLines marks the lines that are whole comments: line comments, and the lines of /* */ blocks
+func commentLines(lang string, lines []string) []bool {
+	out := make([]bool, len(lines))
+	blocks := false
+	for _, p := range lineComment[lang] {
+		blocks = blocks || p == "/*"
+	}
+	inBlock := false
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		switch {
+		case inBlock:
+			out[i] = true
+			inBlock = !strings.Contains(t, "*/")
+		case blocks && strings.HasPrefix(t, "/*"):
+			out[i] = true
+			inBlock = !strings.Contains(t[2:], "*/")
+		default:
+			out[i] = isCommentLine(lang, line)
+			if blocks && !out[i] {
+				inBlock = opensBlock(t)
+			}
+		}
+	}
+	return out
+}
+
+// opensBlock reports a code line that starts a /* comment it does not close, outside "strings"
+func opensBlock(t string) bool {
+	i := strings.LastIndex(t, "/*")
+	if i < 0 || strings.Contains(t[i+2:], "*/") {
+		return false
+	}
+	return strings.Count(t[:i], `"`)%2 == 0
+}
+
+// suppression looks for "qshift:ignore <rule-id|*> <reason>" on the line, or on a comment line right above
+func suppression(lines []string, comments []bool, i int, ruleID string) (string, bool) {
+	for _, j := range []int{i, i - 1} {
+		if j < 0 || (j < i && !comments[j]) {
+			continue
+		}
+		m := suppressRe.FindStringSubmatch(lines[j])
+		if m == nil || !suppresses(m[1], ruleID) {
+			continue
+		}
+		reason := suppressReason(m[2])
+		if reason == "" {
+			reason = "no reason given"
+		}
+		return reason, true
+	}
+	return "", false
+}
+
+func suppresses(ids, ruleID string) bool {
+	for _, id := range strings.Split(ids, ",") {
+		if id == ruleID || id == "*" {
+			return true
+		}
+	}
+	return false
+}
+
+func suppressReason(s string) string {
+	s = strings.TrimSpace(s)
+	for _, end := range []string{"*/", "-->", "%>", "?>"} {
+		s = strings.TrimSpace(strings.TrimSuffix(s, end))
+	}
+	return s
+}
+
+// suppressionWarnings lists suppression comments that name a rule the set does not have or give no reason
+func suppressionWarnings(rel string, lines []string, set *rules.Set) []string {
+	var out []string
+	for i, line := range lines {
+		m := suppressRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		for _, id := range strings.Split(m[1], ",") {
+			if id != "*" && id != "" && set.Get(id) == nil {
+				out = append(out, fmt.Sprintf("%s:%d: %s names unknown rule %q", rel, i+1, marker, id))
+			}
+		}
+		if suppressReason(m[2]) == "" {
+			out = append(out, fmt.Sprintf("%s:%d: %s %s gives no reason", rel, i+1, marker, m[1]))
+		}
+	}
+	return out
+}
+
+// SplitLines splits text into lines without their line endings.
+func SplitLines(content []byte) []string {
+	lines := strings.Split(string(content), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSuffix(lines[i], "\r")
+	}
+	return lines
+}
+
+// Decode drops a UTF-8 byte order mark and turns UTF-16 text with a byte order mark into UTF-8.
+func Decode(content []byte) []byte {
+	if bytes.HasPrefix(content, utf8BOM) {
+		return content[len(utf8BOM):]
+	}
+	var order binary.ByteOrder
+	switch {
+	case bytes.HasPrefix(content, []byte{0xff, 0xfe}):
+		order = binary.LittleEndian
+	case bytes.HasPrefix(content, []byte{0xfe, 0xff}):
+		order = binary.BigEndian
+	default:
+		return content
+	}
+	body := content[2:]
+	units := make([]uint16, len(body)/2)
+	for i := range units {
+		units[i] = order.Uint16(body[2*i:])
+	}
+	return []byte(string(utf16.Decode(units)))
+}
+
+// Snippet is a trimmed source line cut to a readable length, never inside a UTF-8 character.
+func Snippet(line string) string {
+	s := strings.TrimSpace(line)
+	if len(s) > maxSnippetChars {
+		cut := maxSnippetChars
+		for cut > 0 && !utf8.RuneStart(s[cut]) {
+			cut--
+		}
+		s = s[:cut] + "..."
+	}
+	return s
+}
+
+// SortFindings orders by path, line, column, rule id.
+func SortFindings(fs []model.Finding) {
+	sort.SliceStable(fs, func(i, j int) bool {
+		a, b := fs[i].Location, fs[j].Location
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Column != b.Column {
+			return a.Column < b.Column
+		}
+		return fs[i].RuleID < fs[j].RuleID
+	})
+}

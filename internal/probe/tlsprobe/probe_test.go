@@ -1,0 +1,334 @@
+package tlsprobe
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qshiftlabs/qshift/internal/certs"
+	"github.com/qshiftlabs/qshift/internal/model"
+)
+
+func selfSigned(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "probe.test"},
+		DNSNames:     []string{"probe.test"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(24 * time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+// serve runs a TLS server that completes handshakes and closes
+func serve(t *testing.T, cfg *tls.Config) string {
+	t.Helper()
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_ = c.(*tls.Conn).Handshake()
+				c.Close()
+			}()
+		}
+	}()
+	return ln.Addr().String()
+}
+
+func ruleIDs(fs []model.Finding) []string {
+	var ids []string
+	for _, f := range fs {
+		ids = append(ids, f.RuleID)
+	}
+	return ids
+}
+
+func groupNames(r *Result) []string {
+	var n []string
+	for _, g := range r.Groups {
+		n = append(n, g.Name)
+	}
+	return n
+}
+
+func TestProbeGroups(t *testing.T) {
+	cert := selfSigned(t)
+	cases := []struct {
+		name       string
+		curves     []tls.CurveID
+		minVer     uint16
+		wantGroups []string
+		wantRule   string
+	}{
+		{"classic", []tls.CurveID{tls.X25519, tls.CurveP256}, tls.VersionTLS12, []string{"x25519", "secp256r1"}, "tls-no-pq-kex"},
+		{"hybrid", []tls.CurveID{tls.X25519MLKEM768, tls.X25519}, tls.VersionTLS12, []string{"X25519MLKEM768", "x25519"}, "tls-pq-kex-below-cnsa2"},
+		{"cnsa2", []tls.CurveID{tls.MLKEM1024}, tls.VersionTLS13, []string{"MLKEM1024"}, "tls-pq-kex-cnsa2"},
+		{"cnsa2 hybrid", []tls.CurveID{tls.SecP384r1MLKEM1024, tls.CurveP384}, tls.VersionTLS13, []string{"SecP384r1MLKEM1024", "secp384r1"}, "tls-pq-kex-cnsa2"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			addr := serve(t, &tls.Config{Certificates: []tls.Certificate{cert}, CurvePreferences: c.curves, MinVersion: c.minVer})
+			now := time.Now()
+			r, err := Probe(addr, Options{Timeout: 3 * time.Second, ServerName: "probe.test", Now: now})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := groupNames(r); !slices.Equal(got, c.wantGroups) {
+				t.Errorf("groups %v, want %v", got, c.wantGroups)
+			}
+			ids := ruleIDs(r.Findings(now))
+			if !slices.Contains(ids, c.wantRule) {
+				t.Errorf("findings %v, want %s", ids, c.wantRule)
+			}
+			if !slices.Contains(ids, "cert-key-ecc") {
+				t.Errorf("findings %v, want cert-key-ecc", ids)
+			}
+			if len(r.Chain) != 1 || r.Chain[0].Subject != "probe.test" {
+				t.Errorf("chain %+v", r.Chain)
+			}
+			wantOld := c.minVer < tls.VersionTLS13
+			if got := slices.Contains(r.Versions, "TLS 1.2"); got != wantOld {
+				t.Errorf("versions %v", r.Versions)
+			}
+		})
+	}
+}
+
+func TestProbeOldVersions(t *testing.T) {
+	cert := selfSigned(t)
+	addr := serve(t, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS12})
+	now := time.Now()
+	r, err := Probe(addr, Options{Timeout: 3 * time.Second, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Versions, []string{"TLS 1.0", "TLS 1.1", "TLS 1.2"}) {
+		t.Errorf("versions %v", r.Versions)
+	}
+	ids := ruleIDs(r.Findings(now))
+	for _, want := range []string{"tls-old-version", "tls-no-tls13"} {
+		if !slices.Contains(ids, want) {
+			t.Errorf("findings %v, want %s", ids, want)
+		}
+	}
+	if slices.Contains(ids, "tls-no-pq-kex") {
+		t.Errorf("no TLS 1.3 is reported once, as tls-no-tls13: %v", ids)
+	}
+}
+
+func TestProbeNotTLS(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Write([]byte("SSH-2.0-OpenSSH_9.6\r\n"))
+			c.Close()
+		}
+	}()
+	if _, err := Probe(ln.Addr().String(), Options{Timeout: 2 * time.Second}); err == nil {
+		t.Fatal("want an error for a server that does not speak TLS")
+	}
+}
+
+func TestParseHelloRetry(t *testing.T) {
+	//ServerHello body: version, HRR random, empty session id, suite, compression, supported_versions + key_share
+	b := []byte{0x03, 0x03}
+	b = append(b, helloRetryRandom...)
+	b = append(b, 0, 0x13, 0x02, 0)
+	ext := []byte{0x00, 0x2b, 0x00, 0x02, 0x03, 0x04, 0x00, 0x33, 0x00, 0x02, 0x02, 0x02}
+	b = append(b, byte(len(ext)>>8), byte(len(ext)))
+	b = append(b, ext...)
+	r, err := parseServerHello(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.retry || r.version != VersionTLS13 || r.group != 0x0202 || r.cipherSuite != 0x1302 {
+		t.Errorf("got %+v", r)
+	}
+	if _, err := parseServerHello(b[:20]); err == nil {
+		t.Error("want an error for a short ServerHello")
+	}
+}
+
+func TestPublicChainWaits(t *testing.T) {
+	leaf, err := x509.ParseCertificate(selfSigned(t).Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, trusted := range []bool{true, false} {
+		r := &Result{Address: "h:443", Trusted: trusted, chain: []*x509.Certificate{leaf}, versions: map[uint16]bool{VersionTLS13: true},
+			Groups: []GroupInfo{{0x11ec, "X25519MLKEM768", KindHybrid, false}}}
+		found := false
+		for _, f := range r.Findings(time.Now()) {
+			if f.RuleID != "cert-key-ecc" {
+				continue
+			}
+			found = true
+			if trusted && (!f.Waits() || f.WaitingOn != certs.WaitPublicCA) {
+				t.Errorf("trusted chain: finding does not wait: %+v", f)
+			}
+			if !trusted && f.Waits() {
+				t.Errorf("private chain must stay fixable: %+v", f)
+			}
+		}
+		if !found {
+			t.Fatal("no cert-key-ecc finding")
+		}
+	}
+}
+
+func TestClassifySoftware(t *testing.T) {
+	cases := []struct {
+		host string
+		h    map[string]string
+		want string
+	}{
+		{"", map[string]string{"Server": "cloudflare", "Cf-Ray": "1-ZAG"}, "cloudflare"},
+		{"", map[string]string{"Server": "nginx", "Cf-Ray": "1-ZAG"}, "cloudflare"},
+		{"", map[string]string{"Server": "AmazonS3", "Via": "1.1 abc.cloudfront.net (CloudFront)"}, "cloudfront"},
+		{"", map[string]string{"Server": "nginx/1.24.0 (Ubuntu)"}, "nginx"},
+		{"", map[string]string{"Server": "openresty"}, "nginx"},
+		{"", map[string]string{"Server": "Apache/2.4.62 (Debian)"}, "apache"},
+		{"", map[string]string{"Server": "LiteSpeed"}, "litespeed"},
+		{"", map[string]string{"Server": "Microsoft-IIS/10.0"}, "iis"},
+		{"", map[string]string{"Server": "Caddy"}, "caddy"},
+		{"", map[string]string{"X-Vercel-Id": "fra1::abc"}, "vercel"},
+		{"", map[string]string{"Server": "SomethingElse/1.0"}, ""},
+		{"", map[string]string{}, ""},
+		//github.com itself is not GitHub Pages
+		{"github.com", map[string]string{"Server": "github.com", "X-Github-Request-Id": "A:B"}, ""},
+		{"", map[string]string{"Server": "GitHub.com"}, ""},
+		{"octo.github.io", map[string]string{"Server": "GitHub.com", "X-Github-Request-Id": "A:B", "X-Fastly-Request-Id": "f"}, "github"},
+		{"Octo.GitHub.io.", map[string]string{"Server": "GitHub.com"}, "github"},
+		{"docs.example.com", map[string]string{"Server": "GitHub.com", "X-Github-Request-Id": "A:B", "X-Served-By": "cache-fra-1", "Via": "1.1 varnish"}, "github"},
+		{"cdn.example.com", map[string]string{"Server": "Varnish", "X-Served-By": "cache-fra-1"}, "fastly"},
+		{"notgithub.io", map[string]string{"Server": "nginx"}, "nginx"},
+		//Google's own sites and APIs are not Google Cloud hosting
+		{"www.google.com", map[string]string{"Server": "gws"}, ""},
+		{"www.googleapis.com", map[string]string{"Server": "ESF"}, ""},
+		{"app.example.com", map[string]string{"Server": "Google Frontend"}, "google"},
+		{"lb.example.com", map[string]string{"Server": "nginx", "Via": "1.1 google"}, "google"},
+	}
+	for _, c := range cases {
+		h := http.Header{}
+		for k, v := range c.h {
+			h.Set(k, v)
+		}
+		got := ClassifySoftware(c.host, h)
+		if got.Platform != c.want || (c.want != "" && got.PlatformName == "") || got.Server != strings.TrimSpace(c.h["Server"]) {
+			t.Errorf("%s %v: got %+v, want %s", c.host, c.h, got, c.want)
+		}
+	}
+}
+
+func TestProbeRSAKex(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "probe.test"}, DNSNames: []string{"probe.test"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+	for _, withRSA := range []bool{true, false} {
+		suites := []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+		if withRSA {
+			suites = append(suites, tls.TLS_RSA_WITH_AES_128_GCM_SHA256)
+		}
+		addr := serve(t, &tls.Config{Certificates: []tls.Certificate{cert}, CipherSuites: suites})
+		now := time.Now()
+		r, err := Probe(addr, Options{Timeout: 3 * time.Second, ServerName: "probe.test", Now: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.RSAKex != withRSA || slices.Contains(ruleIDs(r.Findings(now)), "tls-rsa-kex") != withRSA {
+			t.Errorf("RSA suites on %v: RSAKex %v, findings %v", withRSA, r.RSAKex, ruleIDs(r.Findings(now)))
+		}
+		if r.WeakCipher != "" {
+			t.Errorf("modern suites reported as weak: %s", r.WeakCipher)
+		}
+	}
+	//a server with only 3DES: reported, and its certificate is still read
+	addr := serve(t, &tls.Config{Certificates: []tls.Certificate{cert}, MaxVersion: tls.VersionTLS12,
+		CipherSuites: []uint16{tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA}})
+	now := time.Now()
+	r, err := Probe(addr, Options{Timeout: 3 * time.Second, ServerName: "probe.test", Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.WeakCipher != "3DES" || !slices.Contains(ruleIDs(r.Findings(now)), "tls-weak-cipher") || len(r.Chain) != 1 {
+		t.Errorf("3DES only: weak %q, chain %d, findings %v, notes %v", r.WeakCipher, len(r.Chain), ruleIDs(r.Findings(now)), r.Notes)
+	}
+}
+
+func TestReadReplyHugeServerHello(t *testing.T) {
+	//record header, then a handshake header claiming a 16 MiB ServerHello
+	rec := []byte{recordHandshake, 3, 3, 0, 4, msgServerHello, 0xff, 0xff, 0xff}
+	if _, err := readReply(bytes.NewReader(rec)); err == nil {
+		t.Fatal("want an error for a ServerHello claiming 16 MiB")
+	}
+}
+
+func TestPQNotPreferred(t *testing.T) {
+	hybrid := GroupInfo{0x11ec, "X25519MLKEM768", KindHybrid, false}
+	classic := GroupInfo{0x001d, "x25519", KindClassic, false}
+	rules := func(def uint16, groups ...GroupInfo) map[string]bool {
+		r := &Result{Address: "h:443", versions: map[uint16]bool{VersionTLS13: true}, Groups: groups, defaultID: def}
+		got := map[string]bool{}
+		for _, f := range r.Findings(time.Now()) {
+			got[f.RuleID] = true
+		}
+		return got
+	}
+	if got := rules(0x001d, hybrid, classic); !got["tls-pq-not-preferred"] || !got["tls-pq-kex-below-cnsa2"] {
+		t.Errorf("hybrid accepted, classic picked: %v", got)
+	}
+	if got := rules(0x11ec, hybrid, classic); got["tls-pq-not-preferred"] {
+		t.Errorf("hybrid picked: %v", got)
+	}
+	if got := rules(0x001d, classic); got["tls-pq-not-preferred"] || !got["tls-no-pq-kex"] {
+		t.Errorf("classic only: %v", got)
+	}
+	if got := rules(0, hybrid, classic); got["tls-pq-not-preferred"] {
+		t.Errorf("default unknown: %v", got)
+	}
+}

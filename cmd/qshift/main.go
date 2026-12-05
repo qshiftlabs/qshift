@@ -1,0 +1,502 @@
+// Command qshift finds quantum-vulnerable and weak cryptography and grades it against CNSA 2.0.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"sort"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/qshiftlabs/qshift/internal/baseline"
+	"github.com/qshiftlabs/qshift/internal/config"
+	"github.com/qshiftlabs/qshift/internal/grade"
+	"github.com/qshiftlabs/qshift/internal/ignore"
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/report/cbom"
+	"github.com/qshiftlabs/qshift/internal/report/htmlreport"
+	"github.com/qshiftlabs/qshift/internal/report/jsonout"
+	"github.com/qshiftlabs/qshift/internal/report/markdown"
+	"github.com/qshiftlabs/qshift/internal/report/sarif"
+	"github.com/qshiftlabs/qshift/internal/report/text"
+	"github.com/qshiftlabs/qshift/internal/rules"
+	"github.com/qshiftlabs/qshift/internal/scan/deps"
+	"github.com/qshiftlabs/qshift/internal/scan/keyfiles"
+	"github.com/qshiftlabs/qshift/internal/scan/source"
+	"github.com/qshiftlabs/qshift/internal/walk"
+	rulefiles "github.com/qshiftlabs/qshift/rules"
+)
+
+// version is set at build time with -ldflags "-X main.version=..."
+var version = "dev"
+
+// moduleVersion is the module version of a go install build (v0.2.0), "" for a local build
+func moduleVersion() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && strings.HasPrefix(bi.Main.Version, "v") {
+		return strings.TrimPrefix(bi.Main.Version, "v")
+	}
+	return ""
+}
+
+const (
+	exitOK       = 0
+	exitFindings = 1
+	exitError    = 2
+)
+
+const usage = `qshift - post-quantum readiness scanner
+
+Usage:
+  qshift scan [path] [flags]   scan a folder (default .): source code, dependencies,
+                               certificate and key files; reads .qshift.yml from the folder
+  qshift probe TARGET... [flags]
+                               check live servers: host[:port] or tls://host:port
+                               (TLS, port 443 by default), ssh://host[:port]
+  qshift rules list [flags]    list rules
+  qshift verify FILE|URL       check a signed readiness statement from qshiftlabs.com
+  qshift serve [flags]         HTTP service that checks one public server per request
+                               (for the website; needs QSHIFT_PROBE_TOKEN)
+  qshift version
+
+Run "qshift scan -h" or "qshift probe -h" for flags.
+`
+
+func main() {
+	if v := moduleVersion(); version == "dev" && v != "" {
+		version = v
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return exitError
+	}
+	switch args[0] {
+	case "scan":
+		return cmdScan(args[1:], stdout, stderr)
+	case "rules":
+		return cmdRules(args[1:], stdout, stderr)
+	case "probe":
+		return cmdProbe(args[1:], stdout, stderr)
+	case "serve":
+		return cmdServe(args[1:], stdout, stderr)
+	case "verify":
+		return cmdVerify(args[1:], stdout, stderr)
+	case "version", "--version", "-v":
+		fmt.Fprintf(stdout, "qshift %s\n", version)
+		return exitOK
+	case "help", "-h", "--help":
+		fmt.Fprint(stdout, usage)
+		return exitOK
+	default:
+		fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
+		return exitError
+	}
+}
+
+// parseInterspersed lets flags come before or after the positional arguments
+func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		//after -- everything is a name, even when it starts with -
+		if used := len(args) - len(rest); used > 0 && args[used-1] == "--" {
+			return append(pos, rest...), nil
+		}
+		args = rest
+		if len(args) == 0 {
+			return pos, nil
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func loadRules(extraDir string) (*rules.Set, error) {
+	builtin, err := rules.Load(rulefiles.FS)
+	if err != nil {
+		return nil, fmt.Errorf("built-in rules: %w", err)
+	}
+	groups := [][]*rules.Rule{builtin}
+	if extraDir != "" {
+		extra, err := rules.Load(os.DirFS(extraDir))
+		if err != nil {
+			return nil, fmt.Errorf("rules in %s: %w", extraDir, err)
+		}
+		groups = append(groups, extra)
+	}
+	return rules.NewSet(groups...)
+}
+
+func cmdScan(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	format := fs.String("format", "text", "stdout format: text, json, sarif, cbom or markdown")
+	jsonPath := fs.String("json", "", "also write JSON to this file")
+	sarifPath := fs.String("sarif", "", "also write SARIF 2.1.0 to this file")
+	cbomPath := fs.String("cbom", "", "also write a CycloneDX CBOM to this file")
+	cbomVersion := fs.String("cbom-version", "1.6", "CycloneDX version of the CBOM: 1.6 or 1.7")
+	htmlPath := fs.String("html", "", "also write a self-contained HTML report to this file")
+	title := fs.String("title", "", "name shown on the HTML report (default: the folder or the servers)")
+	mdPath := fs.String("markdown", "", "also write a short Markdown summary to this file")
+	linkBase := fs.String("link-base", "", "Markdown summary links files to this URL plus the path, e.g. https://github.com/OWNER/REPO/blob/SHA/")
+	rulesDir := fs.String("rules", "", "folder with extra rule files (*.yaml)")
+	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
+	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0) or nist (NIST IR 8547)")
+	noIgnores := fs.Bool("no-default-ignores", false, "also scan test, vendor, node_modules and similar folders")
+	noGitignore := fs.Bool("no-gitignore", false, "also scan files and folders that .gitignore excludes")
+	noDeps := fs.Bool("no-dependencies", false, "do not read dependency manifests and lock files")
+	noSnippets := fs.Bool("no-snippets", false, "leave the source lines out of every output (for uploads that must not contain code)")
+	baselinePath := fs.String("baseline", "", "baseline file: findings it lists do not count for --fail-on, so CI fails only on new ones")
+	writeBaseline := fs.String("write-baseline", "", "write today's findings to this baseline file (then use it with --baseline)")
+	configPath := fs.String("config", "", "config file (default: .qshift.yml or .qshift.yaml in the scanned folder)")
+	noConfig := fs.Bool("no-config", false, "do not read a config file")
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitError
+	}
+	root := "."
+	if len(pos) > 1 {
+		fmt.Fprintln(stderr, "scan takes one path")
+		return exitError
+	}
+	if len(pos) == 1 {
+		root = pos[0]
+	}
+	if st, err := os.Stat(root); err != nil || !st.IsDir() {
+		fmt.Fprintf(stderr, "not a folder: %s\n", root)
+		return exitError
+	}
+	//a symlinked folder would otherwise be walked as one link and scan nothing
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		root = real
+	}
+
+	//flags given on the command line win over the config file
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	var cfg *config.Config
+	if !*noConfig {
+		p := *configPath
+		if p == "" {
+			p = config.Find(root)
+		}
+		if p != "" {
+			if cfg, err = config.Load(p); err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitError
+			}
+			if !given["profile"] && cfg.Profile != "" {
+				*profileName = cfg.Profile
+			}
+			if !given["fail-on"] && cfg.FailOn != "" {
+				*failOn = cfg.FailOn
+			}
+			if !given["no-default-ignores"] && cfg.DefaultIgnores != nil {
+				*noIgnores = !*cfg.DefaultIgnores
+			}
+			if !given["no-gitignore"] && cfg.Gitignore != nil {
+				*noGitignore = !*cfg.Gitignore
+			}
+			if !given["no-snippets"] && cfg.Snippets != nil {
+				*noSnippets = !*cfg.Snippets
+			}
+			if !given["rules"] && cfg.Rules != "" {
+				*rulesDir = cfg.Rules
+			}
+			if !given["baseline"] && cfg.Baseline != "" {
+				*baselinePath = cfg.Baseline
+				if !filepath.IsAbs(*baselinePath) {
+					*baselinePath = filepath.Join(filepath.Dir(p), *baselinePath)
+				}
+			}
+		}
+	}
+
+	profile, err := grade.ParseProfile(*profileName)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	var threshold model.Level
+	if *failOn != "" {
+		threshold, err = model.ParseLevel(*failOn)
+		if err == nil && threshold != model.LevelCritical && threshold != model.LevelHigh && threshold != model.LevelMedium {
+			err = fmt.Errorf("--fail-on must be critical, high or medium, not %s", *failOn)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+	}
+	switch *format {
+	case "text", "json", "sarif", "cbom", "markdown":
+	default:
+		fmt.Fprintf(stderr, "unknown format %q\n", *format)
+		return exitError
+	}
+	if *cbomVersion != "1.6" && *cbomVersion != "1.7" {
+		fmt.Fprintf(stderr, "unknown CBOM version %q: use 1.6 or 1.7\n", *cbomVersion)
+		return exitError
+	}
+	set, err := loadRules(*rulesDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+
+	abs, _ := filepath.Abs(root)
+	res := &model.ScanResult{Tool: "qshift", Version: version, Root: abs, StartedAt: time.Now().UTC(), RulesLoaded: len(set.All())}
+	var gitignore *ignore.Matcher
+	if !*noGitignore {
+		gitignore = ignore.New(root)
+	}
+	exclude := func(rel string, dir bool) bool {
+		return cfg.ExcludedPath(rel, dir) || (gitignore != nil && gitignore.Ignored(rel, dir))
+	}
+	skipped := map[string]bool{}
+	onSkip := func(rel string, err error) {
+		msg := err.Error()
+		if errors.Is(err, os.ErrPermission) {
+			msg = "permission denied"
+		}
+		if w := fmt.Sprintf("not scanned: %s (%s)", rel, msg); !skipped[w] {
+			skipped[w] = true
+			res.Warnings = append(res.Warnings, w)
+		}
+	}
+	langs := map[string]bool{}
+	onFile := func(l string) { langs[l] = true }
+	onWarn := func(w string) {
+		if !skipped[w] {
+			skipped[w] = true
+			res.Warnings = append(res.Warnings, w)
+		}
+	}
+	var ignoreDirs []string
+	if !*noIgnores {
+		ignoreDirs = source.DefaultIgnoreDirs
+	}
+	//one walk for the three scans
+	list, err := walk.List(root, walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn})
+	keyFindings, keyFiles := keyfiles.ScanFiles(list, keyfiles.Options{OnSkip: onSkip})
+	findings = append(findings, keyFindings...)
+	files += keyFiles
+	if !*noDeps {
+		depFindings, depFiles, err := deps.ScanFiles(list, set, deps.Options{OnSkip: onSkip})
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		findings = append(findings, depFindings...)
+		files += depFiles
+	}
+	source.SortFindings(findings)
+	res.Findings = findings
+	if res.Findings == nil {
+		res.Findings = []model.Finding{}
+	}
+	res.FilesScanned = files
+	for l := range langs {
+		res.Languages = append(res.Languages, l)
+	}
+	sort.Strings(res.Languages)
+	res.FinishedAt = time.Now().UTC()
+	res.Findings = grade.Apply(profile, res.Findings)
+	if cfg != nil {
+		var warnings []string
+		res.Findings, warnings = cfg.Apply(res.Findings)
+		for _, w := range warnings {
+			fmt.Fprintln(stderr, "warning: "+w)
+		}
+		res.Excluded = cfg.Ignore
+	}
+	if files == 0 {
+		res.Warnings = append(res.Warnings, "no files scanned: check the path, the ignore settings and .gitignore")
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(stderr, "warning: "+w)
+	}
+	//before the snippets go: fingerprints use the line of code
+	if *writeBaseline != "" {
+		n, err := baseline.Write(*writeBaseline, res.Findings, time.Now())
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		fmt.Fprintf(stderr, "baseline: %d %s written to %s\n", n, plural(n, "finding", "findings"), *writeBaseline)
+		if *baselinePath == "" {
+			*baselinePath = *writeBaseline
+		}
+	}
+	if *baselinePath != "" {
+		known, err := baseline.Load(*baselinePath)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		res.BaselineFile = filepath.Base(*baselinePath)
+		res.NewFindings = baseline.Mark(res.Findings, known)
+		fmt.Fprintf(stderr, "baseline: %d new %s not in %s\n", res.NewFindings, plural(res.NewFindings, "finding", "findings"), *baselinePath)
+	}
+	if *noSnippets {
+		dropSnippets(res.Findings)
+	}
+	summarize(res, profile)
+	if files == 0 {
+		noGrade(res)
+	}
+
+	return emit(res, set, outputOpts{format: *format, jsonPath: *jsonPath, sarifPath: *sarifPath, cbomPath: *cbomPath, cbomVersion: *cbomVersion, htmlPath: *htmlPath, title: *title, mdPath: *mdPath, linkBase: *linkBase, threshold: threshold}, stdout, stderr)
+}
+
+type outputOpts struct {
+	format, jsonPath, sarifPath string
+	cbomPath, cbomVersion       string
+	htmlPath, title             string
+	mdPath, linkBase            string
+	threshold                   model.Level
+}
+
+// emit writes the result in the asked formats and returns the exit code
+func emit(res *model.ScanResult, set *rules.Set, o outputOpts, stdout, stderr io.Writer) int {
+	var err error
+	switch o.format {
+	case "text":
+		err = text.Write(stdout, res)
+	case "json":
+		err = jsonout.Write(stdout, res)
+	case "sarif":
+		err = sarif.Write(stdout, res, set)
+	case "cbom":
+		err = cbom.Write(stdout, res, o.cbomVersion)
+	case "markdown":
+		err = markdown.Write(stdout, res, markdown.Options{LinkBase: o.linkBase})
+	default:
+		fmt.Fprintf(stderr, "unknown format %q\n", o.format)
+		return exitError
+	}
+	if err == nil && o.jsonPath != "" {
+		err = writeFile(o.jsonPath, func(w io.Writer) error { return jsonout.Write(w, res) })
+	}
+	if err == nil && o.sarifPath != "" {
+		err = writeFile(o.sarifPath, func(w io.Writer) error { return sarif.Write(w, res, set) })
+	}
+	if err == nil && o.htmlPath != "" {
+		err = writeFile(o.htmlPath, func(w io.Writer) error { return htmlreport.Write(w, res, htmlreport.Options{Title: o.title}) })
+	}
+	if err == nil && o.mdPath != "" {
+		err = writeFile(o.mdPath, func(w io.Writer) error { return markdown.Write(w, res, markdown.Options{LinkBase: o.linkBase}) })
+	}
+	if err == nil && o.cbomPath != "" {
+		err = writeFile(o.cbomPath, func(w io.Writer) error { return cbom.Write(w, res, o.cbomVersion) })
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	if o.threshold != "" {
+		for _, f := range res.Active() {
+			if !f.Waits() && !f.Baseline && f.Level.Rank() >= o.threshold.Rank() {
+				return exitFindings
+			}
+		}
+	}
+	return exitOK
+}
+
+// applyGrade sets finding levels for the profile and grades the result
+func applyGrade(res *model.ScanResult, profile string) {
+	res.Findings = grade.Apply(profile, res.Findings)
+	summarize(res, profile)
+}
+
+// noGrade leaves the grade out when nothing was checked: an empty scan is not a pass
+func noGrade(res *model.ScanResult) {
+	res.Grade, res.NextSteps = "", nil
+}
+
+// summarize grades findings whose levels are already set
+func summarize(res *model.ScanResult, profile string) {
+	sum := grade.Summarize(profile, res.Findings)
+	res.Profile, res.Grade, res.NextSteps = sum.Profile, sum.Grade, sum.Next
+}
+
+func writeFile(path string, fn func(io.Writer) error) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if err := fn(f); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func cmdRules(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] != "list" {
+		fmt.Fprintln(stderr, "usage: qshift rules list [--rules dir] [--language name]")
+		return exitError
+	}
+	fs := flag.NewFlagSet("rules list", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	rulesDir := fs.String("rules", "", "folder with extra rule files (*.yaml)")
+	lang := fs.String("language", "", "only this language")
+	if _, err := parseInterspersed(fs, args[1:]); err != nil {
+		return exitError
+	}
+	set, err := loadRules(*rulesDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tLANGUAGE\tLEVEL\tALGORITHM")
+	n := 0
+	for _, r := range set.All() {
+		if *lang != "" && !strings.EqualFold(r.Language, *lang) {
+			continue
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", r.ID, r.Language, r.Level(), r.Finding.Algorithm)
+		n++
+	}
+	tw.Flush()
+	fmt.Fprintf(stdout, "%d rules\n", n)
+	return exitOK
+}
+
+// dropSnippets clears the code lines; live server findings keep theirs (banner, certificate name)
+func dropSnippets(fs []model.Finding) {
+	for i := range fs {
+		if fs[i].Location.Endpoint == "" {
+			fs[i].Snippet = ""
+		}
+	}
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}

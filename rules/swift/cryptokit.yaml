@@ -1,0 +1,98 @@
+id: swift-cryptokit-ecc
+language: swift
+description: P-256, P-384 or P-521 signing or key agreement from CryptoKit / swift-crypto
+match:
+  requires_import:
+    - "Crypto"
+  patterns:
+    - '\b(P256|P384|P521)\.(Signing|KeyAgreement)\b'
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "CryptoKit (iOS 26 / macOS 26) and swift-crypto have MLDSA87 and MLKEM1024."
+---
+id: swift-cryptokit-curve25519
+language: swift
+description: Curve25519 signing or key agreement (Ed25519 / X25519) from CryptoKit / swift-crypto
+match:
+  requires_import:
+    - "Crypto"
+  patterns:
+    - '\bCurve25519\.(Signing|KeyAgreement)\b'
+finding:
+  algorithm: Ed25519/X25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "CryptoKit (iOS 26 / macOS 26) and swift-crypto have MLDSA87 and MLKEM1024 (XWingMLKEM768X25519 as a hybrid)."
+---
+id: swift-cryptokit-rsa
+language: swift
+description: RSA from swift-crypto _CryptoExtras
+match:
+  requires_import:
+    - "Crypto"
+  patterns:
+    - '\b_RSA\.(Signing|Encryption|BlindSigning)\b'
+    - '\bInsecure\.RSA\.(PrivateKey|PublicKey)\b'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Use MLDSA87 and MLKEM1024 from swift-crypto / CryptoKit."
+---
+id: swift-cryptokit-weak-hash
+language: swift
+description: MD5 or SHA-1 from CryptoKit Insecure
+match:
+  requires_import:
+    - "Crypto"
+  patterns:
+    - '\bInsecure\.(MD5|SHA1)\b'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use SHA384 or SHA512 from CryptoKit."
+---
+id: swift-pq-below-cnsa2
+language: swift
+description: ML-KEM-768, X-Wing or ML-DSA-44/65 from CryptoKit / swift-crypto / JWTKit
+match:
+  requires_import:
+    - "Crypto"
+    - "JWTKit"
+  patterns:
+    - '\b(MLKEM768|XWingMLKEM768X25519|MLDSA44|MLDSA65)(PrivateKey|PublicKey)?\b'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87). NIST IR 8547 accepts them."
+  fix: "Use MLKEM1024 / MLDSA87 for National Security Systems."
+---
+id: swift-pq-cnsa2
+language: swift
+description: ML-KEM-1024 or ML-DSA-87 from CryptoKit / swift-crypto / JWTKit
+match:
+  requires_import:
+    - "Crypto"
+    - "JWTKit"
+  patterns:
+    - '\b(MLKEM1024|MLDSA87)(PrivateKey|PublicKey)?\b'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

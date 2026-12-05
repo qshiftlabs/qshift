@@ -1,0 +1,35 @@
+id: c-cryptopp-classic
+language: c
+description: RSA, ECDSA, ECDH, DH, DSA, X25519 or Ed25519 from Crypto++
+match:
+  requires_import:
+    - "cryptopp/"
+  patterns:
+    - '\b(RSASS|RSAES|ECDSA|ECDH|ECMQV|DH|DSA)\s*<'
+    - '\b(InvertibleRSAFunction|RSA::PrivateKey|x25519|ed25519Signer|ed25519::Signer)\b'
+finding:
+  algorithm: RSA/ECC/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 or ML-DSA-87."
+  fix: "Crypto++ has no ML-KEM or ML-DSA: take key exchange and signatures from OpenSSL 3.5+ or wolfSSL."
+  key_size_capture: 'GenerateRandomWithKeySize\s*\([^,]+,\s*(\d+)'
+---
+id: c-cryptopp-weak
+language: c
+description: MD5, SHA-1, DES, 3DES or RC4 from Crypto++
+match:
+  requires_import:
+    - "cryptopp/"
+  patterns:
+    - '\b(Weak::MD5|Weak1::MD5|MD5|SHA1|DES|DES_EDE2|DES_EDE3|Weak::ARC4|ARC4)\s*(::|>|\(|\s+\w+\s*;)'
+  not_patterns:
+    - '#include'
+finding:
+  algorithm: MD5/SHA-1/DES
+  primitive: hash-or-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger and AES-256."
+  fix: "Use SHA384 or SHA512, and GCM<AES> with a 32-byte key."

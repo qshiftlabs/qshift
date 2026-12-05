@@ -1,0 +1,11 @@
+{
+  "name": "demo",
+  "dependencies": [
+    { "name": "openssl", "version>=": "3.5.1" },
+    "libsodium",
+    "wolfssl"
+  ],
+  "overrides": [
+    { "name": "wolfssl", "version": "5.7.2" }
+  ]
+}
