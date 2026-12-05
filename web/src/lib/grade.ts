@@ -6,10 +6,10 @@ export const levels: Level[] = ["critical", "high", "medium", "info", "ok"];
 export type Grade = "A+" | "A" | "B" | "C" | "D" | "F";
 export const grades: Grade[] = ["A+", "A", "B", "C", "D", "F"];
 
-/** cnsa2 = NSA CNSA 2.0 (ML-KEM-1024, ML-DSA-87 only), nist = NIST IR 8547 */
-export type Profile = "cnsa2" | "nist";
-export const profiles: Profile[] = ["cnsa2", "nist"];
-export const profileNames: Record<Profile, string> = { cnsa2: "CNSA 2.0", nist: "NIST IR 8547" };
+/** cnsa2 = NSA CNSA 2.0 (ML-KEM-1024, ML-DSA-87 only), nist = NIST IR 8547, eu = ECCG Agreed Cryptographic Mechanisms 3.0 */
+export type Profile = "cnsa2" | "nist" | "eu";
+export const profiles: Profile[] = ["cnsa2", "nist", "eu"];
+export const profileNames: Record<Profile, string> = { cnsa2: "CNSA 2.0", nist: "NIST IR 8547", eu: "EU (ECCG ACM 3.0)" };
 
 export interface Counts {
   critical: number;
@@ -38,19 +38,31 @@ export function parseProfile(s: unknown): Profile | null {
 const nistPQ = /^(ml-?kem|ml-?dsa|slh-?dsa|x25519mlkem|secp256r1mlkem|secp384r1mlkem|mlkem\d+x25519|mlkem\d+nistp)/;
 const algSplit = /\s*(?:,|\/| or )\s*/;
 
+/** the post-quantum mechanisms ECCG ACM 3.0 recommends, with its parameter sets and TLS 1.3 hybrid groups */
+const euPQ = /^(ml-?kem-?(768|1024)\b|ml-?dsa-?(65|87)\b|slh-?dsa|lms\b|hss\b|xmss|e?frodo-?kem-?(976|1344)\b|(x25519|secp256r1)mlkem768\b|secp384r1mlkem1024\b|mlkem(768|1024)(x25519|nistp))/;
+
 /** true when every algorithm named is a NIST standardized post-quantum one; bare numbers continue the name before them */
 export function nistApproved(alg: string): boolean {
-  let seen = false;
-  for (const p of alg.trim().toLowerCase().split(algSplit)) {
+  return approved(nistPQ, alg);
+}
+
+/** true when every algorithm named is a post-quantum mechanism ECCG ACM 3.0 recommends */
+export function euAgreed(alg: string): boolean {
+  return approved(euPQ, alg);
+}
+
+function approved(re: RegExp, alg: string): boolean {
+  let prev = "";
+  for (let p of alg.trim().toLowerCase().split(algSplit)) {
     if (p === "") continue;
     if (/^[0-9]+$/.test(p)) {
-      if (!seen) return false;
-      continue;
+      if (!prev) return false;
+      p = prev.replace(/[0-9]+$/, "") + p;
     }
-    if (!nistPQ.test(p)) return false;
-    seen = true;
+    if (!re.test(p)) return false;
+    prev = p;
   }
-  return seen;
+  return prev !== "";
 }
 
 /** levels of rules the scanner changed since: older probe and scan results still carry the old level */
@@ -63,7 +75,8 @@ export function ruleLevel(ruleId: string, level: Level): Level {
 
 /** level of a finding under a profile */
 export function levelFor(profile: Profile, level: Level, algorithm: string): Level {
-  return profile === "nist" && level === "medium" && nistApproved(algorithm) ? "ok" : level;
+  if (level !== "medium") return level;
+  return (profile === "nist" && nistApproved(algorithm)) || (profile === "eu" && euAgreed(algorithm)) ? "ok" : level;
 }
 
 export interface GradedFinding {
@@ -119,7 +132,7 @@ export function nextStep(c: Counts, profile: Profile = "cnsa2"): string {
   if (c.high > 0) return `Fix ${c.high} weak ${plural(c.high, "finding", "findings")} (MD5, SHA-1, DES, old TLS) to reach ${gradeOf({ ...c, high: 0 })}.`;
   if (c.critical > 0) return `Replace ${c.critical} quantum-vulnerable ${plural(c.critical, "use", "uses")} of RSA, ECC or Diffie-Hellman to reach ${gradeOf({ ...c, critical: 0 })}.`;
   if (c.medium > 0) {
-    const target = profile === "nist" ? "NIST standardized post-quantum algorithms" : "CNSA 2.0 parameter sets";
+    const target = { nist: "NIST standardized post-quantum algorithms", eu: "the post-quantum mechanisms of the ECCG ACM", cnsa2: "CNSA 2.0 parameter sets" }[profile];
     if (c.medium > maxMediumForA) {
       const n = c.medium - maxMediumForA;
       return `Move ${n} more ${plural(n, "use", "uses")} to ${target} to reach A.`;

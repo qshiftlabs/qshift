@@ -24,7 +24,7 @@ var Names = []string{".qshift.yml", ".qshift.yaml"}
 
 // Config is the content of .qshift.yml.
 type Config struct {
-	// Profile is cnsa2 or nist; the --profile flag wins
+	// Profile is cnsa2, nist or eu; the --profile flag wins
 	Profile string `yaml:"profile"`
 	// FailOn is critical, high or medium; the --fail-on flag wins
 	FailOn string `yaml:"fail-on"`

@@ -71,7 +71,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 	title := fs.String("title", "", "name shown on the HTML report (default: the folder or the servers)")
 	mdPath := fs.String("markdown", "", "also write a short Markdown summary to this file")
 	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
-	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0) or nist (NIST IR 8547)")
+	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	timeout := fs.Duration("timeout", 8*time.Second, "time limit per connection")
 	sni := fs.String("sni", "", "server name to send and check in the certificate (default: the host)")
 	pos, err := parseInterspersed(fs, args)

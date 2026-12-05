@@ -18,10 +18,13 @@ const (
 	ProfileCNSA2 = "cnsa2"
 	// ProfileNIST follows NIST IR 8547: any standardized ML-KEM, ML-DSA or SLH-DSA parameter set is fine
 	ProfileNIST = "nist"
+	// ProfileEU follows the ECCG Agreed Cryptographic Mechanisms 3.0: ML-KEM-768/1024 (hybrid),
+	// ML-DSA-65/87, SLH-DSA, LMS/XMSS, FrodoKEM-976/1344
+	ProfileEU = "eu"
 )
 
 // Profiles lists the accepted profile names, default first.
-var Profiles = []string{ProfileCNSA2, ProfileNIST}
+var Profiles = []string{ProfileCNSA2, ProfileNIST, ProfileEU}
 
 // MaxMediumForA is how many medium findings an A still allows.
 const MaxMediumForA = 3
@@ -36,7 +39,7 @@ func ParseProfile(s string) (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("unknown profile %q (want cnsa2 or nist)", s)
+	return "", fmt.Errorf("unknown profile %q (want cnsa2, nist or eu)", s)
 }
 
 // Algorithms NIST has standardized (FIPS 203, 204, 205) and the hybrid groups built on ML-KEM.
@@ -44,32 +47,48 @@ var nistPQ = regexp.MustCompile(`^(ml-?kem|ml-?dsa|slh-?dsa|x25519mlkem|secp256r
 
 var algSplit = regexp.MustCompile(`\s*(?:,|/| or )\s*`)
 
+// The post-quantum mechanisms ECCG ACM 3.0 recommends, with its parameter sets (Notes 53, 56, 57, 63, 64)
+// and its TLS 1.3 hybrid groups; ML-KEM-512 and ML-DSA-44 are not among them.
+var euPQ = regexp.MustCompile(`^(ml-?kem-?(768|1024)\b|ml-?dsa-?(65|87)\b|slh-?dsa|lms\b|hss\b|xmss|e?frodo-?kem-?(976|1344)\b|(x25519|secp256r1)mlkem768\b|secp384r1mlkem1024\b|mlkem(768|1024)(x25519|nistp))`)
+
 // NISTApproved reports whether every algorithm named in alg is a NIST standardized post-quantum one.
 // Bare numbers continue the name before them, as in "ML-KEM-512/768".
 func NISTApproved(alg string) bool {
+	return approved(nistPQ, alg)
+}
+
+// EUAgreed reports whether every algorithm named in alg is a post-quantum mechanism ECCG ACM 3.0 recommends.
+func EUAgreed(alg string) bool {
+	return approved(euPQ, alg)
+}
+
+func approved(re *regexp.Regexp, alg string) bool {
 	parts := algSplit.Split(strings.ToLower(strings.TrimSpace(alg)), -1)
-	seen := false
+	prev := ""
 	for _, p := range parts {
 		if p == "" {
 			continue
 		}
 		if strings.Trim(p, "0123456789") == "" {
-			if !seen {
+			if prev == "" {
 				return false
 			}
-			continue
+			p = strings.TrimRight(prev, "0123456789") + p
 		}
-		if !nistPQ.MatchString(p) {
+		if !re.MatchString(p) {
 			return false
 		}
-		seen = true
+		prev = p
 	}
-	return seen
+	return prev != ""
 }
 
 // Level is the level of a finding under a profile.
 func Level(profile string, f model.Finding) model.Level {
-	if profile == ProfileNIST && f.Level == model.LevelMedium && NISTApproved(f.Algorithm) {
+	if f.Level != model.LevelMedium {
+		return f.Level
+	}
+	if profile == ProfileNIST && NISTApproved(f.Algorithm) || profile == ProfileEU && EUAgreed(f.Algorithm) {
 		return model.LevelOK
 	}
 	return f.Level
@@ -185,8 +204,11 @@ func NextSteps(profile string, c Counts) []string {
 	}
 	if c.Medium > 0 {
 		target := "CNSA 2.0 parameter sets (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384)"
-		if profile == ProfileNIST {
+		switch profile {
+		case ProfileNIST:
 			target = "NIST standardized post-quantum algorithms"
+		case ProfileEU:
+			target = "the post-quantum mechanisms of the ECCG ACM (ML-KEM-768 or -1024 in a hybrid, ML-DSA-65 or -87, SLH-DSA)"
 		}
 		last := ""
 		if c.Medium > MaxMediumForA {

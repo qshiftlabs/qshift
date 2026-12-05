@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import shared from "../../testdata/grade/cases.json";
-import { countFindings, emptyCounts, gradeOf, levelFor, nextStep, nistApproved, parseProfile, worstGrade, type Counts, type Level, type Profile } from "../src/lib/grade";
+import { countFindings, emptyCounts, euAgreed, gradeOf, levelFor, nextStep, nistApproved, parseProfile, worstGrade, type Counts, type Level, type Profile } from "../src/lib/grade";
 
 describe("grade (shared cases with the scanner)", () => {
   it("names NIST standardized post-quantum algorithms like the scanner", () => {
     for (const a of shared.algorithms.nistApproved) expect(nistApproved(a), a).toBe(true);
     for (const a of shared.algorithms.notNistApproved) expect(nistApproved(a), a).toBe(false);
+  });
+
+  it("names the post-quantum mechanisms of the ECCG ACM like the scanner", () => {
+    for (const a of shared.algorithms.euAgreed) expect(euAgreed(a), a).toBe(true);
+    for (const a of shared.algorithms.notEuAgreed) expect(euAgreed(a), a).toBe(false);
   });
 
   for (const tc of shared.cases) {

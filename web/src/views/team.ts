@@ -156,7 +156,7 @@ ${team
     <label for="target">Add a server</label>
     <div class="row-in">
       <input id="target" name="target" type="text" required maxlength="270" autocomplete="off" spellcheck="false" placeholder="example.com" value="${form?.value ?? ""}"${form?.error ? html` aria-invalid="true" aria-describedby="target-err"` : ""}>
-      <select name="profile" aria-label="Grading profile"><option value="cnsa2">CNSA 2.0</option><option value="nist">NIST IR 8547</option></select>
+      <select name="profile" aria-label="Grading profile"><option value="cnsa2">CNSA 2.0</option><option value="nist">NIST IR 8547</option><option value="eu">EU (ECCG ACM 3.0)</option></select>
       <button class="btn pri" type="submit">Add server</button>
     </div>
     ${form?.error ? html`<p class="error" id="target-err" role="alert">${form.error}</p>` : ""}

@@ -15,7 +15,7 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
   --markdown summary.md --link-base URL # short summary for CI, file places linked to URL + path
   --cbom-version 1.6|1.7           # CycloneDX version of the CBOM (default 1.6)
   --html report.html --title "Name" # one-file report to send to a customer or auditor (prints to PDF)
-  --profile cnsa2|nist             # grading profile (default cnsa2)
+  --profile cnsa2|nist|eu          # grading profile (default cnsa2)
   --fail-on critical|high|medium   # exit 1 for CI
   --write-baseline FILE            # record today's findings (commit the file)
   --baseline FILE                  # findings in FILE do not count for --fail-on: CI fails only on new ones
@@ -185,7 +185,7 @@ Every run ends with a grade and what to fix next:
 | A | one to three medium findings |
 | A+ | none of the above: everything that can be fixed is at the strength of the profile |
 
-Suppressed findings do not count. `--profile cnsa2` (default) follows NSA CNSA 2.0: only ML-KEM-1024 and ML-DSA-87 are ok. `--profile nist` follows NIST IR 8547: every NIST standardized ML-KEM, ML-DSA and SLH-DSA parameter set, and the hybrid groups built on ML-KEM, are ok. The website applies the same rules to uploaded results (`web/src/lib/grade.ts`); `testdata/grade/cases.json` is run by the tests of both.
+Suppressed findings do not count. `--profile cnsa2` (default) follows NSA CNSA 2.0: only ML-KEM-1024 and ML-DSA-87 are ok. `--profile nist` follows NIST IR 8547: every NIST standardized ML-KEM, ML-DSA and SLH-DSA parameter set, and the hybrid groups built on ML-KEM, are ok. `--profile eu` follows the ECCG Agreed Cryptographic Mechanisms 3.0 (December 2026), the list EU certification uses: ML-KEM-768 or -1024 (the ACM says in a hybrid with a classical key exchange, as X25519MLKEM768 does), ML-DSA-65 or -87, SLH-DSA, LMS, XMSS and FrodoKEM-976 or -1344 are ok; ML-KEM-512 and ML-DSA-44 stay below the profile. The website applies the same rules to uploaded results (`web/src/lib/grade.ts`); `testdata/grade/cases.json` is run by the tests of both.
 
 ## Server config files
 
@@ -226,7 +226,7 @@ Levels: `medium` for a version that cannot do the migration yet (for example `cr
 `qshift scan` reads `.qshift.yml` (or `.qshift.yaml`) from the scanned folder; `--config` names another file and `--no-config` skips it. Flags given on the command line win over the file. Unknown keys are an error, so a typo never quietly weakens a scan.
 
 ```yaml
-profile: cnsa2          # or nist
+profile: cnsa2          # or nist, eu
 fail-on: high           # exit 1 at this level or worse
 default-ignores: true   # false also scans test, vendor and similar folders
 gitignore: true         # false also scans what .gitignore files exclude

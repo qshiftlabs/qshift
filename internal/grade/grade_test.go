@@ -13,6 +13,8 @@ type sharedCases struct {
 	Algorithms struct {
 		NISTApproved    []string `json:"nistApproved"`
 		NotNISTApproved []string `json:"notNistApproved"`
+		EUAgreed        []string `json:"euAgreed"`
+		NotEUAgreed     []string `json:"notEuAgreed"`
 	} `json:"algorithms"`
 	Cases []struct {
 		Name     string `json:"name"`
@@ -52,6 +54,16 @@ func TestSharedCases(t *testing.T) {
 	for _, a := range c.Algorithms.NotNISTApproved {
 		if NISTApproved(a) {
 			t.Errorf("NISTApproved(%q) true", a)
+		}
+	}
+	for _, a := range c.Algorithms.EUAgreed {
+		if !EUAgreed(a) {
+			t.Errorf("EUAgreed(%q) false", a)
+		}
+	}
+	for _, a := range c.Algorithms.NotEUAgreed {
+		if EUAgreed(a) {
+			t.Errorf("EUAgreed(%q) true", a)
 		}
 	}
 	for _, tc := range c.Cases {

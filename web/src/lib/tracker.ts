@@ -71,7 +71,7 @@ export async function storeTrackerResult(env: Env, repo: string, commit: string,
   if (typeof body !== "object" || body === null || (body as { tool?: unknown }).tool !== "qshift") throw new UploadError("body is not a qshift JSON result");
   const b = body as { version?: unknown; filesScanned?: unknown; findings?: unknown; profile?: unknown; languages?: unknown };
   const profile = parseProfile(b.profile);
-  if (!profile) throw new UploadError("profile must be cnsa2 or nist");
+  if (!profile) throw new UploadError("profile must be cnsa2, nist or eu");
   const files = typeof b.filesScanned === "number" ? Math.trunc(b.filesScanned) : 0;
   if (files <= 0) throw new UploadError("nothing was scanned (0 files)");
   //a private key published in a public repository is a test or example key, not a secret: listed, not graded

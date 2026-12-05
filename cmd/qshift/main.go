@@ -161,7 +161,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	linkBase := fs.String("link-base", "", "Markdown summary links files to this URL plus the path, e.g. https://github.com/OWNER/REPO/blob/SHA/")
 	rulesDir := fs.String("rules", "", "folder with extra rule files (*.yaml)")
 	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
-	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0) or nist (NIST IR 8547)")
+	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	noIgnores := fs.Bool("no-default-ignores", false, "also scan test, vendor, node_modules and similar folders")
 	noGitignore := fs.Bool("no-gitignore", false, "also scan files and folders that .gitignore excludes")
 	noDeps := fs.Bool("no-dependencies", false, "do not read dependency manifests and lock files")

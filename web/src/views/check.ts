@@ -11,7 +11,7 @@ export function checkForm(value = "", error?: string): H {
   <label for="target">Server</label>
   <div class="row-in">
     <input id="target" name="target" type="text" required maxlength="270" autocomplete="url" spellcheck="false" placeholder="example.com" value="${value}"${error ? html` aria-invalid="true" aria-describedby="target-err"` : ""}>
-    <select name="profile" aria-label="Grading profile"><option value="cnsa2">CNSA 2.0</option><option value="nist">NIST IR 8547</option></select>
+    <select name="profile" aria-label="Grading profile"><option value="cnsa2">CNSA 2.0</option><option value="nist">NIST IR 8547</option><option value="eu">EU (ECCG ACM 3.0)</option></select>
     <button class="btn pri" type="submit">Check server</button>
   </div>
   ${error ? html`<p class="error" id="target-err" role="alert">${error}</p>` : ""}

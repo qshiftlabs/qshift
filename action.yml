@@ -13,7 +13,7 @@ inputs:
     description: Live servers to check instead of a folder, separated by spaces or new lines (host[:port], tls://host:port, ssh://host[:port])
     default: ""
   profile:
-    description: "Grading profile: cnsa2 (NSA CNSA 2.0) or nist (NIST IR 8547). Empty uses the config file, else cnsa2"
+    description: "Grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0). Empty uses the config file, else cnsa2"
     default: ""
   fail-on:
     description: "Fail the job when a finding at this level or worse exists: critical, high or medium. Empty never fails on findings"

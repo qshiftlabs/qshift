@@ -2,7 +2,9 @@
   "comment": "Shared grade cases: run by internal/grade (Go) and web/test/grade.test.ts. Change both implementations together.",
   "algorithms": {
     "nistApproved": ["ML-KEM-768", "ML-KEM-512/768", "ML-KEM-512/768 or ML-DSA-44/65", "ML-DSA-65", "SLH-DSA", "X25519MLKEM768", "SecP256r1MLKEM768", "mlkem768x25519-sha256", "MLKEM768"],
-    "notNistApproved": ["", "768", "RSA", "X25519MLKEM768, x25519", "sntrup761x25519-sha512", "X25519Kyber768Draft00", "AES-128", "ECDSA/ECDH", "ML-KEM-768 or RSA", "mlkem768x25519-sha256, sntrup761x25519-sha512"]
+    "notNistApproved": ["", "768", "RSA", "X25519MLKEM768, x25519", "sntrup761x25519-sha512", "X25519Kyber768Draft00", "AES-128", "ECDSA/ECDH", "ML-KEM-768 or RSA", "mlkem768x25519-sha256, sntrup761x25519-sha512"],
+    "euAgreed": ["ML-KEM-768", "ML-KEM-1024", "ML-KEM-768/1024", "ML-KEM-768/ML-DSA-65", "ML-KEM-1024 or ML-DSA-87", "ML-DSA-65", "SLH-DSA", "LMS", "XMSS", "FrodoKEM-976", "X25519MLKEM768", "SecP256r1MLKEM768", "SecP384r1MLKEM1024", "mlkem768x25519-sha256", "MLKEM1024"],
+    "notEuAgreed": ["", "768", "ML-KEM-512", "ML-KEM-512/768", "ML-DSA-44", "ML-DSA-44/65", "ML-KEM-512/768 or ML-DSA-44/65", "ML-KEM-7680", "sntrup761x25519-sha512", "X25519Kyber768Draft00", "RSA", "AES-128", "X25519MLKEM768, x25519", "Kyber/Dilithium (pre-standard)"]
   },
   "cases": [
     {"name": "empty", "profile": "cnsa2", "findings": [], "grade": "A+", "counts": {"critical": 0, "high": 0, "medium": 0, "info": 0, "ok": 0, "endpointHigh": 0, "waiting": 0}},
@@ -50,6 +52,12 @@
      "grade": "A+", "counts": {"critical": 0, "high": 0, "medium": 0, "info": 0, "ok": 0, "endpointHigh": 0, "waiting": 0}},
     {"name": "suppressed findings do not count", "profile": "cnsa2",
      "findings": [{"level": "high", "algorithm": "MD5", "suppressed": true}, {"level": "high", "algorithm": "SHA1-RSA", "endpoint": "tls://h:443", "suppressed": true}, {"level": "critical", "algorithm": "RSA", "suppressed": true}],
-     "grade": "A+", "counts": {"critical": 0, "high": 0, "medium": 0, "info": 0, "ok": 0, "endpointHigh": 0, "waiting": 0}}
+     "grade": "A+", "counts": {"critical": 0, "high": 0, "medium": 0, "info": 0, "ok": 0, "endpointHigh": 0, "waiting": 0}},
+    {"name": "eu accepts ML-KEM-768 and ML-DSA-65", "profile": "eu", "findings": [{"level": "medium", "algorithm": "ML-KEM-768/ML-DSA-65"}, {"level": "medium", "algorithm": "X25519MLKEM768"}, {"level": "medium", "algorithm": "SLH-DSA"}],
+     "grade": "A+", "counts": {"critical": 0, "high": 0, "medium": 0, "info": 0, "ok": 3, "endpointHigh": 0, "waiting": 0}},
+    {"name": "eu keeps ML-KEM-512 and ML-DSA-44 below the profile", "profile": "eu", "findings": [{"level": "medium", "algorithm": "ML-KEM-512/768"}, {"level": "medium", "algorithm": "ML-DSA-44"}, {"level": "medium", "algorithm": "sntrup761x25519-sha512"}, {"level": "medium", "algorithm": "AES-128"}],
+     "grade": "B", "counts": {"critical": 0, "high": 0, "medium": 4, "info": 0, "ok": 0, "endpointHigh": 0, "waiting": 0}},
+    {"name": "eu leaves quantum-vulnerable and weak findings alone", "profile": "eu", "findings": [{"level": "critical", "algorithm": "ML-KEM-768"}, {"level": "high", "algorithm": "SHA-1"}],
+     "grade": "D", "counts": {"critical": 1, "high": 1, "medium": 0, "info": 0, "ok": 0, "endpointHigh": 0, "waiting": 0}}
   ]
 }

@@ -145,7 +145,7 @@ export async function storeScan(env: Env, workspaceId: string, meta: UploadMeta,
   const raw = Array.isArray(b.findings) ? (b.findings as RawFinding[]) : [];
   //the grade is worked out again here from the findings, not taken from the upload
   const profile = parseProfile(b.profile);
-  if (profile === null) throw new UploadError("profile must be cnsa2 or nist");
+  if (profile === null) throw new UploadError("profile must be cnsa2, nist or eu");
   //an empty result would get grade A: something must have been scanned
   const probed = raw.some((f) => str(f.location?.endpoint) !== "");
   if (int(b.filesScanned) <= 0 && (!probed || meta.assurance === "verified")) {

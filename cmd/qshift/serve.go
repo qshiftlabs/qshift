@@ -222,7 +222,7 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-// probe checks one target: GET /v1/probe?target=host[:port]|tls://host:port|ssh://host[:port]|smtp://host[:port]...&profile=cnsa2|nist
+// probe checks one target: GET /v1/probe?target=host[:port]|tls://host:port|ssh://host[:port]|smtp://host[:port]...&profile=cnsa2|nist|eu
 func (s *probeServer) probe(w http.ResponseWriter, r *http.Request) {
 	auth := r.Header.Get("Authorization")
 	if subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+s.token)) != 1 {

@@ -20,7 +20,7 @@ on:
   workflow_call:
     inputs:
       profile:
-        description: "Grading profile: cnsa2 or nist. Empty uses .qshift.yml, else cnsa2"
+        description: "Grading profile: cnsa2, nist or eu. Empty uses .qshift.yml, else cnsa2"
         type: string
         default: ""
       snippets:
