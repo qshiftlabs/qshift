@@ -64,6 +64,8 @@ Usage:
   qshift diff OLD.json NEW.json
                                compare two scans: what is new, what is fixed, better or worse
   qshift verify FILE|URL       check a signed readiness statement from qshiftlabs.com
+  qshift mcp                   MCP server on stdin and stdout for AI coding tools
+                               (tools: scan, explain, probe; writes nothing)
   qshift serve [flags]         HTTP service that checks one public server per request
                                (for the website; needs QSHIFT_PROBE_TOKEN)
   qshift version
@@ -98,6 +100,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdDiff(args[1:], stdout, stderr)
 	case "explain":
 		return cmdExplain(args[1:], stdout, stderr)
+	case "mcp":
+		return cmdMCP(args[1:], os.Stdin, stdout, stderr)
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "qshift %s\n", version)
 		return exitOK
