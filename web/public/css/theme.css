@@ -32,6 +32,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .small{font-size:12.5px}
 .num{font-variant-numeric:tabular-nums}
 code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+p,li,dd{overflow-wrap:break-word}
 :not(pre)>code{overflow-wrap:anywhere}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 h1{font-size:24px;font-weight:600;line-height:1.25}
