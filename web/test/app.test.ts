@@ -409,6 +409,26 @@ describe("admin", () => {
     const csv = await (await req("/admin/customers.csv", { cookie: admin })).text();
     expect(csv).toContain(`"'=HYPERLINK(1)"`);
 
+    expect((await upload(key, "scanned-repo", result([]))).status).toBe(201);
+    await e.DB.prepare("INSERT INTO checks (id, target, profile, created_at, ip_hash, grade) VALUES ('11111111-2222-3333-4444-555555555555', 'checked.example', 'eu', ?, 'abcdef123456', 'B')").bind(Date.now()).run();
+    const scans = await (await req("/admin/scans", { cookie: admin })).text();
+    expect(scans).toContain("scanned-repo");
+    expect(scans).toContain("eqcmd@example.com");
+    expect(scans).toContain("checked.example");
+    expect(scans).toContain("abcdef");
+    expect(scans).not.toContain("abcdef123456");
+
+    await e.DB.prepare("INSERT INTO tracker_follows (id, email, project, created_at, confirmed_at, weekly) VALUES ('f1', 'fan@example.com', 'openssl/openssl', ?, ?, 1), ('f2', 'new@example.com', 'curl/curl', ?, NULL, 0)")
+      .bind(Date.now(), Date.now(), Date.now())
+      .run();
+    const subs = await (await req("/admin/subscribers", { cookie: admin })).text();
+    expect(subs).toContain("fan@example.com");
+    expect(subs).toContain("Weekly summary and grade changes");
+    expect(subs).toContain("Grade changes only");
+    expect(subs).toContain("waiting for click");
+    const subsCsv = await (await req("/admin/subscribers.csv", { cookie: admin })).text();
+    expect(subsCsv).toMatch(/fan@example.com"?,"?openssl\/openssl"?,"?weekly and grade changes"?,"?yes/);
+
     const ws = await e.DB.prepare("SELECT workspace_id AS id FROM members m JOIN users u ON u.id = m.user_id WHERE u.email = 'eqcmd@example.com'").first<{ id: string }>();
     expect((await req(`/admin/customers/${ws!.id}/pause`, { ...form({ paused: "1" }), cookie: admin })).status).toBe(302);
     expect((await upload(key, "r", result([]))).status).toBe(403);

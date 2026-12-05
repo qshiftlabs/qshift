@@ -1,13 +1,13 @@
 import { Hono, type Context } from "hono";
 import type { AppEnv, User } from "../env";
-import { badgeDays, customers, expiringBadges, failedMails, kpis, scansPerDay, stuckSignups } from "../lib/admin";
+import { badgeDays, customers, expiringBadges, failedMails, kpis, recentChecks, recentScans, scansPerDay, stuckSignups, subscribers } from "../lib/admin";
 import { payingTeams, planLabel } from "../lib/billing";
 import { csvCell } from "../lib/csv";
 import { sendMail } from "../lib/mail";
 import { audit } from "../lib/session";
 import { statsSummary } from "../lib/stats";
 import { isAddress, normalizeOptout } from "../lib/optout";
-import { activityView, customersView, customerView, optoutsView, todayView, visitorsView, type CustomerDetail } from "../views/admin";
+import { activityView, customersView, customerView, optoutsView, scansView, subscribersView, todayView, visitorsView, type CustomerDetail } from "../views/admin";
 import { messagePage } from "../views/public";
 
 export const adminRoutes = new Hono<AppEnv>();
@@ -174,6 +174,31 @@ adminRoutes.post("/optouts/remove", async (c) => {
 });
 
 const like = (s: string) => s.replace(/[!%_]/g, "!$&");
+
+adminRoutes.get("/scans", async (c) => {
+  const [x, scans, checks] = await Promise.all([ctx(c), recentScans(c.env, 200), recentChecks(c.env, 200)]);
+  return c.html(scansView(x.c, scans, checks));
+});
+
+adminRoutes.get("/subscribers", async (c) => {
+  const [x, rows] = await Promise.all([ctx(c), subscribers(c.env)]);
+  return c.html(subscribersView(x.c, rows));
+});
+
+adminRoutes.get("/subscribers.csv", async (c) => {
+  const rows = await subscribers(c.env, 100000);
+  const lines = [["email", "project", "mails", "confirmed", "since", "last_weekly"].join(",")];
+  for (const r of rows) {
+    lines.push(
+      [r.email, r.project, r.weekly ? "weekly and grade changes" : "grade changes", r.confirmed_at ? "yes" : "no", new Date(r.created_at).toISOString().slice(0, 10), r.weekly_sent_at ? new Date(r.weekly_sent_at).toISOString().slice(0, 10) : ""]
+        .map(csvCell)
+        .join(","),
+    );
+  }
+  c.header("Content-Type", "text/csv; charset=utf-8");
+  c.header("Content-Disposition", `attachment; filename="qshift-subscribers-${new Date().toISOString().slice(0, 10)}.csv"`);
+  return c.body(lines.join("\r\n") + "\r\n");
+});
 
 adminRoutes.get("/activity", async (c) => {
   const x = await ctx(c);

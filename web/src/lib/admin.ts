@@ -170,3 +170,76 @@ export async function latestGrades(env: Env, workspaceIds: string[]): Promise<Ma
   }
   return new Map([...out].map(([k, v]) => [k, worstGrade(v)]));
 }
+
+export interface SubscriberRow {
+  email: string;
+  project: string;
+  created_at: number;
+  confirmed_at: number | null;
+  weekly: number;
+  weekly_sent_at: number | null;
+  /** grade-change mails sent to this follow */
+  alerts: number;
+}
+
+/** people who follow tracker projects: grade-change mails, and the weekly summary when weekly is 1 */
+export async function subscribers(env: Env, limit = 1000): Promise<SubscriberRow[]> {
+  const rows = await env.DB.prepare(
+    `SELECT f.email, f.project, f.created_at, f.confirmed_at, f.weekly, f.weekly_sent_at,
+       (SELECT COUNT(*) FROM tracker_alerts a WHERE a.follow_id = f.id AND a.sent_at IS NOT NULL) AS alerts
+     FROM tracker_follows f ORDER BY f.created_at DESC LIMIT ?`,
+  )
+    .bind(limit)
+    .all<SubscriberRow>();
+  return rows.results;
+}
+
+export interface RepoScanRow {
+  created_at: number;
+  repo: string;
+  repo_id: string;
+  workspace: string;
+  workspace_id: string;
+  owner_email: string | null;
+  grade: string;
+  assurance: string;
+  branch: string;
+  commit_sha: string;
+  tool_version: string;
+  source_url: string;
+}
+
+/** newest uploaded scans of customer repositories, with who owns them */
+export async function recentScans(env: Env, limit = 200): Promise<RepoScanRow[]> {
+  const rows = await env.DB.prepare(
+    `SELECT s.created_at, r.name AS repo, r.id AS repo_id, w.name AS workspace, w.id AS workspace_id, s.grade, s.assurance,
+       s.branch, s.commit_sha, s.tool_version, s.source_url,
+       (SELECT u.email FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = w.id ORDER BY m.role = 'owner' DESC, m.created_at LIMIT 1) AS owner_email
+     FROM scans s JOIN repos r ON r.id = s.repo_id JOIN workspaces w ON w.id = s.workspace_id
+     ORDER BY s.created_at DESC LIMIT ?`,
+  )
+    .bind(limit)
+    .all<RepoScanRow>();
+  return rows.results;
+}
+
+export interface CheckRow {
+  id: string;
+  created_at: number;
+  target: string;
+  profile: string;
+  grade: string | null;
+  error: string | null;
+  /** first characters of the hashed address, to see repeat visitors without the address */
+  visitor: string;
+}
+
+/** newest free server checks from the website */
+export async function recentChecks(env: Env, limit = 200): Promise<CheckRow[]> {
+  const rows = await env.DB.prepare(
+    "SELECT id, created_at, target, profile, grade, error, substr(ip_hash, 1, 6) AS visitor FROM checks ORDER BY created_at DESC LIMIT ?",
+  )
+    .bind(limit)
+    .all<CheckRow>();
+  return rows.results;
+}

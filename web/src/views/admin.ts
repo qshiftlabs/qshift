@@ -1,6 +1,6 @@
 import { html, raw } from "hono/html";
 import type { User } from "../env";
-import type { CustomerRow, ExpiringBadge, Kpis, StuckSignup } from "../lib/admin";
+import type { CheckRow, CustomerRow, ExpiringBadge, Kpis, RepoScanRow, StuckSignup, SubscriberRow } from "../lib/admin";
 import type { StatsSummary } from "../lib/stats";
 import { planLabel, teamPrice } from "../lib/billing";
 import { plural } from "../lib/grade";
@@ -11,6 +11,8 @@ export function adminNav(attention: number): NavItem[] {
     { href: "/admin", label: "Today", badge: attention || undefined },
     { href: "/admin/visitors", label: "Visitors" },
     { href: "/admin/customers", label: "Customers" },
+    { href: "/admin/scans", label: "Scans" },
+    { href: "/admin/subscribers", label: "Subscribers" },
     { href: "/admin/activity", label: "Activity" },
     { href: "/admin/optouts", label: "Opt-outs" },
   ];
@@ -274,3 +276,63 @@ export function visitorsView(c: Ctx, s: StatsSummary): H {
   );
 }
 
+
+const repoLink = (r: RepoScanRow) => (r.source_url.startsWith("https://github.com/") ? html`<a href="${r.source_url}" rel="noopener noreferrer" target="_blank">${r.repo}</a>` : html`${r.repo}`);
+
+export function scansView(c: Ctx, scans: RepoScanRow[], checks: CheckRow[]): H {
+  return shell(
+    c,
+    "Scans",
+    "/admin/scans",
+    html`<div class="top"><div><h1>Scans</h1><p>Repositories customers scanned and websites people checked, newest first</p></div></div>
+<section class="panel sec"><div class="head"><h2>Repositories (${scans.length})</h2></div>
+${scans.length
+      ? html`<table><thead><tr><th scope="col">When</th><th scope="col">Grade</th><th scope="col">Repository</th><th scope="col">Customer</th><th scope="col">How</th><th scope="col">Commit</th></tr></thead><tbody>
+${scans.map(
+  (r) => html`<tr><td title="${new Date(r.created_at).toISOString()}">${ago(r.created_at)}</td><td>${gradePill(r.grade)}</td><td><b>${repoLink(r)}</b>${r.branch ? html`<span class="muted small"> ${r.branch}</span>` : ""}</td>
+<td class="cell"><a class="rowlink" href="/admin/customers/${r.workspace_id}">${r.workspace}</a><span>${r.owner_email ?? ""}</span></td>
+<td><span class="tag ${r.assurance === "verified" ? "good" : ""}">${r.assurance}</span><span class="muted small"> ${r.tool_version}</span></td><td><code>${r.commit_sha.slice(0, 8)}</code></td></tr>`,
+)}
+</tbody></table>`
+      : html`<p class="empty">No scans yet.</p>`}
+</section>
+<section class="panel sec"><div class="head"><h2>Website checks (${checks.length})</h2></div>
+${checks.length
+      ? html`<table><thead><tr><th scope="col">When</th><th scope="col">Grade</th><th scope="col">Server</th><th scope="col">Profile</th><th scope="col">Visitor</th></tr></thead><tbody>
+${checks.map(
+  (r) => html`<tr><td title="${new Date(r.created_at).toISOString()}">${ago(r.created_at)}</td><td>${r.grade ? gradePill(r.grade) : html`<span class="tag bad">failed</span>`}</td>
+<td><a href="/check/${r.id}"><b>${r.target}</b></a>${r.error ? html`<span class="muted small"> ${r.error.slice(0, 120)}</span>` : ""}</td><td>${r.profile}</td><td><code>${r.visitor}</code></td></tr>`,
+)}
+</tbody></table><p class="muted small">Visitor is the start of a one-way hash of the address: the same code means the same visitor, the address itself is not kept.</p>`
+      : html`<p class="empty">No checks yet.</p>`}
+</section>`,
+  );
+}
+
+export function subscribersView(c: Ctx, rows: SubscriberRow[]): H {
+  const confirmed = rows.filter((r) => r.confirmed_at);
+  const people = new Set(confirmed.map((r) => r.email)).size;
+  const weekly = new Set(confirmed.filter((r) => r.weekly).map((r) => r.email)).size;
+  return shell(
+    c,
+    "Subscribers",
+    "/admin/subscribers",
+    html`<div class="top"><div><h1>Subscribers</h1><p>People who follow open-source projects on the tracker</p></div><a class="btn" href="/admin/subscribers.csv">Download CSV</a></div>
+<div class="kpis">
+  <section class="panel kpi"><span>Confirmed people</span><b class="num">${people}</b><small class="muted">${confirmed.length} ${plural(confirmed.length, "project", "projects")} followed</small></section>
+  <section class="panel kpi"><span>Weekly summary</span><b class="num">${weekly}</b><small class="muted">the others get grade changes only</small></section>
+  <section class="panel kpi"><span>Not confirmed</span><b class="num">${rows.length - confirmed.length}</b><small class="muted">never clicked the mail link</small></section>
+</div>
+<section class="panel sec"><div class="head"><h2>Follows</h2></div>
+${rows.length
+      ? html`<table><thead><tr><th scope="col">Email</th><th scope="col">Project</th><th scope="col">Mails</th><th scope="col">Status</th><th scope="col">Since</th></tr></thead><tbody>
+${rows.map(
+  (r) => html`<tr><td>${r.email}</td><td><a href="/open-source/${r.project}">${r.project}</a></td>
+<td>${r.weekly ? "Weekly summary and grade changes" : "Grade changes only"}<span class="muted small">${r.alerts ? html` (${r.alerts} sent)` : ""}${r.weekly_sent_at ? html`, last weekly ${ago(r.weekly_sent_at)}` : ""}</span></td>
+<td>${r.confirmed_at ? html`<span class="tag good">confirmed</span>` : html`<span class="tag warn">waiting for click</span>`}</td><td>${fmtDate(r.created_at)}</td></tr>`,
+)}
+</tbody></table>`
+      : html`<p class="empty">Nobody follows a project yet.</p>`}
+</section>`,
+  );
+}
