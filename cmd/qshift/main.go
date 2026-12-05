@@ -315,6 +315,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return exitError
 		}
+		deps.MarkUsage(depFindings, list, onSkip)
 		findings = append(findings, depFindings...)
 		files += depFiles
 	}

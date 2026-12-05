@@ -1,0 +1,177 @@
+package deps
+
+import (
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/walk"
+)
+
+// Usage values of a dependency finding.
+const (
+	UsageImported    = "imported"
+	UsageNotImported = "not-imported"
+)
+
+// source file extensions per ecosystem, and the import line that names a package (%s = the names)
+var usageLangs = map[string]struct {
+	exts    []string
+	pattern string
+}{
+	"pypi":     {[]string{".py"}, `(?m)^[ \t]*(?:from|import)[ \t]+(?:%s)\b`},
+	"npm":      {[]string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"}, `(?:require\(\s*|from\s+|import\s*\(?\s*)['"](?:%s)['"/]`},
+	"maven":    {[]string{".java", ".kt", ".kts", ".scala", ".groovy"}, `(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?(?:%s)\.`},
+	"nuget":    {[]string{".cs", ".vb", ".fs"}, `(?m)^[ \t]*(?:global[ \t]+)?(?:using|Imports|open)[ \t]+(?:static[ \t]+)?(?:%s)\b`},
+	"golang":   {[]string{".go"}, `"(?:%s)(?:/[^"]*)?"`},
+	"cargo":    {[]string{".rs"}, `\b(?:%s)::`},
+	"composer": {[]string{".php"}, `(?:^|[\s\\(])(?:%s)\\`},
+	"conan":    {cExts, `(?m)^[ \t]*#[ \t]*include[ \t]*[<"](?:%s)[/.]`},
+	"vcpkg":    {cExts, `(?m)^[ \t]*#[ \t]*include[ \t]*[<"](?:%s)[/.]`},
+}
+
+var cExts = []string{".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm"}
+
+// importNames are the names code uses to import a package: the library's imports field, else the
+// package name itself (Rust crates with _ for -)
+func importNames(lib *Library, eco, pkg string) []string {
+	if len(lib.Imports) > 0 {
+		return lib.Imports
+	}
+	if eco == "cargo" {
+		pkg = strings.ReplaceAll(pkg, "-", "_")
+	}
+	return []string{pkg}
+}
+
+// MarkUsage says for each dependency finding whether source code imports the library. A library that
+// lacks post-quantum support (medium or info) and that nothing imports came in with another package:
+// it drops to info and does not count for the grade. Weak-today and end-of-support findings keep their
+// level. Nothing is marked for an ecosystem without any source file to look at.
+func MarkUsage(fs []model.Finding, list []walk.File, onSkip func(string, error)) {
+	libs, err := Libraries()
+	if err != nil {
+		return
+	}
+	byID := map[string]*Library{}
+	for _, l := range libs {
+		byID[l.ID] = l
+	}
+	type want struct {
+		lib      *Library
+		eco, pkg string
+	}
+	var idx []int
+	wants := map[string]want{}
+	for i, f := range fs {
+		if f.Package == nil || f.Kind != model.KindDependency || f.Level == model.LevelOK {
+			continue
+		}
+		lib := byID[f.RuleID]
+		if lib == nil {
+			continue
+		}
+		if _, ok := usageLangs[f.Package.Ecosystem]; !ok {
+			continue
+		}
+		idx = append(idx, i)
+		wants[usageKey(f)] = want{lib, f.Package.Ecosystem, f.Package.Name}
+	}
+	if len(idx) == 0 {
+		return
+	}
+	//one pattern per library and ecosystem; files read once
+	type matcher struct {
+		re   *regexp.Regexp
+		exts []string
+		hit  string
+	}
+	matchers := map[string]*matcher{}
+	extWanted := map[string]bool{}
+	for k, w := range wants {
+		var q []string
+		for _, n := range importNames(w.lib, w.eco, w.pkg) {
+			q = append(q, regexpQuote(n))
+		}
+		lang := usageLangs[w.eco]
+		re := compileUsage(w.eco, q)
+		if re == nil {
+			continue
+		}
+		matchers[k] = &matcher{re: re, exts: lang.exts}
+		for _, e := range lang.exts {
+			extWanted[e] = true
+		}
+	}
+	var files []walk.File
+	present := map[string]bool{}
+	for _, f := range list {
+		ext := strings.ToLower(path.Ext(f.Rel))
+		if extWanted[ext] {
+			files = append(files, f)
+			present[ext] = true
+		}
+	}
+	walk.Read(files, maxFileBytes, onSkip, func(f walk.File, content []byte) {
+		ext := strings.ToLower(path.Ext(f.Rel))
+		for _, m := range matchers {
+			if m.hit != "" || !contains(m.exts, ext) {
+				continue
+			}
+			if m.re.Match(content) {
+				m.hit = f.Rel
+			}
+		}
+	})
+	for _, i := range idx {
+		f := &fs[i]
+		m := matchers[usageKey(*f)]
+		if m == nil {
+			continue
+		}
+		any := false
+		for _, e := range m.exts {
+			any = any || present[e]
+		}
+		if !any {
+			continue
+		}
+		if m.hit != "" {
+			f.Usage = UsageImported
+			f.Description += " The code imports it (" + m.hit + ")."
+			continue
+		}
+		f.Usage = UsageNotImported
+		if f.Level.Rank() > model.LevelMedium.Rank() {
+			f.Description += " Nothing in the code imports it directly: it comes in with another package."
+			continue
+		}
+		f.Description += " Nothing in the code imports it directly: it comes in with another package, so it does not count for the grade."
+		f.Level = model.LevelInfo
+	}
+}
+
+var regexpQuote = regexp.QuoteMeta
+
+func usageKey(f model.Finding) string {
+	return f.RuleID + "\x00" + f.Package.Ecosystem + "\x00" + f.Package.Name
+}
+
+// compileUsage builds the import pattern of an ecosystem for quoted names; nil when it does not compile
+func compileUsage(eco string, quoted []string) *regexp.Regexp {
+	re, err := regexp.Compile(strings.Replace(usageLangs[eco].pattern, "%s", strings.Join(quoted, "|"), 1))
+	if err != nil {
+		return nil
+	}
+	return re
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}

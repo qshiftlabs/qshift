@@ -110,7 +110,7 @@ type scanOut struct {
 func TestScanConfigAndDependencies(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"app/main.py":             "import hashlib\nhashlib.md5(b'x')\n",
+		"app/main.py":             "import hashlib\nfrom cryptography.fernet import Fernet\nhashlib.md5(b'x')\n",
 		"tools/sum.py":            "import hashlib\nhashlib.md5(b'x')\n",
 		"generated/old.py":        "import hashlib\nhashlib.md5(b'x')\n",
 		"requirements.txt":        "cryptography==46.0.1\n",

@@ -1,0 +1,116 @@
+package deps
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/walk"
+)
+
+func scanUsage(t *testing.T, files map[string]string) map[string]model.Finding {
+	t.Helper()
+	root := t.TempDir()
+	for name, body := range files {
+		p := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := walk.List(root, walk.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, _, err := ScanFiles(list, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	MarkUsage(fs, list, nil)
+	out := map[string]model.Finding{}
+	for _, f := range fs {
+		if f.RuleID != "dep-end-of-support" {
+			out[f.Package.Name] = f
+		}
+	}
+	return out
+}
+
+func TestMarkUsage(t *testing.T) {
+	got := scanUsage(t, map[string]string{
+		"requirements.txt": "cryptography==42.0.0\npycryptodome==3.20.0\npycrypto==2.6.1\n",
+		"app/main.py":      "import os\nfrom Crypto.Cipher import AES\n",
+		"web/package.json": `{"dependencies": {"node-forge": "1.3.1", "elliptic": "6.5.4"}}`,
+		"web/index.ts":     "import forge from 'node-forge';\n",
+		"conanfile.txt":    "[requires]\nopenssl/3.0.15\n",
+	})
+	cases := []struct {
+		name  string
+		usage string
+		level model.Level
+	}{
+		{"cryptography", UsageNotImported, model.LevelInfo},
+		{"pycryptodome", UsageImported, model.LevelMedium},
+		//weak today: stays high even when nothing imports it
+		{"pycrypto", UsageImported, model.LevelHigh},
+		{"node-forge", UsageImported, model.LevelInfo},
+		{"elliptic", UsageNotImported, model.LevelInfo},
+		//no C or C++ files: unknown
+		{"openssl", "", model.LevelMedium},
+	}
+	for _, c := range cases {
+		f, ok := got[c.name]
+		if !ok {
+			t.Errorf("%s: no finding", c.name)
+			continue
+		}
+		if f.Usage != c.usage || f.Level != c.level {
+			t.Errorf("%s: usage %q level %s, want %q %s (%s)", c.name, f.Usage, f.Level, c.usage, c.level, f.Description)
+		}
+	}
+}
+
+func TestUsagePatterns(t *testing.T) {
+	libs, err := Libraries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]*Library{}
+	for _, l := range libs {
+		byID[l.ID] = l
+	}
+	cases := []struct {
+		id, eco, code string
+		want          bool
+	}{
+		{"dep-pypi-cryptography", "pypi", "from cryptography.hazmat.primitives import hashes", true},
+		{"dep-pypi-cryptography", "pypi", "# cryptography is great", false},
+		{"dep-maven-bouncycastle", "maven", "import org.bouncycastle.jce.provider.BouncyCastleProvider;", true},
+		{"dep-nuget-bouncycastle", "nuget", "using Org.BouncyCastle.Crypto;", true},
+		{"dep-go-circl", "golang", "import \"github.com/cloudflare/circl/kem/mlkem/mlkem768\"", true},
+		{"dep-cargo-liboqs", "cargo", "let kem = oqs::kem::Kem::new(alg);", true},
+		{"dep-composer-phpseclib", "composer", "use phpseclib3\\Crypt\\RSA;", true},
+		{"dep-c-libsodium", "conan", "#include <sodium.h>", true},
+		{"dep-c-openssl", "vcpkg", "#include <openssl/evp.h>", true},
+		{"dep-c-openssl", "vcpkg", "#include <opensslv.h>", false},
+		{"dep-npm-classic-only", "npm", "const forge = require('node-forge')", true},
+		{"dep-npm-classic-only", "npm", "import x from 'elliptic-curve'", false},
+	}
+	for _, c := range cases {
+		var q []string
+		pkg := byID[c.id].Names[0]
+		if c.id == "dep-npm-classic-only" {
+			pkg = "node-forge"
+		}
+		for _, n := range importNames(byID[c.id], c.eco, pkg) {
+			q = append(q, regexpQuote(n))
+		}
+		re := compileUsage(c.eco, q)
+		if re == nil || re.MatchString(c.code) != c.want {
+			t.Errorf("%s %q: want %v", c.id, c.code, c.want)
+		}
+	}
+}

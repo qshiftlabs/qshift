@@ -109,6 +109,8 @@ type Finding struct {
 	Cert *CertInfo `json:"certificate,omitempty"`
 	// Package is set on dependency findings
 	Package *PackageInfo `json:"package,omitempty"`
+	// Usage says for a dependency whether source code imports it: imported, not-imported, or empty when unknown
+	Usage string `json:"usage,omitempty"`
 }
 
 // PackageInfo is one dependency named in a manifest or lock file.

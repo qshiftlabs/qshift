@@ -6,6 +6,8 @@
 # good:    what versions from below on have (reported as level ok); empty means no ok finding.
 # names:   package names as the ecosystem writes them (maven: group:artifact; go: module path).
 # support: product in internal/support; a pinned version on a branch without security fixes gets dep-end-of-support.
+# imports: names the code imports the library by, when they differ from names (Python modules, Java and
+#          C# namespaces, PHP namespaces, C header folders); used to tell whether the code uses it.
 #
 # Ecosystems: pypi, npm, maven, nuget, golang, cargo, composer, conan, vcpkg.
 
@@ -22,6 +24,7 @@
 - id: dep-pypi-pycryptodome
   ecosystems: [pypi]
   names: [pycryptodome, pycryptodomex]
+  imports: [Crypto, Cryptodome]
   below: "4.2.0"
   level: medium
   problem: "have no ML-KEM (ML-DSA came in 4.1.0, ML-KEM and hybrid KEMs in 4.2.0)"
@@ -32,6 +35,7 @@
 - id: dep-pypi-pycrypto
   ecosystems: [pypi]
   names: [pycrypto]
+  imports: [Crypto]
   level: high
   problem: "PyCrypto has been unmaintained since 2013, has known vulnerabilities and no post-quantum algorithms."
   cnsa2: "Weak today. No path to ML-KEM-1024 or ML-DSA-87."
@@ -40,6 +44,7 @@
 - id: dep-pypi-liboqs
   ecosystems: [pypi]
   names: [liboqs-python]
+  imports: [oqs]
   level: info
   problem: "liboqs-python wraps liboqs, which its authors do not recommend for production."
   cnsa2: "Fine for prototypes. For production prefer a maintained library with ML-KEM-1024 and ML-DSA-87."
@@ -56,6 +61,7 @@
 - id: dep-maven-bouncycastle
   ecosystems: [maven]
   names: [org.bouncycastle:bcprov-jdk18on, org.bouncycastle:bcprov-jdk15to18, org.bouncycastle:bcprov-ext-jdk18on, org.bouncycastle:bcpkix-jdk18on, org.bouncycastle:bcpkix-jdk15to18]
+  imports: [org.bouncycastle]
   below: "1.79"
   level: medium
   problem: "have no final ML-KEM, ML-DSA or SLH-DSA"
@@ -66,6 +72,7 @@
 - id: dep-maven-bouncycastle-old-line
   ecosystems: [maven]
   names: [org.bouncycastle:bcprov-jdk15on, org.bouncycastle:bcpkix-jdk15on, org.bouncycastle:bcprov-jdk16, org.bouncycastle:bcprov-jdk14, org.bouncycastle:bctls-jdk15on]
+  imports: [org.bouncycastle]
   level: medium
   problem: "This Bouncy Castle artifact line ended at 1.70 (2021) and has no final post-quantum algorithms."
   cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
@@ -74,6 +81,7 @@
 - id: dep-maven-bouncycastle-tls
   ecosystems: [maven]
   names: [org.bouncycastle:bctls-jdk18on, org.bouncycastle:bctls-jdk15to18]
+  imports: [org.bouncycastle]
   below: "1.81"
   level: medium
   problem: "have no hybrid ML-KEM key exchange in the BCJSSE TLS provider"
@@ -84,6 +92,7 @@
 - id: dep-maven-liboqs
   ecosystems: [maven]
   names: [org.openquantumsafe:liboqs-java]
+  imports: [org.openquantumsafe]
   level: info
   problem: "liboqs-java wraps liboqs, which its authors do not recommend for production, and it sees little activity."
   cnsa2: "Fine for prototypes. For production prefer JDK 24+ ML-KEM / ML-DSA or Bouncy Castle 1.79+."
@@ -92,6 +101,7 @@
 - id: dep-nuget-bouncycastle
   ecosystems: [nuget]
   names: [BouncyCastle.Cryptography]
+  imports: [Org.BouncyCastle]
   below: "2.5.0"
   level: medium
   problem: "have no ML-KEM, ML-DSA or SLH-DSA"
@@ -102,6 +112,7 @@
 - id: dep-nuget-bouncycastle-old
   ecosystems: [nuget]
   names: [BouncyCastle, Portable.BouncyCastle, BouncyCastle.NetCore, BouncyCastle.NetCoreSdk]
+  imports: [Org.BouncyCastle]
   level: medium
   problem: "This is an old Bouncy Castle package with no post-quantum algorithms."
   cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
@@ -154,6 +165,7 @@
 - id: dep-composer-phpseclib
   ecosystems: [composer]
   names: [phpseclib/phpseclib]
+  imports: [phpseclib3, phpseclib]
   level: info
   problem: "phpseclib has only classic algorithms (RSA, ECC, DH), no post-quantum replacement."
   cnsa2: "PHP has no first-party ML-KEM or ML-DSA API yet: plan the move with the team."
@@ -173,6 +185,7 @@
 - id: dep-c-libressl
   ecosystems: [conan, vcpkg]
   names: [libressl]
+  imports: [openssl, tls]
   below: "4.3.0"
   level: medium
   problem: "have no hybrid ML-KEM key exchange in TLS"
@@ -193,6 +206,7 @@
 - id: dep-c-mbedtls
   ecosystems: [conan, vcpkg]
   names: [mbedtls]
+  imports: [mbedtls, psa]
   level: info
   problem: "Mbed TLS has no ML-KEM and no hybrid TLS key exchange yet (only LMS signatures)."
   cnsa2: "Plan the move: CNSA 2.0 key establishment needs ML-KEM-1024."
@@ -202,6 +216,7 @@
 - id: dep-c-libsodium
   ecosystems: [conan, vcpkg]
   names: [libsodium]
+  imports: [sodium]
   level: info
   problem: "libsodium has only classic X25519 and Ed25519, no post-quantum replacement."
   cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87 in another library."
@@ -210,6 +225,7 @@
 - id: dep-c-liboqs
   ecosystems: [conan, vcpkg]
   names: [liboqs]
+  imports: [oqs]
   level: info
   problem: "liboqs is not recommended for production by its authors."
   cnsa2: "Fine for prototypes. For production prefer OpenSSL 3.5+ or wolfSSL 5.7.4+."

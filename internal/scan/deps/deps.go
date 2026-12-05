@@ -39,6 +39,8 @@ type Library struct {
 	Fix        string   `yaml:"fix"`
 	// Support names the product in the support table (internal/support), for end-of-support findings
 	Support string `yaml:"support"`
+	// Imports are the names code imports the library by, when they differ from Names (MarkUsage)
+	Imports []string `yaml:"imports"`
 
 	level model.Level
 }
