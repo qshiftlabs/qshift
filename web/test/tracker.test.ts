@@ -102,6 +102,35 @@ describe("open-source tracker", () => {
     expect(data.projects.find((p) => p.repo === "bitcoin/bitcoin")).toMatchObject({ grade: "C", quantumVulnerable: 3 });
     expect(data.projects.find((p) => p.repo === "curl/curl")?.grade).toBeNull();
 
+    //badges and data for other sites
+    const badge = await req("/open-source/Bitcoin/bitcoin/badge.svg");
+    expect(badge.status).toBe(200);
+    expect(badge.headers.get("Content-Type")).toContain("image/svg+xml");
+    expect(badge.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const svg = await badge.text();
+    expect(svg).toContain(">C</text>");
+    expect(svg).toContain("#B7700A");
+    expect(svg).toContain("against CNSA 2.0, scanned");
+    const icon = await (await req("/open-source/bitcoin/bitcoin/badge.svg?style=icon")).text();
+    expect(icon).toContain('width="20"');
+    expect(icon).not.toContain("PQC readiness</text>");
+    expect(await (await req("/open-source/curl/curl/badge.svg")).text()).toContain(">not scanned</text>");
+    expect((await req("/open-source/nobody/nothing/badge.svg")).status).toBe(404);
+    const one = await req("/api/v1/projects/bitcoin/Bitcoin");
+    expect(one.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await one.json()).toMatchObject({ repo: "bitcoin/bitcoin", grade: "C", quantumVulnerable: 3, badge: `${base}/open-source/bitcoin/bitcoin/badge.svg`, recentGrades: ["C"] });
+    const missing = await req("/api/v1/projects/nobody/nothing");
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ error: "not tracked" });
+    const all = (await (await req("/api/v1/projects")).json()) as { docs: string; projects: { repo: string; icon: string }[] };
+    expect(all.projects.length).toBe(trackedProjects.length);
+    expect(all.projects.find((p) => p.repo === "bitcoin/bitcoin")?.icon).toBe(`${base}/open-source/bitcoin/bitcoin/badge.svg?style=icon`);
+    const docs = await (await req("/badges")).text();
+    expect(docs).toContain("/api/v1/projects/bitcoin/bitcoin");
+    expect(docs).toContain("[![PQC readiness](https://qshiftlabs.com/open-source/bitcoin/bitcoin/badge.svg)](https://qshiftlabs.com/open-source/bitcoin/bitcoin)");
+    expect(docs).not.toMatch(/certified|compliant|quantum.safe/i);
+    expect(text).toContain("Badge for this project");
+
     //a rescan of the same commit replaces it without a second history row
     expect((await send(await sign(claims()), result([finding({ ruleId: "cpp-md5", level: "high", algorithm: "MD5", primitive: "hash" })]), "Bitcoin/Bitcoin")).status).toBe(201);
     const same = await (await req("/open-source/bitcoin/bitcoin")).text();

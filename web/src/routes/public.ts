@@ -15,8 +15,11 @@ import { followActionPage, homePage, messagePage, pricingPage } from "../views/p
 import { emailRe } from "./auth";
 import { contactPage, privacyPage, refundsPage, termsPage } from "../views/legal";
 import { confirmFollow, followOf, setWeekly, startFollow, stopFollow } from "../lib/follow";
-import { categoryBySlug, categoryPages, hasCategoryCard, loadCategoryCard, loadCategorySummary, loadTrackedProject, loadTracker, loadTrackerCard, trackedProjects } from "../lib/tracker";
-import { trackedProjectPage, trackerCategoryPage, trackerFindingsPage, trackerJson, trackerPage } from "../views/tracker";
+import { categoryBySlug, categoryPages, hasCategoryCard, loadCategoryCard, loadCategorySummary, loadTrackedProject, loadTracker, loadTrackerCard, projectOf, trackedProjects } from "../lib/tracker";
+import { projectJson, trackedProjectPage, trackerCategoryPage, trackerFindingsPage, trackerJson, trackerPage } from "../views/tracker";
+import { badgesPage } from "../views/badges";
+import { badgeSvg, gradeColor, greyBadge, iconSvg, trackerBadge } from "../lib/badge";
+import { edgeCacheSeconds } from "../lib/edgecache";
 import { loadSurvey } from "../lib/survey";
 import { surveyJson, surveyPage } from "../views/survey";
 
@@ -134,6 +137,33 @@ publicRoutes.get("/open-source/:owner/:repo/card.png", async (c) => {
   return c.body(card.png.buffer as ArrayBuffer, 200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600", ETag: `"${card.commit_sha.slice(0, 16)}"` });
 });
 
+//badges and data of tracker projects for other sites: free, no key, the same for every caller
+publicRoutes.get("/open-source/:owner/:repo/badge.svg", async (c) => {
+  const repo = `${c.req.param("owner")}/${c.req.param("repo")}`;
+  const p = projectOf(repo);
+  if (!p) return c.notFound();
+  const b = trackerBadge((await loadTracker(c.env)).find((e) => e.repo === p.repo));
+  c.header("Content-Type", "image/svg+xml; charset=utf-8");
+  c.header("Cache-Control", `public, max-age=${edgeCacheSeconds}`);
+  c.header("Access-Control-Allow-Origin", "*");
+  return c.body(c.req.query("style") === "icon" ? iconSvg(b.short, b.color, b.title) : badgeSvg("PQC readiness", b.value, b.color, b.title));
+});
+
+publicRoutes.get("/api/v1/projects", async (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  return c.json({ docs: `${siteUrl}/badges`, ...trackerJson(await loadTracker(c.env), c.env.APP_URL) });
+});
+
+publicRoutes.get("/api/v1/projects/:owner/:repo", async (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  const p = projectOf(`${c.req.param("owner")}/${c.req.param("repo")}`);
+  const e = p && (await loadTracker(c.env)).find((x) => x.repo === p.repo);
+  if (!e) return c.json({ error: "not tracked", list: `${siteUrl}/api/v1/projects`, docs: `${siteUrl}/badges` }, 404);
+  return c.json({ docs: `${siteUrl}/badges`, ...projectJson(e, c.env.APP_URL), recentGrades: e.history });
+});
+
+publicRoutes.get("/badges", async (c) => c.html(badgesPage(await loadTracker(c.env))));
+
 publicRoutes.get("/open-source/:owner/:repo", async (c) => {
   const d = await loadTrackedProject(c.env, `${c.req.param("owner")}/${c.req.param("repo")}`);
   if (!d) return c.notFound();
@@ -154,7 +184,7 @@ publicRoutes.get("/robots.txt", (c) =>
   c.text(`User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /auth\nDisallow: /dev\n\nSitemap: ${siteUrl}/sitemap.xml\n`),
 );
 
-const sitemapPages = ["/", "/check", "/open-source", "/open-source/findings", "/top-sites", "/verify", "/pricing", "/contact", "/privacy", "/terms", "/refunds"];
+const sitemapPages = ["/", "/check", "/open-source", "/open-source/findings", "/badges", "/top-sites", "/verify", "/pricing", "/contact", "/privacy", "/terms", "/refunds"];
 
 publicRoutes.get("/sitemap.xml", async (c) => {
   const badges = await c.env.DB.prepare(
@@ -250,7 +280,6 @@ publicRoutes.get("/v/:slug/:repo{.+}", async (c) => {
   return c.html(verifyPage(c.env.APP_URL, c.req.param("slug"), repo, scans.results, check));
 });
 
-const gradeColor: Record<string, string> = { "A+": "#0E7A50", A: "#14855C", B: "#2E8B57", C: "#B7700A", D: "#C2531B", F: "#B01F35" };
 
 //public readiness badge, only for repos whose owner switched it on
 publicRoutes.get("/badge/:slug/:repo{.+\\.svg}", async (c) => {
@@ -264,7 +293,7 @@ publicRoutes.get("/badge/:slug/:repo{.+\\.svg}", async (c) => {
     .bind(c.req.param("slug"), repo)
     .first<{ grade: string; created_at: number; revoked_at: number | null; assurance: string }>();
   let value = "unknown";
-  let color = "#6B7A90";
+  let color = greyBadge;
   if (row?.revoked_at) {
     value = "cancelled";
   } else if (row && Date.now() - row.created_at < badgeDays * dayMs) {
@@ -279,19 +308,6 @@ publicRoutes.get("/badge/:slug/:repo{.+\\.svg}", async (c) => {
   return c.body(badgeSvg("PQC readiness", value, color));
 });
 
-export function badgeSvg(label: string, value: string, color: string): string {
-  const charW = 6.6;
-  const lw = Math.round(label.length * charW + 14);
-  const vw = Math.round(value.length * charW + 14);
-  const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${lw + vw}" height="20" role="img" aria-label="${esc(label)}: ${esc(value)}">
-<title>${esc(label)}: ${esc(value)}</title>
-<clipPath id="r"><rect width="${lw + vw}" height="20" rx="3"/></clipPath>
-<g clip-path="url(#r)"><rect width="${lw}" height="20" fill="#2B3A55"/><rect x="${lw}" width="${vw}" height="20" fill="${color}"/></g>
-<g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
-<text x="${lw / 2}" y="14">${esc(label)}</text><text x="${lw + vw / 2}" y="14">${esc(value)}</text></g>
-</svg>`;
-}
 
 //test server only: mails that would have been sent, and only to test addresses, so the page hands
 //nobody a working sign-in link for a real person's account

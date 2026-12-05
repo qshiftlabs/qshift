@@ -79,6 +79,10 @@ Without installing anything, the user can also open ${site}/check and enter the 
     fail-on: high
 \`\`\`
 
+## Grades of open-source projects
+
+The tracker at ${site}/open-source scans well-known open-source projects every week. \`${site}/api/v1/projects/OWNER/REPO\` answers one project as JSON (grade, counts, scan date, page, badge); \`${site}/api/v1/projects\` lists all. Badge: \`${site}/open-source/OWNER/REPO/badge.svg\` (\`?style=icon\` for a small grade icon). Free, no key; details at ${site}/badges.
+
 ## Do not
 
 - Do not upload results to ${site} unless the user asks for it (it needs their API key and sends the findings, file paths and code lines).

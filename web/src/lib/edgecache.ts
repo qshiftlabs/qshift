@@ -9,7 +9,9 @@ const cachedPaths = [
   /^\/open-source(\.json)?$/,
   /^\/open-source\/card\.png$/,
   /^\/open-source\/(?!follow(\/|$))[A-Za-z0-9._-]+(\/card\.png)?$/,
-  /^\/open-source\/(?!follow\/)[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/card\.png)?$/,
+  /^\/open-source\/(?!follow\/)[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(\/card\.png|\/badge\.svg)?$/,
+  /^\/api\/v1\/projects(\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)?$/,
+  /^\/badges$/,
   /^\/top-sites(\.json)?$/,
 ];
 

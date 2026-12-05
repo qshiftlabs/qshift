@@ -4,6 +4,7 @@ import { priorities } from "../lib/pack";
 import { categoryPages, improveSteps, noCryptoFound, trackerCategories, type CategoryPage, type CategorySummary, type ShownGrade, type TrackedProject, type TrackerEntry, type TrackerGroup, type TrackerRow } from "../lib/tracker";
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
+import { badgeBlock } from "./badges";
 import { fmtDate, gradePill, gradeSpark, levelLabel, page, siteUrl, type H } from "./layout";
 
 const projectUrl = (repo: string) => `/open-source/${repo}`;
@@ -188,7 +189,7 @@ export function trackerPage(entries: TrackerEntry[], card: string | null = null)
 </section>`;
   })}
   <section class="os-more">
-    <p>The list and the workflow that scans it are in the <a href="https://github.com/qshiftlabs/qshift/tree/main/tracker">qshift repository</a>. To suggest a project, write to <a href="mailto:${contactEmail}">${contactEmail}</a>. The data is also at <a href="/open-source.json">/open-source.json</a>. See also <a href="/top-sites">the post-quantum readiness of the top websites</a>.</p>
+    <p>The list and the workflow that scans it are in the <a href="https://github.com/qshiftlabs/qshift/tree/main/tracker">qshift repository</a>. To suggest a project, write to <a href="mailto:${contactEmail}">${contactEmail}</a>. The data is also at <a href="/open-source.json">/open-source.json</a>, and every project has a <a href="/badges">badge, a grade icon and a JSON answer</a> for other sites. See also <a href="/top-sites">the post-quantum readiness of the top websites</a>.</p>
     <p><a class="btn pri" href="/check">Check your own server</a> <a class="btn" href="/#how">Scan your own code</a></p>
   </section>
 </main>
@@ -250,7 +251,8 @@ ${priorities.map((pr) => {
 })}
 ${ready.length ? html`<section class="panel os-prio"><h2>Already post-quantum or strong enough</h2>${groupList(p.repo, r.commit_sha, ready)}</section>` : ""}
 ${noCryptoFound(r) ? html`<section class="panel"><p><b>No cryptography found, so no grade.</b> qshift found no cryptographic code, library or setting it knows in this project. That does not prove there is none: the project may use a library qshift does not read yet.</p></section>` : groups.length ? "" : html`<section class="panel"><p>No cryptography found that is weak today, quantum-vulnerable or below the profile.</p></section>`}
-${d.history.length > 1 ? html`<section class="panel os-prio"><h2>Earlier scans</h2><table class="compact"><tbody>${d.history.map((h) => html`<tr><td>${gradePill(h.grade)}</td><td>${fmtDate(h.scanned_at)}</td><td><code>${h.commit_sha.slice(0, 10)}</code></td></tr>`)}</tbody></table></section>` : ""}`
+${d.history.length > 1 ? html`<section class="panel os-prio"><h2>Earlier scans</h2><table class="compact"><tbody>${d.history.map((h) => html`<tr><td>${gradePill(h.grade)}</td><td>${fmtDate(h.scanned_at)}</td><td><code>${h.commit_sha.slice(0, 10)}</code></td></tr>`)}</tbody></table></section>` : ""}
+<section class="panel os-badge"><h2>Badge for this project</h2><p class="muted">Show this grade on a site, in a list or in a README; it follows the weekly scan. Data and more on <a href="/badges">badges and data</a>.</p>${badgeBlock(p.repo)}</section>`
     : html`<section class="panel"><p>Not scanned yet. The tracker runs every week.</p></section>`;
   return page(
     `${p.name}: post-quantum readiness - QShift Labs`,
@@ -272,25 +274,35 @@ export function trackerJson(entries: TrackerEntry[], appUrl: string) {
   return {
     source: `${appUrl.replace(/\/$/, "")}/open-source`,
     categories: categoryPages.map((c) => ({ id: c.id, slug: c.slug, title: c.title })),
-    projects: entries.map((e) => ({
-      repo: e.repo,
-      name: e.name,
-      category: e.category,
-      ...(e.row
-        ? {
-            grade: noCryptoFound(e.row) ? null : e.row.grade,
-            ...(noCryptoFound(e.row) ? { noCryptoFound: true } : {}),
-            profile: e.row.profile,
-            commit: e.row.commit_sha,
-            scannedAt: new Date(e.row.scanned_at).toISOString(),
-            weakToday: e.row.high,
-            quantumVulnerable: e.row.critical,
-            belowProfile: e.row.medium,
-            ready: e.row.ok,
-            waiting: e.row.waiting,
-            ...(e.change ? { sinceLastWeek: { from: e.change.from === "?" ? null : e.change.from, to: e.change.to === "?" ? null : e.change.to, newScannerRules: e.change.newRules } } : {}),
-          }
-        : { grade: null }),
-    })),
+    projects: entries.map((e) => projectJson(e, appUrl)),
+  };
+}
+
+/** one project as data; the badge, icon and api addresses go with it so a site can show it without building them */
+export function projectJson(e: TrackerEntry, appUrl: string) {
+  const site = appUrl.replace(/\/$/, "");
+  return {
+    repo: e.repo,
+    name: e.name,
+    category: e.category,
+    ...(e.row
+      ? {
+          grade: noCryptoFound(e.row) ? null : e.row.grade,
+          ...(noCryptoFound(e.row) ? { noCryptoFound: true } : {}),
+          profile: e.row.profile,
+          commit: e.row.commit_sha,
+          scannedAt: new Date(e.row.scanned_at).toISOString(),
+          weakToday: e.row.high,
+          quantumVulnerable: e.row.critical,
+          belowProfile: e.row.medium,
+          ready: e.row.ok,
+          waiting: e.row.waiting,
+          ...(e.change ? { sinceLastWeek: { from: e.change.from === "?" ? null : e.change.from, to: e.change.to === "?" ? null : e.change.to, newScannerRules: e.change.newRules } } : {}),
+        }
+      : { grade: null }),
+    page: `${site}/open-source/${e.repo}`,
+    badge: `${site}/open-source/${e.repo}/badge.svg`,
+    icon: `${site}/open-source/${e.repo}/badge.svg?style=icon`,
+    api: `${site}/api/v1/projects/${e.repo}`,
   };
 }
