@@ -247,3 +247,56 @@ func TestBadVersion(t *testing.T) {
 		t.Error("want an error for 1.5")
 	}
 }
+
+func TestFamilies17(t *testing.T) {
+	for _, c := range []struct{ name, prim, family, curve string }{
+		{"RSA-2048", "signature", "RSASSA-PKCS1", ""},
+		{"RSA-2048", "pke", "RSAES-PKCS1", ""},
+		{"RSA-3072", "other", "", ""},
+		{"RSA-PSS", "signature", "RSASSA-PSS", ""},
+		{"ECDSA P-256", "signature", "ECDSA", "secg/secp256r1"},
+		{"ecdsa-sha2-nistp384", "signature", "ECDSA", "secg/secp384r1"},
+		{"x25519", "key-agree", "ECDH", "other/Curve25519"},
+		{"Ed25519", "signature", "EdDSA", "other/Ed25519"},
+		{"X25519MLKEM768", "kem", "", ""},
+		{"ML-KEM-1024", "kem", "ML-KEM", ""},
+		{"ML-DSA-87", "signature", "ML-DSA", ""},
+		{"SLH-DSA-SHA2-256s", "signature", "SLH-DSA", ""},
+		{"ffdhe2048", "key-agree", "FFDH", ""},
+		{"DSA-1024", "signature", "DSA", ""},
+		{"AES-256-GCM", "ae", "AES", ""},
+		{"DES", "block-cipher", "DES", ""},
+		{"3DES", "block-cipher", "3DES", ""},
+		{"SHA-1", "hash", "SHA-1", ""},
+		{"SHA-384", "hash", "SHA-2", ""},
+		{"SHA3-256", "hash", "SHA-3", ""},
+		{"MD5", "hash", "MD5", ""},
+		{"BLS12-381", "signature", "BLS", ""},
+	} {
+		if f := familyOf(c.name, c.prim); f != c.family {
+			t.Errorf("family %s: %q, want %q", c.name, f, c.family)
+		}
+		if e := ellipticCurveOf(c.name); e != c.curve {
+			t.Errorf("curve %s: %q, want %q", c.name, e, c.curve)
+		}
+	}
+	var buf bytes.Buffer
+	if err := Write(&buf, sample(), "1.7"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"algorithmFamily": "RSASSA-PKCS1"`, `"algorithmFamily": "ML-KEM"`} {
+		if !bytes.Contains(buf.Bytes(), []byte(want)) {
+			t.Errorf("1.7 CBOM lacks %s", want)
+		}
+	}
+	if bytes.Contains(buf.Bytes(), []byte(`"curve":`)) {
+		t.Error("1.7 CBOM still has the deprecated curve field")
+	}
+	buf.Reset()
+	if err := Write(&buf, sample(), "1.6"); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(buf.Bytes(), []byte(`algorithmFamily`)) {
+		t.Error("1.6 CBOM has 1.7 fields")
+	}
+}

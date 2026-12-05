@@ -13,7 +13,7 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
   --format text|json|sarif|cbom|markdown # stdout format
   --json out.json --sarif out.sarif --cbom cbom.json
   --markdown summary.md --link-base URL # short summary for CI, file places linked to URL + path
-  --cbom-version 1.6|1.7           # CycloneDX version of the CBOM (default 1.6)
+  --cbom-version 1.6|1.7           # CycloneDX version of the CBOM (default 1.6); 1.7 adds algorithmFamily and ellipticCurve
   --html report.html --title "Name" # one-file report to send to a customer or auditor (prints to PDF)
   --profile cnsa2|nist|eu          # grading profile (default cnsa2)
   --fail-on critical|high|medium   # exit 1 for CI

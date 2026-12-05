@@ -80,7 +80,10 @@ type algProp struct {
 	Primitive    string `json:"primitive"`
 	ParameterSet string `json:"parameterSetIdentifier,omitempty"`
 	Curve        string `json:"curve,omitempty"`
-	NISTLevel    *int   `json:"nistQuantumSecurityLevel,omitempty"`
+	// Family and EllipticCurve are CycloneDX 1.7 fields; 1.7 deprecates curve for ellipticCurve
+	Family        string `json:"algorithmFamily,omitempty"`
+	EllipticCurve string `json:"ellipticCurve,omitempty"`
+	NISTLevel     *int   `json:"nistQuantumSecurityLevel,omitempty"`
 }
 
 type certProp struct {
@@ -224,6 +227,12 @@ func Write(w io.Writer, res *model.ScanResult, version string) error {
 	}
 	for _, ref := range b.order {
 		c := *b.comps[ref]
+		if version != "1.6" && c.Crypto != nil && c.Crypto.Algorithm != nil {
+			cp, ap := *c.Crypto, *c.Crypto.Algorithm
+			ap.Family, ap.EllipticCurve, ap.Curve = familyOf(c.Name, ap.Primitive), ellipticCurveOf(c.Name), ""
+			cp.Algorithm = &ap
+			c.Crypto = &cp
+		}
 		if lvl := b.level[ref]; lvl != "" {
 			c.Properties = append(c.Properties, property{"qshift:level", string(lvl)})
 		}
@@ -507,6 +516,93 @@ func curveOf(name string) string {
 	for _, c := range []struct{ match, curve string }{
 		{"p-256", "secp256r1"}, {"p-384", "secp384r1"}, {"p-521", "secp521r1"},
 		{"nistp256", "secp256r1"}, {"nistp384", "secp384r1"}, {"nistp521", "secp521r1"},
+	} {
+		if strings.Contains(l, c.match) {
+			return c.curve
+		}
+	}
+	return ""
+}
+
+// CycloneDX 1.7 algorithm families by name, first match wins; hybrids (X25519MLKEM768) get none
+var families = []struct {
+	re     *regexp.Regexp
+	family string
+}{
+	{regexp.MustCompile(`ml-?kem|kyber`), "ML-KEM"},
+	{regexp.MustCompile(`slh-?dsa|sphincs`), "SLH-DSA"},
+	{regexp.MustCompile(`ml-?dsa|dilithium`), "ML-DSA"},
+	{regexp.MustCompile(`xmss`), "XMSS"},
+	{regexp.MustCompile(`\b(lms|hss)\b`), "LMS"},
+	{regexp.MustCompile(`\bbls`), "BLS"},
+	{regexp.MustCompile(`ecdsa`), "ECDSA"},
+	{regexp.MustCompile(`ed25519|ed448|eddsa`), "EdDSA"},
+	{regexp.MustCompile(`ecdh|x25519|x448|curve25519`), "ECDH"},
+	{regexp.MustCompile(`ffdhe|diffie|\bdhe?\b|\bdh-`), "FFDH"},
+	{regexp.MustCompile(`rsa.*pss|pss`), "RSASSA-PSS"},
+	{regexp.MustCompile(`rsa.*oaep|oaep`), "RSAES-OAEP"},
+	{regexp.MustCompile(`\bdsa`), "DSA"},
+	{regexp.MustCompile(`3des|desede|tripledes|triple-des`), "3DES"},
+	{regexp.MustCompile(`\bdes\b|^des-`), "DES"},
+	{regexp.MustCompile(`\baes`), "AES"},
+	{regexp.MustCompile(`chacha20`), "ChaCha20"},
+	{regexp.MustCompile(`rc4|arcfour`), "RC4"},
+	{regexp.MustCompile(`\brc2`), "RC2"},
+	{regexp.MustCompile(`blowfish`), "Blowfish"},
+	{regexp.MustCompile(`camellia`), "CAMELLIA"},
+	{regexp.MustCompile(`hmac`), "HMAC"},
+	{regexp.MustCompile(`pbkdf2`), "PBKDF2"},
+	{regexp.MustCompile(`hkdf`), "HKDF"},
+	{regexp.MustCompile(`bcrypt`), "bcrypt"},
+	{regexp.MustCompile(`scrypt`), "scrypt"},
+	{regexp.MustCompile(`argon2`), "Argon2"},
+	{regexp.MustCompile(`sha-?1\b|^sha$`), "SHA-1"},
+	{regexp.MustCompile(`sha-?3[-_]?(224|256|384|512)?\b|shake`), "SHA-3"},
+	{regexp.MustCompile(`sha-?(224|256|384|512)|sha2`), "SHA-2"},
+	{regexp.MustCompile(`md5`), "MD5"},
+	{regexp.MustCompile(`md4`), "MD4"},
+	{regexp.MustCompile(`md2`), "MD2"},
+}
+
+var hybridName = regexp.MustCompile(`(x25519|x448|secp|p-?256|p-?384).*ml-?kem|ml-?kem.*(x25519|nistp|secp)`)
+
+// familyOf is the CycloneDX 1.7 algorithmFamily of an algorithm name; RSA without a padding is a
+// signature family only when the primitive says so
+func familyOf(name, primitive string) string {
+	l := strings.ToLower(name)
+	if hybridName.MatchString(l) {
+		return ""
+	}
+	for _, f := range families {
+		if f.re.MatchString(l) {
+			return f.family
+		}
+	}
+	if strings.Contains(l, "rsa") {
+		switch primitive {
+		case "signature":
+			return "RSASSA-PKCS1"
+		case "pke":
+			return "RSAES-PKCS1"
+		}
+	}
+	return ""
+}
+
+// ellipticCurveOf is the CycloneDX 1.7 ellipticCurve of an algorithm name
+func ellipticCurveOf(name string) string {
+	l := strings.ToLower(name)
+	if hybridName.MatchString(l) {
+		return ""
+	}
+	for _, c := range []struct{ match, curve string }{
+		{"secp256k1", "secg/secp256k1"},
+		{"p-256", "secg/secp256r1"}, {"p256", "secg/secp256r1"}, {"secp256r1", "secg/secp256r1"}, {"prime256v1", "secg/secp256r1"},
+		{"p-384", "secg/secp384r1"}, {"p384", "secg/secp384r1"}, {"secp384r1", "secg/secp384r1"},
+		{"p-521", "secg/secp521r1"}, {"p521", "secg/secp521r1"}, {"secp521r1", "secg/secp521r1"},
+		{"brainpoolp256r1", "brainpool/brainpoolP256r1"}, {"brainpoolp384r1", "brainpool/brainpoolP384r1"}, {"brainpoolp512r1", "brainpool/brainpoolP512r1"},
+		{"x25519", "other/Curve25519"}, {"curve25519", "other/Curve25519"}, {"ed25519", "other/Ed25519"},
+		{"x448", "other/Curve448"}, {"ed448", "other/Ed448"},
 	} {
 		if strings.Contains(l, c.match) {
 			return c.curve
