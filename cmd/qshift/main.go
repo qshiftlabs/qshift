@@ -163,6 +163,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
 	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	noIgnores := fs.Bool("no-default-ignores", false, "also scan test, vendor, node_modules and similar folders")
+	tests := fs.Bool("tests", false, "also scan test code; its findings are shown but not graded")
 	noGitignore := fs.Bool("no-gitignore", false, "also scan files and folders that .gitignore excludes")
 	noDeps := fs.Bool("no-dependencies", false, "do not read dependency manifests and lock files")
 	noSnippets := fs.Bool("no-snippets", false, "leave the source lines out of every output (for uploads that must not contain code)")
@@ -213,6 +214,9 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 			}
 			if !given["fail-on"] && cfg.FailOn != "" {
 				*failOn = cfg.FailOn
+			}
+			if !given["tests"] && cfg.Tests != nil {
+				*tests = *cfg.Tests
 			}
 			if !given["no-default-ignores"] && cfg.DefaultIgnores != nil {
 				*noIgnores = !*cfg.DefaultIgnores
@@ -296,7 +300,11 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	var ignoreDirs []string
-	if !*noIgnores {
+	if *noIgnores {
+		*tests = false
+	} else if *tests {
+		ignoreDirs = source.OtherIgnoreDirs
+	} else {
 		ignoreDirs = source.DefaultIgnoreDirs
 	}
 	//one walk for the three scans
@@ -305,8 +313,8 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
-	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn})
-	findings = append(findings, source.ConfigAlgorithms(list, source.Options{NoDefaultIgnores: *noIgnores, OnSkip: onSkip})...)
+	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn})
+	findings = append(findings, source.ConfigAlgorithms(list, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip})...)
 	keyFindings, keyFiles := keyfiles.ScanFiles(list, keyfiles.Options{OnSkip: onSkip})
 	findings = append(findings, keyFindings...)
 	files += keyFiles
@@ -319,6 +327,13 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		deps.MarkUsage(depFindings, list, onSkip)
 		findings = append(findings, depFindings...)
 		files += depFiles
+	}
+	if *tests {
+		for i := range findings {
+			if f := &findings[i]; !f.Suppressed && f.Location.Path != "" && source.IsTestPath(f.Location.Path) {
+				f.Suppressed, f.SuppressReason = true, source.TestReason
+			}
+		}
 	}
 	source.SortFindings(findings)
 	res.Findings = findings

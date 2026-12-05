@@ -206,15 +206,38 @@ func IsTestFile(name string) bool {
 	return false
 }
 
-// DefaultIgnoreDirs are skipped unless Options.NoDefaultIgnores is set.
-var DefaultIgnoreDirs = []string{
-	".git", ".hg", ".svn", "node_modules", "vendor", "third_party",
-	"test", "tests", "__tests__", "testdata", "testsuite", "fixtures", "__fixtures__", "test-fixtures", "__pycache__",
+// TestDirs are the test folders among DefaultIgnoreDirs; "*tests" matches by suffix (jstests, mysql-test,
+// Foo.Tests, foo_test).
+var TestDirs = []string{"test", "tests", "__tests__", "testdata", "testsuite", "fixtures", "__fixtures__", "test-fixtures",
+	"*tests", "*-test", "*_test", "*.test"}
+
+// OtherIgnoreDirs are the folders skipped by default that hold no project code: tools, dependencies, builds.
+var OtherIgnoreDirs = []string{
+	".git", ".hg", ".svn", "node_modules", "vendor", "third_party", "__pycache__",
 	".venv", "venv", "obj", "dist", "build", ".wrangler", "thirdparty", "3rdparty", "third-party",
-	//test folders by suffix: jstests, mysql-test, Foo.Tests, foo_test
-	"*tests", "*-test", "*_test", "*.test",
 	//bundled release copies: curl-8.23.0, boost_1_92_0
 	walk.VersionedDirs,
+}
+
+// DefaultIgnoreDirs are skipped unless Options.NoDefaultIgnores is set.
+var DefaultIgnoreDirs = append(append([]string{}, OtherIgnoreDirs...), TestDirs...)
+
+// TestReason marks findings in test code when test code is scanned with --tests: shown, not graded.
+const TestReason = "test code: shown, not graded"
+
+// IsTestPath reports whether a slash path relative to the scan root is test code: a file in a test
+// folder, or a test file by its name.
+func IsTestPath(rel string) bool {
+	parts := strings.Split(rel, "/")
+	for _, d := range parts[:len(parts)-1] {
+		d = strings.ToLower(d)
+		for _, t := range TestDirs {
+			if t == d || strings.HasPrefix(t, "*") && strings.HasSuffix(d, t[1:]) {
+				return true
+			}
+		}
+	}
+	return IsTestFile(parts[len(parts)-1])
 }
 
 const (
@@ -232,7 +255,9 @@ var suppressRe = regexp.MustCompile(`qshift:ignore\s+([A-Za-z0-9*][A-Za-z0-9_*.,
 // Options control a source scan.
 type Options struct {
 	NoDefaultIgnores bool
-	IgnoreDirs       []string
+	// Tests scans test files too (their findings are marked with TestReason by the caller)
+	Tests      bool
+	IgnoreDirs []string
 	// Exclude skips files and folders by their slash path relative to the root
 	Exclude func(rel string, dir bool) bool
 	// OnSkip is told about folders and files left out because they cannot be read or are too big
@@ -278,7 +303,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 				scripts[f.Rel] = lang
 			}
 		}
-		if lang == "" || hasIgnoredSuffix(name) || (!opts.NoDefaultIgnores && IsTestFile(name)) || len(set.ForLanguage(lang)) == 0 {
+		if lang == "" || hasIgnoredSuffix(name) || (!opts.NoDefaultIgnores && !opts.Tests && IsTestFile(name)) || len(set.ForLanguage(lang)) == 0 {
 			continue
 		}
 		wanted = append(wanted, f)

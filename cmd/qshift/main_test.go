@@ -483,3 +483,40 @@ func TestBaselineFailsOnlyOnNew(t *testing.T) {
 		t.Errorf("missing baseline: exit %d", c)
 	}
 }
+
+func TestScanTests(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"app/main.py":        "import hashlib\nhashlib.sha384(b'x')\n",
+		"tests/test_main.py": "import hashlib\nhashlib.md5(b'x')\n",
+		"pkg/util_test.go":   "package pkg\nimport \"crypto/md5\"\nvar _ = md5.Sum(nil)\n",
+	})
+	scan := func(args ...string) scanOut {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := run(append([]string{"scan", dir, "--format", "json"}, args...), &out, &errOut); code != exitOK {
+			t.Fatalf("exit %d: %s", code, errOut.String())
+		}
+		var res scanOut
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := scan(); len(res.Findings) != 0 {
+		t.Errorf("default scan reads test code: %+v", res.Findings)
+	}
+	res := scan("--tests")
+	if res.Grade != "A+" || len(res.Findings) != 2 {
+		t.Fatalf("--tests: grade %s, findings %+v", res.Grade, res.Findings)
+	}
+	for _, f := range res.Findings {
+		if !f.Suppressed {
+			t.Errorf("%s in test code is graded", f.Location.Path)
+		}
+	}
+	//no default ignores: test code counts like any other code
+	if res := scan("--no-default-ignores", "--tests"); res.Grade != "D" {
+		t.Errorf("--no-default-ignores grade %s, want D", res.Grade)
+	}
+}

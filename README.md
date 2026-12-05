@@ -21,6 +21,7 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
   --baseline FILE                  # findings in FILE do not count for --fail-on: CI fails only on new ones
   --rules ./my-rules               # extra YAML rules
   --no-gitignore                   # also scan what .gitignore excludes (build output, bundles, caches)
+  --tests                          # also scan test code (the test folders and files below); its findings are shown, marked "test code", but not graded
   --no-default-ignores             # also scan test and fixture folders and files (*_test.go, test_*.py, *.spec.ts, folders named test, tests or ending in tests, -test or _test, bundled release copies such as curl-8.23.0, ...), vendor, third_party, node_modules
   --no-dependencies                # skip dependency manifests and lock files
   --no-snippets                    # leave the lines of code out of every report and upload
@@ -228,6 +229,7 @@ Levels: `medium` for a version that cannot do the migration yet (for example `cr
 ```yaml
 profile: cnsa2          # or nist, eu
 fail-on: high           # exit 1 at this level or worse
+tests: false            # true also scans test code: shown, not graded
 default-ignores: true   # false also scans test, vendor and similar folders
 gitignore: true         # false also scans what .gitignore files exclude
 snippets: true          # false leaves the lines of code out of every report and upload

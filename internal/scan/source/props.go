@@ -41,7 +41,7 @@ func ConfigAlgorithms(list []walk.File, opts Options) []model.Finding {
 		ext := strings.ToLower(path.Ext(f.Rel))
 		if ext == ".properties" {
 			props = append(props, f)
-		} else if jvmExts[ext] && (opts.NoDefaultIgnores || !IsTestFile(f.Entry.Name())) {
+		} else if jvmExts[ext] && (opts.NoDefaultIgnores || opts.Tests || !IsTestFile(f.Entry.Name())) {
 			code = append(code, f)
 		}
 	}
