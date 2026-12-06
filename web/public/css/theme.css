@@ -897,3 +897,16 @@ section.panel:has(>.pack-defs){margin-bottom:16px}
 .sv-sofar-big{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:0 0 12px}
 .sv-sofar-big b{font:600 34px "JetBrains Mono",ui-monospace,monospace;color:var(--ok)}
 .sv-sofar-big span{color:var(--muted)}
+@media (max-width:760px){
+  .strip a.d{background:none;padding:14px 28px 16px 0;position:relative}
+  .strip a.d::after{content:"";position:absolute;right:6px;top:50%;width:9px;height:9px;border-top:2px solid var(--link);border-right:2px solid var(--link);transform:translateY(-50%) rotate(45deg)}
+  .strip a.d span{display:block;margin-top:2px}
+}
+/* grade per profile on a check result */
+.pgrades{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.pgrades>span{width:100%}
+.pgrades a:not(.muted){display:inline-flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:8px;color:var(--text);font-size:12.5px}
+.pgrades a:not(.muted):hover{text-decoration:none;border-color:var(--line2)}
+.pgrades a[aria-current]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.pgrades a.muted{margin-left:auto}
+.live-home .figs .of.sub{display:block;margin:4px 0 0;font-size:13px;font-family:inherit}

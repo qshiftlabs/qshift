@@ -574,6 +574,12 @@ describe("free server check", () => {
     expect(again.id).toBe(j.id);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(((await (await req(`/api/v1/checks/${j.id}`)).json()) as { grade: string }).grade).toBe("F");
+    const both = (await (await req(`/api/v1/checks/${j.id}?profile=nist`)).json()) as { profile: string; grades: Record<string, string> };
+    expect(both.profile).toBe("nist");
+    expect(Object.keys(both.grades)).toEqual(["cnsa2", "nist", "eu"]);
+    const nistPage = await (await req(`/check/${j.id}?profile=nist`)).text();
+    expect(nistPage).toContain("Same answer, graded against");
+    expect(nistPage).toMatch(/href="\/check\/[0-9a-f-]{36}\?profile=nist" aria-current="true"/);
     expect((await req("/api/v1/checks/00000000-0000-0000-0000-000000000000")).status).toBe(404);
     expect((await req("/api/v1/check")).status).toBe(400);
     const bad = await req("/api/v1/check?target=example.org:9999");

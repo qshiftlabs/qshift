@@ -1,8 +1,8 @@
 import { html } from "hono/html";
 import { perIpPerHour, type CheckFinding, type CheckView } from "../lib/check";
-import { countFindings, gradeOf, gradeReason, nextStep, plural, profileNames } from "../lib/grade";
+import { countFindings, gradeOf, gradeReason, nextStep, plural, profileNames, profiles } from "../lib/grade";
 import { bucketOf, bucketText, plainFor, setupFor, type Bucket, type Plain, type Setup, type Step } from "../lib/guide";
-import { ago, keepEnd, levelLabel, page, type H } from "./layout";
+import { ago, gradePill, keepEnd, levelLabel, page, type H } from "./layout";
 import { methodBlock, pageIntro } from "./parts";
 import { footer, publicBar } from "./public";
 import { contactEmail } from "./legal";
@@ -223,7 +223,7 @@ export function checkResultPage(c: CheckView, appUrl: string, now = Date.now()):
     <div class="counts four">${order.map(
       (b) => html`<a class="c-${b}" href="#${b}"><b class="num">${itemsOf(buckets[b]).length}</b><span>${bucketText[b].tile}</span></a>`,
     )}</div>
-    <p class="muted small scale">A+: nothing to fix and everything at ${profileNames[c.profile]} strength. A: nothing quantum-vulnerable or weak left to fix today. B: protected, below ${profileNames[c.profile]} in several places. C: fixable quantum risk. D: weak today. F: weak today on the live server.</p>
+    <div class="pgrades"><span class="muted small">Same answer, graded against</span>${profiles.map((p) => html`<a href="/check/${c.id}${p === "cnsa2" ? "" : `?profile=${p}`}"${p === c.profile ? html` aria-current="true"` : ""}>${c.grades[p] ? gradePill(c.grades[p]!) : html`<span class="pill">-</span>`}<span>${profileNames[p]}</span></a>`)}<a class="muted small" href="/faq#grades">What the grades mean</a></div>
   </section>
   ${serverDetails(c)}
 </div>

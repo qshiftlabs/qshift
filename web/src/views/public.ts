@@ -63,6 +63,7 @@ export interface HomeLive {
   projects: { total: number; graded: number; ready: number; weak: number };
   sites: { month: string; checked: number; pq: number; done: boolean } | null;
   next: { when: string; place: string; days: number } | null;
+  deadlines: { count: number; places: number };
 }
 
 /** what the research pages show right now, in one row */
@@ -74,11 +75,12 @@ function liveRow(l: HomeLive): H {
   }
   if (l.sites?.done) list.push({ label: `top websites with post-quantum key exchange, ${l.sites.month}`, value: html`${l.sites.pq}<span class="of"> of ${l.sites.checked}</span>`, tone: "good" });
   else if (l.sites?.checked) list.push({ label: `top websites with post-quantum key exchange so far, ${l.sites.month} run`, value: html`${l.sites.pq}<span class="of"> of ${l.sites.checked}</span>`, tone: "good" });
-  if (l.next) list.push({ label: "days to the next post-quantum deadline", value: html`${l.next.days}<span class="of"> ${l.next.place}, ${l.next.when}</span>`, tone: "warn" });
+  if (l.next) list.push({ label: "days to the next post-quantum deadline", value: html`${l.next.days}<span class="of sub">${l.next.place}, ${l.next.when}</span>`, tone: "warn" });
+  if (list.length === 3) list.push({ label: "post-quantum deadlines tracked", value: html`${l.deadlines.count}<span class="of"> in ${l.deadlines.places} places</span>` });
   if (!list.length) return html``;
   return html`<section class="wrap live-home" aria-labelledby="live-h">
   <div class="live-head"><h2 id="live-h">What the scanner sees right now</h2><span class="muted small">from the <a href="/open-source">tracker</a>, <a href="/top-sites">top websites</a> and <a href="/deadlines">deadlines</a></span></div>
-  ${figs(list, list.length >= 4 ? 4 : list.length === 3 ? 3 : 2)}
+  ${figs(list.slice(0, 4), list.length >= 4 ? 4 : 2)}
 </section>`;
 }
 

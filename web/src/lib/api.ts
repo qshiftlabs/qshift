@@ -15,6 +15,7 @@ export function checkJson(v: CheckView, appUrl: string) {
     profile: v.profile,
     checkedAt: new Date(v.createdAt).toISOString(),
     grade: v.grade,
+    grades: v.grades,
     error: v.error,
     ...countsJson(v.counts),
     nextStep: v.next,

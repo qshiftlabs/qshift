@@ -9,6 +9,7 @@ import { asAssurance, publicKeys, revocationList, verifyEnvelope } from "../lib/
 import { codePage, verifyPage, type CodeScan, type VerifyScan } from "../views/verify";
 import { checkoutConfig } from "../lib/billing";
 import { CheckError, loadCheck, runCheck } from "../lib/check";
+import { parseProfile } from "../lib/grade";
 import { parseCheckCode } from "../lib/crypto";
 import { checkPage, checkResultPage } from "../views/check";
 import { followActionPage, homePage, messagePage, pricingPage, type HomeLive } from "../views/public";
@@ -43,6 +44,7 @@ export function homeLive(entries: Awaited<ReturnType<typeof loadTracker>>, surve
         ? { month: monthText(survey.running.month), checked: survey.partial?.all.checked ?? 0, pq: survey.partial?.all.pq ?? 0, done: false }
         : null,
     next: next ? { when: whenText(next.date), place: next.jurisdiction, days: daysLeft(next.date, now) } : null,
+    deadlines: { count: deadlines.length, places: new Set(deadlines.filter((d) => d.kind !== "vendor goal").map((d) => d.jurisdiction)).size },
   };
 }
 
@@ -214,7 +216,7 @@ publicRoutes.get("/api/v1/check", async (c) => {
 
 publicRoutes.get("/api/v1/checks/:id{[0-9a-f-]{36}}", async (c) => {
   c.header("Access-Control-Allow-Origin", "*");
-  const v = await loadCheck(c.env, c.req.param("id"));
+  const v = await loadCheck(c.env, c.req.param("id"), parseProfile(c.req.query("profile") ?? "") ?? undefined);
   if (!v) return c.json({ error: "no such check", docs: `${siteUrl}/api` }, 404);
   return c.json({ docs: `${siteUrl}/api`, ...checkJson(v, c.env.APP_URL) });
 });
@@ -308,7 +310,7 @@ publicRoutes.post("/check", async (c) => {
   }
 });
 publicRoutes.get("/check/:id{[0-9a-f-]{36}}", async (c) => {
-  const v = await loadCheck(c.env, c.req.param("id"));
+  const v = await loadCheck(c.env, c.req.param("id"), parseProfile(c.req.query("profile") ?? "") ?? undefined);
   if (!v) return c.notFound();
   c.header("X-Robots-Tag", "noindex");
   return c.html(checkResultPage(v, c.env.APP_URL.replace(/\/$/, "")));

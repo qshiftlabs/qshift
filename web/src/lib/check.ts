@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import { isDev } from "../env";
 import { newId, sha256, visitorKey } from "./crypto";
 import { addressEntries, hostOptedOut, loadOptouts, optedOutText } from "./optout";
-import { countFindings, gradeOf, levelFor, levels, nextStep, parseProfile, ruleLevel, type Counts, type Grade, type Level, type Profile } from "./grade";
+import { countFindings, gradeOf, levelFor, levels, nextStep, parseProfile, profiles, ruleLevel, type Counts, type Grade, type Level, type Profile } from "./grade";
 
 export const checkPorts = ["443", "8443", "22", "25", "587", "465", "143", "993", "110", "995"];
 /** mail ports that start in plain text and switch to TLS with STARTTLS */
@@ -83,6 +83,8 @@ export interface CheckView {
   next: string;
   findings: CheckFinding[];
   endpoint: Record<string, unknown> | null;
+  /** the grade of the same answer against each profile */
+  grades: Record<Profile, Grade | null>;
 }
 
 interface ProbeResult {
@@ -91,9 +93,10 @@ interface ProbeResult {
   endpoints?: Record<string, unknown>[];
 }
 
-/** keeps the fields the page shows; levels are set again for the profile, like uploads */
-export function toView(row: { id: string; target: string; profile: string; created_at: number; error: string | null; result: string | null }): CheckView {
-  const profile = parseProfile(row.profile) ?? "cnsa2";
+type CheckRow = { id: string; target: string; profile: string; created_at: number; error: string | null; result: string | null };
+
+/** findings of the stored answer with levels set for one profile */
+function findingsFor(row: CheckRow, profile: Profile): { findings: CheckFinding[]; endpoint: Record<string, unknown> | null } {
   const findings: CheckFinding[] = [];
   let endpoint: Record<string, unknown> | null = null;
   if (row.result) {
@@ -113,7 +116,19 @@ export function toView(row: { id: string; target: string; profile: string; creat
     endpoint = r.endpoints?.[0] ?? null;
   }
   findings.sort((a, b) => levels.indexOf(a.level) - levels.indexOf(b.level));
-  const counts = countFindings(findings.map((f) => ({ level: f.level, endpoint: f.endpoint, suppressed: false, waitingOn: f.waitingOn })));
+  return { findings, endpoint };
+}
+
+const countsOf = (findings: CheckFinding[]) => countFindings(findings.map((f) => ({ level: f.level, endpoint: f.endpoint, suppressed: false, waitingOn: f.waitingOn })));
+
+/** keeps the fields the page shows; levels are set again for the profile, like uploads; as = show it against another profile */
+export function toView(row: CheckRow, as?: Profile): CheckView {
+  const profile = as ?? parseProfile(row.profile) ?? "cnsa2";
+  const { findings, endpoint } = findingsFor(row, profile);
+  const counts = countsOf(findings);
+  const grades = Object.fromEntries(
+    profiles.map((p) => [p, row.error ? null : p === profile ? gradeOf(counts) : gradeOf(countsOf(findingsFor(row, p).findings))]),
+  ) as Record<Profile, Grade | null>;
   return {
     id: row.id,
     target: row.target,
@@ -125,6 +140,7 @@ export function toView(row: { id: string; target: string; profile: string; creat
     next: nextStep(counts, profile),
     findings,
     endpoint,
+    grades,
   };
 }
 
@@ -213,10 +229,10 @@ export async function probe(env: Env, key: string, profile: Profile, optouts?: s
   }
 }
 
-export async function loadCheck(env: Env, id: string): Promise<CheckView | null> {
+export async function loadCheck(env: Env, id: string, as?: Profile): Promise<CheckView | null> {
   //pending and failed rows only exist for the limits
   const row = await env.DB.prepare("SELECT id, target, profile, created_at, error, result FROM checks WHERE id = ? AND (error IS NULL OR (error != 'pending' AND error NOT LIKE 'failed:%'))")
     .bind(id)
     .first<{ id: string; target: string; profile: string; created_at: number; error: string | null; result: string | null }>();
-  return row ? toView(row) : null;
+  return row ? toView(row, as) : null;
 }
