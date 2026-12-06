@@ -241,6 +241,8 @@ const pageNames: Record<string, string> = {
   "/verify": "Check a code",
   "/login": "Sign in",
   "/v/repo": "Public repository pages",
+  "/api": "API and badges",
+  "/faq": "Questions",
 };
 
 function countTable(rows: { key: string; n: number }[], head: string, name: (k: string) => string, empty: string): H {
@@ -267,6 +269,7 @@ export function visitorsView(c: Ctx, s: StatsSummary): H {
   ${kpi("Codes and public pages looked at", t.verify, "")}
   ${kpi("Statements downloaded", t.statement, "")}
   ${kpi("Badges shown", t.badge, "on other sites")}
+  ${kpi("API calls", t.api, "coins and open-source projects")}
 </div>
 <section class="panel sec"><div class="head"><h2>Visitors per day</h2><div class="legend"><span><i></i>Weekdays</span><span><i class="wk"></i>Weekend</span></div></div>${chart(s.visitorDays, "visitor", "visitors")}</section>
 <div class="cols even">

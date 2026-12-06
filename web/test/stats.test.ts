@@ -19,6 +19,9 @@ describe("visitor counts", () => {
     expect(pageKey("/app/settings")).toBe("");
     expect(pageKey("/admin")).toBe("");
     expect(pageKey("/wp-login.php")).toBe("");
+    expect(pageKey("/api")).toBe("/api");
+    expect(pageKey("/faq")).toBe("/faq");
+    expect(pageKey("/api/v1/coins")).toBe("");
   });
 
   it("knows bots and events", () => {
@@ -27,6 +30,8 @@ describe("visitor counts", () => {
     expect(isBot("")).toBe(true);
     expect(isBot(browser)).toBe(false);
     expect(eventOf("POST", "/check", new URLSearchParams(), 303)).toBe("check");
+    expect(eventOf("GET", "/api/v1/coins/BTC", new URLSearchParams(), 200)).toBe("api");
+    expect(eventOf("GET", "/coins/BTC/badge.svg", new URLSearchParams(), 200)).toBe("badge");
     expect(eventOf("POST", "/check", new URLSearchParams(), 200)).toBe("");
     expect(eventOf("GET", "/app/report", new URLSearchParams(), 200)).toBe("report");
     expect(eventOf("GET", "/verify", new URLSearchParams("code=QS-AAAA-BBBB"), 200)).toBe("verify");

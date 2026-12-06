@@ -3,27 +3,28 @@ import { dayMs } from "./admin";
 import { sha256 } from "./crypto";
 
 /** counted events besides page views and visitors */
-export type StatName = "check" | "report" | "verify" | "statement" | "badge";
+export type StatName = "check" | "report" | "verify" | "statement" | "badge" | "api";
 
 const bots = /bot|crawl|spider|slurp|curl|wget|python|go-http|java\/|okhttp|axios|node-fetch|undici|headless|lighthouse|monitor|uptime|preview|facebookexternalhit|embedly|whatsapp|telegram|discord|slack|vercel|scan|loadcheck/i;
 export const isBot = (ua: string) => !ua || bots.test(ua);
 
 /** page name to count views under; dynamic pages are grouped, private ones are not counted */
 export function pageKey(path: string): string {
-  if (/^\/(app|admin|api|auth|dev|badge|\.well-known)(\/|$)/.test(path)) return "";
+  if (/^\/(app|admin|auth|dev|badge|\.well-known)(\/|$)/.test(path) || path.startsWith("/api/")) return "";
   if (/^\/check\/[0-9a-f-]{36}$/.test(path)) return "/check/result";
   if (path.startsWith("/v/")) return "/v/repo";
-  return ["/", "/check", "/pricing", "/contact", "/privacy", "/terms", "/refunds", "/verify", "/login", "/open-source", "/top-sites"].includes(path) ? path : path.startsWith("/open-source/") ? "/open-source/*" : "";
+  return ["/", "/check", "/pricing", "/contact", "/privacy", "/terms", "/refunds", "/verify", "/login", "/open-source", "/top-sites", "/api", "/faq"].includes(path) ? path : path.startsWith("/open-source/") ? "/open-source/*" : "";
 }
 
-/** what else a request stands for: a run server check, an opened report, a looked up code, a downloaded statement, a badge shown */
+/** what else a request stands for: a run server check, an opened report, a looked up code, a downloaded statement, a badge shown, an API call */
 export function eventOf(method: string, path: string, query: URLSearchParams, status: number): StatName | "" {
   if (method === "POST" && path === "/check" && status === 303) return "check";
   if (method !== "GET" || status !== 200) return "";
   if (path === "/app/report") return "report";
   if ((path === "/verify" && query.get("code")) || path.startsWith("/v/")) return "verify";
   if (/^\/app\/repos\/[^/]+\/statement\.json$/.test(path)) return "statement";
-  if (path.startsWith("/badge/")) return "badge";
+  if (path.startsWith("/badge/") || path.endsWith("/badge.svg")) return "badge";
+  if (path.startsWith("/api/v1/")) return "api";
   return "";
 }
 
@@ -89,7 +90,7 @@ export async function statsSummary(env: Env, now = Date.now(), days = 28): Promi
     env.DB.prepare("SELECT key, SUM(n) AS n FROM stat_counts WHERE name = 'ref' AND day > ? GROUP BY key ORDER BY n DESC LIMIT 10").bind(today - 7 * dayMs),
   ]);
   const zero = (): Totals => ({ today: 0, week: 0, month: 0 });
-  const totals = { views: zero(), visitors: zero(), check: zero(), report: zero(), verify: zero(), statement: zero(), badge: zero() };
+  const totals = { views: zero(), visitors: zero(), check: zero(), report: zero(), verify: zero(), statement: zero(), badge: zero(), api: zero() };
   for (const r of sums?.results ?? []) {
     if (r.name && r.name in totals) totals[r.name as keyof typeof totals] = { today: r.t ?? 0, week: r.w ?? 0, month: r.m ?? 0 };
   }
