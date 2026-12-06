@@ -27,12 +27,12 @@ export interface ServerItem extends ServerRow {
 const contact = html`<a href="mailto:hello@qshiftlabs.com">hello@qshiftlabs.com</a>`;
 
 export function teamList(): H {
-  return html`<ul class="team-list">
-  <li>A customer pack: readiness report, migration plan, crypto inventory (CBOM) and draft questionnaire answers in one download</li>
-  <li>Up to ${maxMembers} people in the workspace</li>
-  <li>A daily check of up to ${maxServers} servers, with a mail to everyone when something gets worse</li>
-  <li>$${teamPrice} a month for the whole workspace, billed through Paddle</li>
-</ul>`;
+  return html`<dl class="feat">
+  <div><dt>Customer pack</dt><dd>Readiness report, migration plan, crypto inventory (CBOM) and draft questionnaire answers in one download</dd></div>
+  <div><dt>Servers</dt><dd>A daily check of up to ${maxServers} servers, with a mail to everyone when something gets worse</dd></div>
+  <div><dt>People</dt><dd>Up to ${maxMembers} people in the workspace</dd></div>
+  <div><dt>Price</dt><dd><b class="feat-price">$${teamPrice}</b> a month for the whole workspace, billed through Paddle</dd></div>
+</dl>`;
 }
 
 /** the upgrade button with Paddle.js; only the owner pays, and without Paddle settings there is no button at all */

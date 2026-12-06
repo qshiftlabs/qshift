@@ -847,3 +847,18 @@ table.compare td .tag{margin-left:6px;font-size:10.5px}
 .fgroup-body .finding .what code{font-size:12.5px}
 .fgroup-body .finding .body{padding-left:4px}
 @media (max-width:760px){.fgroup>summary,.finding summary{grid-template-columns:minmax(0,1fr) auto}.fgroup>summary .lv,.finding summary .lv{grid-column:1/-1}.finding .body{padding-left:4px}}
+/* team features */
+.feat{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:14px 0 18px}
+.feat div{background:var(--panel);padding:14px 16px}
+.feat dt{font:11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--muted);margin-bottom:4px}
+.feat dd{margin:0;font-size:13.5px;line-height:1.5}
+.feat-price{font:600 20px "JetBrains Mono",ui-monospace,monospace;margin-right:4px}
+@media (max-width:640px){.feat{grid-template-columns:minmax(0,1fr)}}
+/* report */
+.report .figs{margin:6px 0 14px}
+.report .figs dd{font-size:26px}
+.rep-dates{display:grid;grid-template-columns:120px minmax(0,1fr);margin:0}
+.rep-dates dt{font:600 12.5px "JetBrains Mono",ui-monospace,monospace;padding:9px 0;border-top:1px solid var(--line)}
+.rep-dates dd{margin:0;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px}
+.rep-grades td:first-child{width:44px}
+@media print{.report .figs dd{color:#000!important}.feat div{background:#fff}}

@@ -2,7 +2,7 @@ import { html, raw } from "hono/html";
 import deadlines from "../../../deadlines/milestones.json";
 import type { User, Workspace } from "../env";
 import { badgeDays, dayMs } from "../lib/admin";
-import { grades, nextStep, plural, profileNames, purposeNote, purposeOf, waits, type Counts, type Grade, type Level, type Profile } from "../lib/grade";
+import { gradeMeaning, grades, nextStep, plural, profileNames, purposeNote, purposeOf, waits, type Counts, type Grade, type Level, type Profile } from "../lib/grade";
 import { safeDocUrl } from "../lib/ingest";
 import type { FindingRow, Overview, RepoSummary, ScanRow } from "../lib/queries";
 import { asAssurance } from "../lib/attest";
@@ -10,6 +10,7 @@ import { verifiedWorkflow, verifiedWorkflowTag } from "../lib/github";
 import type { Checkout, Subscription } from "../lib/billing";
 import { peopleSection, planSection, workspacesSection, type InviteRow, type MemberRow } from "./team";
 import { ago, appShell, capital, findingTitle, fmtDate, gradePill, gradeSpark, keepEnd, levelLabel, levelOrder, type H, type NavItem } from "./layout";
+import { figs } from "./parts";
 
 export const appNav: NavItem[] = [
   { href: "/app", label: "Overview" },
@@ -468,17 +469,19 @@ export function reportView(c: Ctx, o: Overview, now = Date.now()): H {
 <article class="panel report">
   <header><div><h2>Post-quantum readiness report</h2><p>${c.ws.name}, ${fmtDate(now)}</p></div><div class="gletter small">${o.grade ?? "-"}</div></header>
   <h3>Summary</h3>
-  <p>${o.repos.length} ${plural(o.repos.length, "repository", "repositories")} scanned with qshift and graded against ${against}. Current findings: ${o.totals.high} weak today, ${o.totals.critical} quantum-vulnerable (public-key crypto a future quantum computer could break), ${o.totals.medium} below the profile, ${o.totals.info} ${plural(o.totals.info, "note", "notes")}, ${o.totals.ok} ready.${o.totals.waiting
+  ${figs([{ label: "weak today", value: o.totals.high, tone: o.totals.high ? "bad" : undefined }, { label: "quantum-vulnerable", value: o.totals.critical, tone: o.totals.critical ? "warn" : undefined }, { label: "below the profile", value: o.totals.medium }, { label: "ready", value: o.totals.ok, tone: o.totals.ok ? "good" : undefined }], 4)}
+  <p>${o.repos.length} ${plural(o.repos.length, "repository", "repositories")} scanned with qshift and graded against ${against}. Quantum-vulnerable means public-key cryptography a future quantum computer could break; weak today means it can be attacked now.${o.totals.info ? ` Plus ${o.totals.info} ${plural(o.totals.info, "note", "notes")} that do not change the grade.` : ""}${o.totals.waiting
     ? ` ${o.totals.waiting} more ${plural(o.totals.waiting, "item is", "items are")} quantum-vulnerable but ${plural(o.totals.waiting, "waits", "wait")} on others, for example public certificate authorities, and ${plural(o.totals.waiting, "does", "do")} not lower the grade.`
     : ""}</p>
   <h3>Repositories</h3>
-  <table><thead><tr><th scope="col">Repository</th><th scope="col">Grade</th><th scope="col">${levelLabel.high}</th><th scope="col">${levelLabel.critical}</th><th scope="col">Last scan</th></tr></thead><tbody>
-  ${o.repos.map((r) => html`<tr><td>${r.name}</td><td>${r.last?.grade ?? "-"}</td><td class="num${r.last?.high ? " t-high" : " t-zero"}">${r.last?.high ?? 0}</td><td class="num${r.last?.critical ? " t-crit" : " t-zero"}">${r.last?.critical ?? 0}</td><td>${r.last ? fmtDate(r.last.created_at) : "-"}</td></tr>`)}
+  <table class="dash"><thead><tr><th scope="col">Grade</th><th scope="col">Repository</th><th scope="col" class="num">${levelLabel.high}</th><th scope="col" class="num">${levelLabel.critical}</th><th scope="col">Last scan</th></tr></thead><tbody>
+  ${o.repos.map((r) => html`<tr><td>${r.last ? gradePill(r.last.grade) : html`<span class="pill">-</span>`}</td><td><b>${r.name}</b></td><td class="num${r.last?.high ? " t-high" : " t-zero"}">${r.last?.high ?? 0}</td><td class="num${r.last?.critical ? " t-crit" : " t-zero"}">${r.last?.critical ?? 0}</td><td>${r.last ? fmtDate(r.last.created_at) : "-"}</td></tr>`)}
   </tbody></table>
   <h3>CNSA 2.0 and NIST dates</h3>
-  <ul>${deadlines.milestones.map((m) => html`<li><b>${m.label}</b>: ${m.text} (${m.source})</li>`)}</ul>
+  <dl class="rep-dates">${deadlines.milestones.map((m) => html`<dt>${m.label}</dt><dd>${m.text} <span class="muted">${m.source}</span></dd>`)}</dl>
   <h3>Grades</h3>
-  <p>A+: nothing quantum-vulnerable or weak left to fix today, and everything at the strength of the profile. A: the same, with one to three findings below the profile. B: the same, but more than three below the profile. C: quantum-vulnerable public-key crypto still in use. D: crypto that is weak today in use. F: weak settings on a live server. Quantum-vulnerable items that nobody can fix yet, because they wait on others, do not lower the grade and are counted apart.</p>
+  <table class="compact rep-grades"><tbody>${grades.map((g) => html`<tr><td>${gradePill(g)}</td><td>${gradeMeaning[g]}</td></tr>`)}</tbody></table>
+  <p class="small muted">Quantum-vulnerable items that nobody can fix yet, because they wait on others, do not lower the grade and are counted apart.</p>
   <h3>Scope and limitations</h3>
   <p class="small">This report lists what the qshift scanner found in the repositories named above on the dates shown. A scanner reports what it finds; it cannot prove that no other cryptography is in use. Findings marked as ignored in code are listed in the dashboard with their reason. It is the result of an automated scan, not an audit by a third party, and does not imply approval by any government agency.</p>
 </article>`,
