@@ -40,7 +40,7 @@ const faqs = (): Faq[] => [
   {
     id: "cnsa",
     q: "Why CNSA 2.0? Is that not too strict?",
-    a: html`<p>CNSA 2.0 is the strictest published profile (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384), with fixed dates, so it is a clear yardstick. For most software it is stricter than needed: ML-KEM-768, as browsers use it, counts as post-quantum but below that profile. The scanner also has <code>--profile nist</code> (any NIST standardized post-quantum algorithm is fine) and <code>--profile eu</code> (the ECCG agreed mechanisms). The <a href="/#deadlines">CNSA 2.0 dates</a> are on the home page.</p>`,
+    a: html`<p>CNSA 2.0 is the strictest published profile (ML-KEM-1024, ML-DSA-87, AES-256, SHA-384), with fixed dates, so it is a clear yardstick. For most software it is stricter than needed: ML-KEM-768, as browsers use it, counts as post-quantum but below that profile. The scanner also has <code>--profile nist</code> (any NIST standardized post-quantum algorithm is fine) and <code>--profile eu</code> (the ECCG agreed mechanisms). The <a href="/deadlines">deadlines page</a> has the CNSA 2.0 dates and those of the EU, the UK, Germany, France, Canada, Australia, Japan and others.</p>`,
   },
   {
     id: "accuracy",

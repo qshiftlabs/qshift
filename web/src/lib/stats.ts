@@ -13,7 +13,7 @@ export function pageKey(path: string): string {
   if (/^\/(app|admin|auth|dev|badge|\.well-known)(\/|$)/.test(path) || path.startsWith("/api/")) return "";
   if (/^\/check\/[0-9a-f-]{36}$/.test(path)) return "/check/result";
   if (path.startsWith("/v/")) return "/v/repo";
-  return ["/", "/check", "/pricing", "/contact", "/privacy", "/terms", "/refunds", "/verify", "/login", "/open-source", "/top-sites", "/api", "/faq", "/tools/handshake-size"].includes(path) ? path : path.startsWith("/open-source/") ? "/open-source/*" : "";
+  return ["/", "/check", "/pricing", "/contact", "/privacy", "/terms", "/refunds", "/verify", "/login", "/open-source", "/top-sites", "/api", "/faq", "/deadlines", "/tools/handshake-size"].includes(path) ? path : path.startsWith("/open-source/") ? "/open-source/*" : "";
 }
 
 /** what else a request stands for: a run server check, an opened report, a looked up code, a downloaded statement, a badge shown, an API call */

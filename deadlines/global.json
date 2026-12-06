@@ -1,0 +1,486 @@
+{
+ "comment": "Post-quantum dates by country and vendor for qshiftlabs.com/deadlines. Each item was checked against the linked primary source on the date in checked; the CNSA 2.0 and NIST items come from milestones.json.",
+ "checked": "2026-12-06",
+ "items": [
+  {
+   "date": "2027-03-19",
+   "jurisdiction": "United States",
+   "body": "The White House (President)",
+   "document": "Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks (signed 2026-06-22), Sec. 5(d)",
+   "kind": "requirement",
+   "scope": "Federal government action (CISA/NIST); the guidance itself is public",
+   "text": "DHS through CISA, working with NIST, must publish guidance on the minimum elements of a cryptographic bill of materials (CBOM) within 270 days of the order.",
+   "url": "https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/"
+  },
+  {
+   "date": "2030-12-31",
+   "jurisdiction": "United States",
+   "body": "The White House (President)",
+   "document": "Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks, Sec. 4(b)(ii)",
+   "kind": "requirement",
+   "scope": "Federal agencies only; excludes National Security Systems",
+   "text": "Federal agencies must move High Value Assets and high-impact systems to post-quantum key establishment.",
+   "url": "https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/"
+  },
+  {
+   "date": "2031-12-31",
+   "jurisdiction": "United States",
+   "body": "The White House (President)",
+   "document": "Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks, Sec. 4(b)(iii)",
+   "kind": "requirement",
+   "scope": "Federal agencies only; excludes National Security Systems",
+   "text": "Federal agencies must move High Value Assets and high-impact systems to post-quantum digital signatures.",
+   "url": "https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/"
+  },
+  {
+   "date": "2030-12-31",
+   "jurisdiction": "United States",
+   "body": "The White House (President) / FAR Council",
+   "document": "Executive Order 14412, Securing the Nation Against Advanced Cryptographic Attacks, Sec. 6(c)",
+   "kind": "requirement",
+   "scope": "Federal contractors, once the FAR rule is final (rulemaking pending)",
+   "text": "The FAR Council must propose a rule (due within 180 days, i.e. by 2026-12-19) requiring covered federal contractors to use NIST FIPS algorithms, including the post-quantum ones, by the end of 2030.",
+   "url": "https://www.whitehouse.gov/presidential-actions/2026/06/securing-the-nation-against-advanced-cryptographic-attacks/"
+  },
+  {
+   "date": "2026-10-22",
+   "jurisdiction": "United States",
+   "body": "Office of Management and Budget (OMB)",
+   "document": "Memorandum M-26-15, Execution of the Migration to Post-Quantum Cryptography (2026-06-24)",
+   "kind": "in effect",
+   "scope": "Federal agencies only; memo does not apply to national security systems",
+   "text": "Each federal agency had to send a post-quantum migration plan to OMB and ONCD within 120 days of the memo.",
+   "url": "https://www.whitehouse.gov/wp-content/uploads/2026/06/M-26-15-Execution-of-the-Migration-to-Post-Quantum-Cryptography.pdf"
+  },
+  {
+   "date": "2030-12-31",
+   "jurisdiction": "United States",
+   "body": "Office of Management and Budget (OMB)",
+   "document": "Memorandum M-26-15, Execution of the Migration to Post-Quantum Cryptography, Action One and Phase 3",
+   "kind": "requirement",
+   "scope": "Federal agencies only; excludes national security systems",
+   "text": "Agencies must run a prioritized migration aiming to remove as much quantum risk as feasible by end of 2030, with priority systems moved to post-quantum key establishment in 2028-2030.",
+   "url": "https://www.whitehouse.gov/wp-content/uploads/2026/06/M-26-15-Execution-of-the-Migration-to-Post-Quantum-Cryptography.pdf"
+  },
+  {
+   "date": "2035",
+   "jurisdiction": "United States",
+   "body": "Office of Management and Budget (OMB)",
+   "document": "Memorandum M-26-15, Execution of the Migration to Post-Quantum Cryptography, Phases 4 and 5",
+   "kind": "requirement",
+   "scope": "Federal agencies only; excludes national security systems",
+   "text": "Priority systems move to post-quantum signatures in 2031 (Phase 4) and all remaining systems complete migration by 2035 (Phase 5).",
+   "url": "https://www.whitehouse.gov/wp-content/uploads/2026/06/M-26-15-Execution-of-the-Migration-to-Post-Quantum-Cryptography.pdf"
+  },
+  {
+   "date": "2030-01-02",
+   "jurisdiction": "United States",
+   "body": "The White House (President)",
+   "document": "Executive Order 14306 (2025-06-06), amending EO 14144, Sec. 4(f)(ii) as amended",
+   "kind": "requirement",
+   "scope": "Federal agencies, both national security systems (NSA sets requirements) and other systems (OMB sets requirements)",
+   "text": "Federal agencies must support TLS 1.3 or a successor version as soon as practicable and no later than 2 January 2030.",
+   "url": "https://www.govinfo.gov/content/pkg/FR-2025-06-11/html/2025-10804.htm"
+  },
+  {
+   "date": "2035",
+   "jurisdiction": "United States",
+   "body": "The White House (President)",
+   "document": "National Security Memorandum 10 (NSM-10), 2022-05-04, Sec. 3(a)",
+   "kind": "recommendation",
+   "scope": "US federal government policy goal",
+   "text": "National goal of removing as much quantum risk as feasible from US government cryptographic systems by 2035.",
+   "url": "https://bidenwhitehouse.archives.gov/briefing-room/statements-releases/2022/05/04/national-security-memorandum-on-promoting-united-states-leadership-in-quantum-computing-while-mitigating-risks-to-vulnerable-cryptographic-systems"
+  },
+  {
+   "date": "2026-09-21",
+   "jurisdiction": "United States",
+   "body": "NIST and Canadian Centre for Cyber Security, Cryptographic Module Validation Program (CMVP)",
+   "document": "CMVP program page, FIPS 140-2 transition",
+   "kind": "in effect",
+   "scope": "US and Canadian federal agencies protecting controlled unclassified / designated information (and their vendors)",
+   "text": "FIPS 140-2 validated modules moved to the CMVP Historical list; agencies may keep them only in existing systems, and new purchases need FIPS 140-3 modules.",
+   "url": "https://csrc.nist.gov/projects/cryptographic-module-validation-program"
+  },
+  {
+   "date": "2026-12-02",
+   "jurisdiction": "United States",
+   "body": "National Security Agency (NSA)",
+   "document": "Cybersecurity advisory 'Immediate Actions to Push Toward Post-Quantum' (PP-26-4956), press release 2026-12-02",
+   "kind": "recommendation",
+   "scope": "National security systems",
+   "text": "NSA urges owners, operators and vendors of national security systems to speed up post-quantum migration now, listing six immediate actions (crypto inventory, TLS 1.3 with post-quantum or hybrid key exchange, post-quantum CAs, re-issued certificates and code signing, software updates, triage of systems that cannot be upgraded).",
+   "url": "https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/"
+  },
+  {
+   "date": "2026-12-31",
+   "jurisdiction": "European Union",
+   "body": "NIS Cooperation Group, EU PQC work stream (published by the European Commission)",
+   "document": "A Coordinated Implementation Roadmap for the Transition to Post-Quantum Cryptography, Part 1, v1.1 (dated 2025-06-11, published 2025-06-23)",
+   "kind": "recommendation",
+   "scope": "EU Member States (government level); not legally binding",
+   "text": "All Member States should have taken the 'First Steps', set up initial national post-quantum transition roadmaps, and started planning and pilots for high- and medium-risk use cases.",
+   "url": "https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography"
+  },
+  {
+   "date": "2030-12-31",
+   "jurisdiction": "European Union",
+   "body": "NIS Cooperation Group, EU PQC work stream",
+   "document": "A Coordinated Implementation Roadmap for the Transition to Post-Quantum Cryptography, Part 1, v1.1",
+   "kind": "recommendation",
+   "scope": "EU Member States; not legally binding",
+   "text": "Post-quantum migration of high-risk use cases complete, with post-quantum software and firmware upgrades on by default; quantum-vulnerable public-key mechanisms should not be used alone for high-risk use cases after this date.",
+   "url": "https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography"
+  },
+  {
+   "date": "2035-12-31",
+   "jurisdiction": "European Union",
+   "body": "NIS Cooperation Group, EU PQC work stream",
+   "document": "A Coordinated Implementation Roadmap for the Transition to Post-Quantum Cryptography, Part 1, v1.1",
+   "kind": "recommendation",
+   "scope": "EU Member States; not legally binding",
+   "text": "Post-quantum migration of medium-risk use cases complete, and low-risk use cases as far as feasible.",
+   "url": "https://digital-strategy.ec.europa.eu/en/library/coordinated-implementation-roadmap-transition-post-quantum-cryptography"
+  },
+  {
+   "date": "2030",
+   "jurisdiction": "Germany",
+   "body": "Federal Office for Information Security (BSI)",
+   "document": "Technical Guideline BSI TR-02102-1, Cryptographic Mechanisms: Recommendations and Key Lengths, version 2026-01 (2026-01-23), Sec. 2.1",
+   "kind": "recommendation",
+   "scope": "Technical guideline for everyone; referenced by German federal and regulated-sector requirements, not itself law",
+   "text": "For applications with very high protection needs, key agreement should move to post-quantum (hybrid) mechanisms by the end of 2030.",
+   "url": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile&v=10"
+  },
+  {
+   "date": "2031",
+   "jurisdiction": "Germany",
+   "body": "Federal Office for Information Security (BSI)",
+   "document": "Technical Guideline BSI TR-02102-1, version 2026-01, Sec. 2.1 and 2.3",
+   "kind": "recommendation",
+   "scope": "Technical guideline for everyone; not itself law",
+   "text": "Classical key agreement used alone (without a post-quantum component) is recommended only until the end of 2031.",
+   "url": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile&v=10"
+  },
+  {
+   "date": "2035",
+   "jurisdiction": "Germany",
+   "body": "Federal Office for Information Security (BSI)",
+   "document": "Technical Guideline BSI TR-02102-1, version 2026-01, Sec. 2.1 and 5",
+   "kind": "recommendation",
+   "scope": "Technical guideline for everyone; not itself law",
+   "text": "Classical signature schemes are recommended only until the end of 2035; the move to post-quantum signatures should be done by then.",
+   "url": "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf?__blob=publicationFile&v=10"
+  },
+  {
+   "date": "2027",
+   "jurisdiction": "France",
+   "body": "ANSSI (National Cybersecurity Agency of France)",
+   "document": "Avis de l'ANSSI sur les avancees permises par l'IA et leur impact sur la cryptographie (2026-12-04); FAQ sur la cryptographie post-quantique",
+   "kind": "requirement",
+   "scope": "Security products seeking ANSSI qualification",
+   "text": "ANSSI will build the quantum threat into its product qualification requirements from 2027 for the most critical products (the FAQ states the aim of post-quantum obligations for products entering qualification from 2027).",
+   "url": "https://cyber.gouv.fr/actualites/avis-de-lanssi-sur-avancees-permises-par-lia-et-leur-impact-sur-la-cryptographie/"
+  },
+  {
+   "date": "2028",
+   "jurisdiction": "France",
+   "body": "ANSSI (National Cybersecurity Agency of France)",
+   "document": "Avis de l'ANSSI sur les avancees permises par l'IA et leur impact sur la cryptographie (2026-12-04)",
+   "kind": "requirement",
+   "scope": "Security products seeking ANSSI qualification",
+   "text": "The quantum threat becomes part of qualification requirements for the remaining relevant products from 2028.",
+   "url": "https://cyber.gouv.fr/actualites/avis-de-lanssi-sur-avancees-permises-par-lia-et-leur-impact-sur-la-cryptographie/"
+  },
+  {
+   "date": "2030",
+   "jurisdiction": "France",
+   "body": "ANSSI (National Cybersecurity Agency of France)",
+   "document": "Avis de l'ANSSI sur les avancees permises par l'IA et leur impact sur la cryptographie (2026-12-04); FAQ sur la cryptographie post-quantique",
+   "kind": "recommendation",
+   "scope": "Recommendation; no regulatory obligation outside regulated scope",
+   "text": "ANSSI recommends finishing post-quantum migration of all sensitive systems by end of 2030, and says buying products without post-quantum cryptography after 2030 would not be reasonable.",
+   "url": "https://cyber.gouv.fr/enjeux-technologiques/cryptographie-post-quantique/faq-pqc/"
+  },
+  {
+   "date": "2028",
+   "jurisdiction": "United Kingdom",
+   "body": "National Cyber Security Centre (NCSC)",
+   "document": "Timelines for migration to post-quantum cryptography (v1.0, 2025-03-20)",
+   "kind": "recommendation",
+   "scope": "All organisations (guidance)",
+   "text": "Define migration goals, complete discovery of cryptography that needs upgrading, and build an initial migration plan.",
+   "url": "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines"
+  },
+  {
+   "date": "2031",
+   "jurisdiction": "United Kingdom",
+   "body": "National Cyber Security Centre (NCSC)",
+   "document": "Timelines for migration to post-quantum cryptography (v1.0, 2025-03-20)",
+   "kind": "recommendation",
+   "scope": "All organisations (guidance)",
+   "text": "Complete early, highest-priority post-quantum migration and refine the plan into a full roadmap.",
+   "url": "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines"
+  },
+  {
+   "date": "2035",
+   "jurisdiction": "United Kingdom",
+   "body": "National Cyber Security Centre (NCSC)",
+   "document": "Timelines for migration to post-quantum cryptography (v1.0, 2025-03-20)",
+   "kind": "recommendation",
+   "scope": "All organisations (guidance)",
+   "text": "Complete post-quantum migration of all systems, services and products.",
+   "url": "https://www.ncsc.gov.uk/guidance/pqc-migration-timelines"
+  },
+  {
+   "date": "2026-04",
+   "jurisdiction": "Canada",
+   "body": "Canadian Centre for Cyber Security (CSE)",
+   "document": "Roadmap for the migration to post-quantum cryptography for the Government of Canada (ITSM.40.001), June 2025",
+   "kind": "in effect",
+   "scope": "Government of Canada non-classified systems",
+   "text": "Federal departments and agencies had to produce an initial departmental post-quantum migration plan, and report progress annually from then on.",
+   "url": "https://www.cyber.gc.ca/en/guidance/roadmap-migration-post-quantum-cryptography-government-canada-itsm40001"
+  },
+  {
+   "date": "2031-12-31",
+   "jurisdiction": "Canada",
+   "body": "Canadian Centre for Cyber Security (CSE)",
+   "document": "Roadmap for the migration to post-quantum cryptography for the Government of Canada (ITSM.40.001)",
+   "kind": "requirement",
+   "scope": "Government of Canada non-classified systems",
+   "text": "Complete post-quantum migration of high-priority federal systems.",
+   "url": "https://www.cyber.gc.ca/en/guidance/roadmap-migration-post-quantum-cryptography-government-canada-itsm40001"
+  },
+  {
+   "date": "2035-12-31",
+   "jurisdiction": "Canada",
+   "body": "Canadian Centre for Cyber Security (CSE)",
+   "document": "Roadmap for the migration to post-quantum cryptography for the Government of Canada (ITSM.40.001)",
+   "kind": "requirement",
+   "scope": "Government of Canada non-classified systems",
+   "text": "Complete post-quantum migration of all remaining federal systems.",
+   "url": "https://www.cyber.gc.ca/en/guidance/roadmap-migration-post-quantum-cryptography-government-canada-itsm40001"
+  },
+  {
+   "date": "2030",
+   "jurisdiction": "Australia",
+   "body": "Australian Signals Directorate (ASD)",
+   "document": "Information Security Manual (ISM), Guidelines for cryptography; Planning for post-quantum cryptography",
+   "kind": "requirement",
+   "scope": "Australian government systems and others that follow the ISM",
+   "text": "RSA, DH, ECDH and ECDSA will not be approved for use beyond 2030, and ASD recommends ceasing traditional asymmetric cryptography by the end of 2030.",
+   "url": "https://www.cyber.gov.au/business-government/secure-design/planning-for-post-quantum-cryptography"
+  },
+  {
+   "date": "2035",
+   "jurisdiction": "Japan",
+   "body": "Inter-ministerial liaison council on PQC use in government (secretariat: National Cybersecurity Office, Cabinet Secretariat)",
+   "document": "Interim report: Migration to post-quantum cryptography in government agencies (November 2025, published 2025-11-20)",
+   "kind": "recommendation",
+   "scope": "Japanese government agencies and related bodies",
+   "text": "Government agencies are to migrate to post-quantum cryptography by 2035 in principle, with a detailed roadmap to be drawn up during FY2026.",
+   "url": "https://www.cas.go.jp/jp/seisaku/pqc/pdf/report_202511.pdf"
+  },
+  {
+   "date": "2025-02-05",
+   "jurisdiction": "China",
+   "body": "Institute of Commercial Cryptography Standards (ICCS)",
+   "document": "Announcement on launching the Next-generation Commercial Cryptographic Algorithms Program (NGCC), 2025-02-05",
+   "kind": "in effect",
+   "scope": "Standards program (algorithm selection)",
+   "text": "ICCS opened a global call for next-generation public-key, hash and block-cipher algorithms to answer the quantum threat.",
+   "url": "https://www.niccs.org.cn/niccs/Notice/pc/content/content_1937428197396713472.html"
+  },
+  {
+   "date": "2027-06",
+   "jurisdiction": "China",
+   "body": "Institute of Commercial Cryptography Standards (ICCS)",
+   "document": "NGCC: First-Round Candidate Public-Key Cryptographic Algorithms (notice of 2026-09-20)",
+   "kind": "recommendation",
+   "scope": "Standards program (algorithm selection)",
+   "text": "First-round evaluation of the 84 public-key candidates (34 signature, 41 key encapsulation, 9 key exchange) is expected to finish by June 2027.",
+   "url": "https://www.niccs.org.cn/niccs/Notice/pc/content/content_2100875480644800512.html"
+  },
+  {
+   "date": "2032",
+   "jurisdiction": "G7 (financial sector)",
+   "body": "G7 Cyber Expert Group (co-chairs US Treasury and Bank of England)",
+   "document": "G7 CEG Statement on Advancing a Coordinated Roadmap for the Transition to Post-Quantum Cryptography in the Financial Sector (January 2026)",
+   "kind": "recommendation",
+   "scope": "Financial sector; explicitly not guidance or regulatory expectation",
+   "text": "Suggests financial firms address their most critical systems in 2030-2032 as a non-binding target range.",
+   "url": "https://assets.publishing.service.gov.uk/media/6966149d8d599f4c09e1ffab/G7-CEG-Quantum-Roadmap.pdf"
+  },
+  {
+   "date": "2035",
+   "jurisdiction": "G7 (financial sector)",
+   "body": "G7 Cyber Expert Group",
+   "document": "G7 CEG Statement on Advancing a Coordinated Roadmap for the Transition to Post-Quantum Cryptography in the Financial Sector (January 2026)",
+   "kind": "recommendation",
+   "scope": "Financial sector; not binding",
+   "text": "Points to 2035 as the overall target for completing the move to quantum-resistant cryptography.",
+   "url": "https://assets.publishing.service.gov.uk/media/6966149d8d599f4c09e1ffab/G7-CEG-Quantum-Roadmap.pdf"
+  },
+  {
+   "date": "2025-03-31",
+   "jurisdiction": "Global (payment card industry)",
+   "body": "PCI Security Standards Council",
+   "document": "PCI DSS v4.0 / v4.0.1, Requirement 12.3.3",
+   "kind": "in effect",
+   "scope": "Organisations in PCI DSS scope (payment card data)",
+   "text": "Entities must document and review the cipher suites and protocols they use at least every 12 months, with an up-to-date inventory; this was a best practice until 31 March 2025 and is now mandatory.",
+   "url": "https://listings.pcisecuritystandards.org/documents/PCI-DSS-v3-2-1-to-v4-0-Summary-of-Changes-r1.pdf"
+  },
+  {
+   "date": "2030",
+   "jurisdiction": "Netherlands",
+   "body": "Government of the Netherlands (Ministry of Economic Affairs and Climate, sent to Parliament)",
+   "document": "Rijksbrede Quantumstrategie 2026 (Kamerstuk 33009), PQC migration timeline for central government",
+   "kind": "requirement",
+   "scope": "Dutch central government (Rijksoverheid) organisations",
+   "text": "Central government organisations must finish post-quantum migration of high-risk use cases by end of 2030 (procurement able to demand post-quantum cryptography by end of 2028; medium-risk done by end of 2035).",
+   "url": "https://www.tweedekamer.nl/downloads/document?id=2026D52786"
+  },
+  {
+   "date": "2029-12-31",
+   "jurisdiction": "India",
+   "body": "Department of Science & Technology, National Quantum Mission task force",
+   "document": "Roadmap to Quantum Resiliency (May 2026)",
+   "kind": "recommendation",
+   "scope": "Critical information infrastructure operators; task-force roadmap, not itself a regulatory mandate",
+   "text": "Critical information infrastructure should complete full post-quantum adoption by 31 December 2029 (foundations by end 2027, high-priority systems by end 2028).",
+   "url": "https://www.dst.gov.in/static/uploads/2026/07/dba5f97fa8f4c8db5ef668306548a470.pdf"
+  },
+  {
+   "date": "2033-12-31",
+   "jurisdiction": "India",
+   "body": "Department of Science & Technology, National Quantum Mission task force",
+   "document": "Roadmap to Quantum Resiliency (May 2026)",
+   "kind": "recommendation",
+   "scope": "Enterprises; task-force roadmap, not a regulatory mandate",
+   "text": "Other enterprises should complete full post-quantum adoption no later than 31 December 2033 (foundations by end 2028, high-priority systems by end 2030).",
+   "url": "https://www.dst.gov.in/static/uploads/2026/07/dba5f97fa8f4c8db5ef668306548a470.pdf"
+  },
+  {
+   "date": "2031",
+   "jurisdiction": "Singapore",
+   "body": "Cyber Security Agency of Singapore (CSA)",
+   "document": "Post-quantum migration guidance to CII owners (June 2026), announced in press release of 2026-10-14",
+   "kind": "requirement",
+   "scope": "Critical Information Infrastructure owners",
+   "text": "Owners of Critical Information Infrastructure should complete post-quantum migration of CII systems by 2031.",
+   "url": "https://www.csa.gov.sg/news-events/press-releases/csa-sets-out-quantum-safe-migration-timeline-for-organisations-and-launches-new-grant/"
+  },
+  {
+   "date": "2035",
+   "jurisdiction": "Singapore",
+   "body": "Cyber Security Agency of Singapore (CSA)",
+   "document": "Advisory on post-quantum migration for organisations (October 2026)",
+   "kind": "recommendation",
+   "scope": "Organisations exposed to quantum risk (advisory)",
+   "text": "Organisations exposed to quantum risk should have a migration plan by 2027 and aim to complete post-quantum migration by 2035.",
+   "url": "https://www.csa.gov.sg/news-events/press-releases/csa-sets-out-quantum-safe-migration-timeline-for-organisations-and-launches-new-grant/"
+  },
+  {
+   "date": "2030-12-31",
+   "jurisdiction": "Singapore",
+   "body": "Monetary Authority of Singapore (MAS)",
+   "document": "Consultation Paper P019-2026 on migration guidance and timelines for the financial sector (November 2026), PROPOSED circular",
+   "kind": "recommendation",
+   "scope": "Singapore financial institutions; supervisory expectations, explicitly not legally binding; still a proposal (comments closed 2026-11-23)",
+   "text": "Proposed: financial institutions develop a migration plan by 31 Dec 2027, move critical systems to post-quantum by 31 Dec 2030 and all remaining systems by 31 Dec 2034 (CII owners, D-SIBs and NETS: plan to MAS by 30 Jun 2027, CII systems by 31 Dec 2029).",
+   "url": "https://www.mas.gov.sg/-/media/mas-media-library/publications/consultations/trpd/2026/p019-2026-november-2026-consultation-paper-on-quantumsafe-migration-guidance-and-timelines-for-the-f.pdf"
+  },
+  {
+   "date": "2029",
+   "jurisdiction": "Google",
+   "body": "Google",
+   "document": "Blog: 'Quantum frontiers may be closer than they appear' (2026-03-25)",
+   "kind": "vendor goal",
+   "scope": "Google's own products and services",
+   "text": "Google set 2029 as its timeline for post-quantum migration, prioritizing authentication services.",
+   "url": "https://blog.google/innovation-and-ai/technology/safety-security/cryptography-migration-timeline/"
+  },
+  {
+   "date": "2027-03-15",
+   "jurisdiction": "Google Chrome",
+   "body": "Google Chrome Security Team",
+   "document": "Blog: 'Keeping HTTPS connections safe in Chrome' (2026-12-03)",
+   "kind": "vendor goal",
+   "scope": "Publicly trusted TLS certificates and their operators, for Chrome users",
+   "text": "Chrome intends to stop trusting certificate authority keys that use ECDSA P-256 (secp256r1); sites whose certificate chain includes a P-256 CA key will get a full-page warning and need a new certificate.",
+   "url": "https://blog.google/security/keeping-https-connections-safe-in-chrome/"
+  },
+  {
+   "date": "2029",
+   "jurisdiction": "Cloudflare",
+   "body": "Cloudflare",
+   "document": "Blog: 'Cloudflare targets 2029 for full post-quantum security' (2026-04-07)",
+   "kind": "vendor goal",
+   "scope": "Cloudflare's own products and services",
+   "text": "Cloudflare targets full post-quantum security, including post-quantum authentication, across its whole product suite by 2029.",
+   "url": "https://blog.cloudflare.com/post-quantum-roadmap/"
+  },
+  {
+   "date": "2029",
+   "jurisdiction": "Microsoft",
+   "body": "Microsoft",
+   "document": "Microsoft Security blog: 'Accelerating the post-quantum timeline' by Mark Russinovich (2026-06-30)",
+   "kind": "vendor goal",
+   "scope": "Microsoft's own products and services",
+   "text": "Microsoft's goal is to move its products and services to post-quantum cryptography by 2029.",
+   "url": "https://www.microsoft.com/en-us/security/blog/2026/06/30/microsoft-advances-quantum-safe-security-as-the-risk-timeline-shifts/"
+  },
+  {
+   "date": "2027-01-01",
+   "jurisdiction": "United States",
+   "body": "Committee on National Security Systems",
+   "document": "CNSSP 15 and NSA CNSA 2.0 advisory",
+   "kind": "requirement",
+   "scope": "US national security systems and their suppliers",
+   "text": "CNSA 2.0 algorithms required in all new products and services that protect national security systems, unless excepted or waived.",
+   "url": "https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF"
+  },
+  {
+   "date": "2030-12-31",
+   "jurisdiction": "United States",
+   "body": "Committee on National Security Systems",
+   "document": "CNSSP 15 and NSA CNSA 2.0 advisory",
+   "kind": "requirement",
+   "scope": "US national security systems and their suppliers",
+   "text": "Equipment and services that cannot be updated to CNSA 2.0 must be phased out and replaced.",
+   "url": "https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF"
+  },
+  {
+   "date": "2030-12-31",
+   "jurisdiction": "United States",
+   "body": "NIST",
+   "document": "NIST IR 8547, Transition to Post-Quantum Cryptography Standards",
+   "kind": "recommendation",
+   "scope": "US federal standards; widely followed by others",
+   "text": "NIST deprecates quantum-vulnerable public-key cryptography (RSA, ECC, Diffie-Hellman) at all strengths.",
+   "url": "https://csrc.nist.gov/pubs/ir/8547/final"
+  },
+  {
+   "date": "2031-12-31",
+   "jurisdiction": "United States",
+   "body": "Committee on National Security Systems",
+   "document": "CNSSP 15 and NSA CNSA 2.0 advisory",
+   "kind": "requirement",
+   "scope": "US national security systems and their suppliers",
+   "text": "CNSA 2.0 mandated for all protocol use, unless excepted or waived.",
+   "url": "https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF"
+  },
+  {
+   "date": "2035-12-31",
+   "jurisdiction": "United States",
+   "body": "NIST",
+   "document": "NIST IR 8547, Transition to Post-Quantum Cryptography Standards",
+   "kind": "recommendation",
+   "scope": "US federal standards; widely followed by others",
+   "text": "Quantum-vulnerable public-key cryptography disallowed under NIST standards and guidelines.",
+   "url": "https://csrc.nist.gov/pubs/ir/8547/final"
+  }
+ ]
+}

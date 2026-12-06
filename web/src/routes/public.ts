@@ -20,6 +20,7 @@ import { projectJson, trackedProjectPage, trackerCategoryPage, trackerFindingsPa
 import { apiPage } from "../views/badges";
 import { faqPage } from "../views/faq";
 import { handshakePage } from "../views/handshake";
+import { deadlinesPage } from "../views/deadlines";
 import { coinJson, coinOf, coins, maxCoinsPerCall } from "../lib/coins";
 import { badgeSvg, gradeColor, greyBadge, iconSvg, trackerBadge } from "../lib/badge";
 import { edgeCacheSeconds } from "../lib/edgecache";
@@ -200,6 +201,7 @@ publicRoutes.get("/api", async (c) => c.html(apiPage(await loadTracker(c.env))))
 publicRoutes.get("/badges", (c) => c.redirect("/api", 301));
 publicRoutes.get("/faq", (c) => c.html(faqPage()));
 publicRoutes.get("/tools/handshake-size", (c) => c.html(handshakePage()));
+publicRoutes.get("/deadlines", (c) => c.html(deadlinesPage()));
 
 publicRoutes.get("/open-source/:owner/:repo", async (c) => {
   const d = await loadTrackedProject(c.env, `${c.req.param("owner")}/${c.req.param("repo")}`);
@@ -221,7 +223,7 @@ publicRoutes.get("/robots.txt", (c) =>
   c.text(`User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /auth\nDisallow: /dev\n\nSitemap: ${siteUrl}/sitemap.xml\n`),
 );
 
-const sitemapPages = ["/", "/check", "/open-source", "/open-source/findings", "/api", "/faq", "/tools/handshake-size", "/top-sites", "/verify", "/pricing", "/contact", "/privacy", "/terms", "/refunds"];
+const sitemapPages = ["/", "/check", "/open-source", "/open-source/findings", "/api", "/faq", "/deadlines", "/tools/handshake-size", "/top-sites", "/verify", "/pricing", "/contact", "/privacy", "/terms", "/refunds"];
 
 publicRoutes.get("/sitemap.xml", async (c) => {
   const badges = await c.env.DB.prepare(

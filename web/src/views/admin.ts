@@ -243,6 +243,7 @@ const pageNames: Record<string, string> = {
   "/v/repo": "Public repository pages",
   "/api": "API and badges",
   "/faq": "Questions",
+  "/deadlines": "Deadlines by country",
   "/tools/handshake-size": "Handshake size calculator",
 };
 

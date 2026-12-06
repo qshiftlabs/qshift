@@ -486,3 +486,15 @@ svg.bars rect.wk{opacity:.4}
 .hs-table td{vertical-align:top}
 @media (max-width:760px){.hs-form{grid-template-columns:minmax(0,1fr)}.hs-out{grid-template-columns:minmax(0,1fr)}}
 .sv-pace{margin:0 0 18px;font-size:15px}
+.dl-filter{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 22px}
+.dl-list,.dl-list ol{list-style:none;margin:0;padding:0}
+.dl-year{margin:0 0 22px}
+.dl-year h2{font-size:22px;margin:0 0 10px}
+.dl-item{display:grid;grid-template-columns:160px minmax(0,1fr);gap:18px;padding:14px 0;border-top:1px solid var(--line)}
+.dl-item.past .dl-when{color:var(--muted)}
+.dl-when{font-weight:600}
+.dl-what p{margin:0 0 4px}
+.dl-what .tag{margin:0 6px}
+.dl-today{border-top:2px solid var(--accent);color:var(--accent);font-weight:600;font-size:13px;padding:6px 0 0}
+@media (max-width:640px){.dl-item{grid-template-columns:minmax(0,1fr);gap:4px}}
+.dl-item[hidden],.dl-year[hidden]{display:none}
