@@ -162,6 +162,8 @@ export interface TrackerEntry extends TrackedProject {
   change: GradeChange | null;
   /** a scan at least a week older exists to compare with */
   compared: boolean;
+  /** every kept scan, oldest first, one per commit */
+  scans: { at: number; grade: ShownGrade }[];
 }
 
 export const weekBackMs = 5 * 86400000;
@@ -173,15 +175,22 @@ export async function loadTracker(env: Env): Promise<TrackerEntry[]> {
   ]);
   const byRepo = new Map(((rows?.results ?? []) as TrackerRow[]).map((r) => [r.project, r]));
   const history = new Map<string, Grade[]>();
+  const scans = new Map<string, { at: number; grade: ShownGrade }[]>();
   //a rescan of the same commit (new scanner rules) replaces that commit's grade instead of adding one
   const lastCommit = new Map<string, string>();
   type Hist = { project: string; grade: Grade; commit_sha: string; scanned_at: number; tool_version: string; no_crypto: number };
   const all = (hist?.results ?? []) as Hist[];
   for (const h of all) {
     const list = history.get(h.project) ?? [];
-    if (lastCommit.get(h.project) === h.commit_sha) list.pop();
+    const sl = scans.get(h.project) ?? [];
+    if (lastCommit.get(h.project) === h.commit_sha) {
+      list.pop();
+      sl.pop();
+    }
     list.push(h.grade);
+    sl.push({ at: h.scanned_at, grade: h.no_crypto ? "?" : h.grade });
     history.set(h.project, list);
+    scans.set(h.project, sl);
     lastCommit.set(h.project, h.commit_sha);
   }
   return trackedProjects.map((p) => {
@@ -197,7 +206,7 @@ export async function loadTracker(env: Env): Promise<TrackerEntry[]> {
         if (from !== to) change = { from, to, newRules: !!before.tool_version && before.tool_version !== row.tool_version };
       }
     }
-    return { ...p, row, history: (history.get(p.repo) ?? []).slice(-12), change, compared };
+    return { ...p, row, history: (history.get(p.repo) ?? []).slice(-12), change, compared, scans: scans.get(p.repo) ?? [] };
   });
 }
 
@@ -322,6 +331,8 @@ export interface CategorySummary {
   weak: { algorithm: string; projects: number }[];
   /** projects whose code already has post-quantum algorithms, with the names found */
   postQuantum: { repo: string; algorithms: string[] }[];
+  /** every algorithm found, with the projects it is in */
+  algorithms: { algorithm: string; level: "high" | "critical" | "pq"; repos: string[] }[];
 }
 
 const pqNames: [RegExp, string][] = [
@@ -396,6 +407,32 @@ export async function loadCategorySummary(env: Env, entries: TrackerEntry[]): Pr
       return { repo, algorithms: kept.sort() };
     })
     .sort((a, b) => a.repo.localeCompare(b.repo));
-  return { graded: repos.length, grades, weakToday, vulnerable: top(byLevel.critical, 5), weak: top(byLevel.high, 5), postQuantum };
+  const pqByFamily = new Map<string, Set<string>>();
+  for (const p of postQuantum) for (const a of p.algorithms) pqByFamily.set(a, (pqByFamily.get(a) ?? new Set()).add(p.repo));
+  const algorithms = [
+    ...[...byLevel.high].map(([algorithm, r]) => ({ algorithm, level: "high" as const, repos: [...r] })),
+    ...[...byLevel.critical].map(([algorithm, r]) => ({ algorithm, level: "critical" as const, repos: [...r] })),
+    ...[...pqByFamily].map(([algorithm, r]) => ({ algorithm, level: "pq" as const, repos: [...r] })),
+  ].sort((a, b) => b.repos.length - a.repos.length || a.algorithm.localeCompare(b.algorithm));
+  return { graded: repos.length, grades, weakToday, vulnerable: top(byLevel.critical, 5), weak: top(byLevel.high, 5), postQuantum, algorithms };
 }
 
+
+/** share of graded projects not weak today (grade A+ to C), at the end of each of the last weeks that have scans */
+export function weeklyShare(list: TrackerEntry[], now = Date.now(), weeks = 12): number[] {
+  const week = 7 * 86400000;
+  const out: number[] = [];
+  for (let k = weeks - 1; k >= 0; k--) {
+    const end = now - k * week;
+    let graded = 0;
+    let ok = 0;
+    for (const e of list) {
+      const last = e.scans.filter((s) => s.at <= end).pop();
+      if (!last || last.grade === "?") continue;
+      graded++;
+      if (last.grade !== "D" && last.grade !== "F") ok++;
+    }
+    if (graded) out.push((ok / graded) * 100);
+  }
+  return out;
+}

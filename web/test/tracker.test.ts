@@ -425,9 +425,8 @@ describe("open-source tracker", () => {
     expect(r.status).toBe(200);
     const text = await r.text();
     expect(text).toContain('<h1 class="dash-h1">What we found in open source</h1>');
-    expect(text).toMatch(/None of the \d+ projects is post-quantum ready yet/);
-    expect(text).toMatch(/project already contains|projects already contain/);
-    expect(text).toMatch(/<a href="\/open-source\/openssh\/openssh-portable"><b>OpenSSH<\/b><\/a><span class="muted">ML-KEM<\/span>/);
+    expect(text).toMatch(/project already carries|projects already carry/);
+    expect(text).toMatch(/<b>OpenSSH<\/b><\/a><span class="pq-tags"><span class="tag good">ML-KEM<\/span>/);
     expect(text).toContain('href="/open-source/databases"');
     expect(await (await req("/open-source")).text()).toContain('href="/open-source/findings"');
   });

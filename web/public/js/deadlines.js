@@ -6,11 +6,17 @@ if (bar) {
     if (!b) return;
     var g = b.getAttribute("data-dl-group");
     bar.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
-    document.querySelectorAll(".dl-item").forEach(function (li) {
+    var shown = 0;
+    document.querySelectorAll(".tl-item").forEach(function (li) {
       li.hidden = !!g && li.getAttribute("data-dl-group") !== g;
+      if (!li.hidden) shown++;
     });
-    document.querySelectorAll(".dl-year").forEach(function (y) {
-      y.hidden = !y.querySelector(".dl-item:not([hidden])");
+    document.querySelectorAll(".tl-year").forEach(function (y) {
+      y.hidden = !y.querySelector(".tl-item:not([hidden])");
     });
+    var today = document.querySelector(".tl-today");
+    if (today) today.hidden = !!g;
+    var count = document.querySelector("[data-dl-count]");
+    if (count) count.textContent = shown + " of " + document.querySelectorAll(".tl-item").length + " dates";
   });
 }

@@ -39,20 +39,20 @@ export function handshakePage(): H {
   <section class="panel" id="setups">
     <h2>Common setups</h2>
     <p class="small muted">Two certificates sent, two Certificate Transparency stamps, no OCSP.</p>
-    <div class="tscroll"><table class="dash hs-table"><thead><tr><th>Setup</th><th class="num">Client</th><th class="num">Server</th><th class="hide-sm">Server flight against IW10</th><th>One round trip</th></tr></thead><tbody>${presets.map((p) => {
+    <div class="tscroll"><table class="dash hs-table stack"><thead><tr><th>Setup</th><th class="num">Client</th><th class="num">Server</th><th class="hide-sm">Server flight against IW10</th><th>One round trip</th></tr></thead><tbody>${presets.map((p) => {
       const f = flights({ ...defaults, kem: p.kem, leaf: p.leaf, ca: p.ca });
-      return html`<tr><td><b>${p.name}</b><br><span class="small muted">${f.kem.name}, ${f.leaf.name} server, ${f.ca.name} authority</span></td><td class="num">${n(f.client.bytes)} B</td><td class="num">${n(f.server.bytes)} B</td><td class="hide-sm"><span class="hs-mini"><i class="${f.server.iw10 >= 0 ? "ok" : "over"}" style="width:${Math.min(100, Math.round((f.server.bytes / (iw10 * 1.6)) * 100))}%"></i><em style="left:${Math.round((1 / 1.6) * 100)}%"></em></span></td><td>${f.server.iw10 >= 0 ? html`<span class="tag good">yes</span>` : html`<span class="tag bad">no, ${f.server.segments} segments</span>`}</td></tr>`;
+      return html`<tr><td><b>${p.name}</b><br><span class="small muted">${f.kem.name}, ${f.leaf.name} server, ${f.ca.name} authority</span></td><td class="num" data-label="Client">${n(f.client.bytes)} B</td><td class="num" data-label="Server">${n(f.server.bytes)} B</td><td class="hide-sm"><span class="hs-mini"><i class="${f.server.iw10 >= 0 ? "ok" : "over"}" style="width:${Math.min(100, Math.round((f.server.bytes / (iw10 * 1.6)) * 100))}%"></i><em style="left:${Math.round((1 / 1.6) * 100)}%"></em></span></td><td data-label="One round trip">${f.server.iw10 >= 0 ? html`<span class="tag good">yes</span>` : html`<span class="tag bad">no, ${f.server.segments} segments</span>`}</td></tr>`;
     })}</tbody></table></div>
   </section>
 
   <div class="cols even" id="sizes">
     <section class="panel">
-      <h2>Key share sizes</h2>
+      ${panelHead("Key share sizes", "bytes")}
       <table class="dash"><thead><tr><th>Key exchange</th><th class="num">Client</th><th class="num">Server</th></tr></thead><tbody>${kems.map((k) => html`<tr><td>${k.name}${k.pq ? html` <span class="tag good">post-quantum</span>` : ""}</td><td class="num">${n(k.client)}</td><td class="num">${n(k.server)}</td></tr>`)}</tbody></table>
     </section>
     <section class="panel">
-      <h2>Signature sizes</h2>
-      <table class="dash"><thead><tr><th>Algorithm</th><th class="num">Public key in a certificate</th><th class="num">Signature</th></tr></thead><tbody>${sigs.map((s) => html`<tr><td>${s.name}</td><td class="num">${n(s.spki)}</td><td class="num">${n(s.sig)}</td></tr>`)}</tbody></table>
+      ${panelHead("Signature sizes", "bytes, public key as carried in a certificate")}
+      <table class="dash hs-sigs"><thead><tr><th>Algorithm</th><th class="num">Public key</th><th class="num">Signature</th></tr></thead><tbody>${sigs.map((s) => html`<tr><td>${s.name}</td><td class="num">${n(s.spki)}</td><td class="num">${n(s.sig)}</td></tr>`)}</tbody></table>
     </section>
   </div>
 

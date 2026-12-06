@@ -27,7 +27,7 @@ describe("deadlines page", () => {
     const t = await r.text();
     expect(t).toContain("15 March 2027");
     expect(t).toContain("data-dl-filter");
-    expect(t).toContain("dl-today");
+    expect(t).toContain("tl-today");
     expect(t.indexOf("2027")).toBeLessThan(t.lastIndexOf("2035"));
     expect(await (await req("/")).text()).toContain('href="/deadlines"');
   });

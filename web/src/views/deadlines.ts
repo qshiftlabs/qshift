@@ -35,6 +35,29 @@ const groupOf = (d: Deadline) => (d.kind === "vendor goal" ? "Vendors" : d.juris
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const kindTag: Record<Deadline["kind"], string> = { requirement: "bad", recommendation: "warn", "vendor goal": "", "in effect": "good" };
 
+/** short code and colour of each place or vendor, for the chips and the timeline */
+const codes: Record<string, string> = {
+  "United States": "US", "European Union": "EU", Germany: "DE", France: "FR", "United Kingdom": "UK", Canada: "CA", Australia: "AU", Japan: "JP", China: "CN",
+  "G7 (financial sector)": "G7", "Global (payment card industry)": "PCI", Netherlands: "NL", India: "IN", Singapore: "SG", Google: "GOOG", "Google Chrome": "CHR", Cloudflare: "CF", Microsoft: "MS",
+};
+const codeOf = (j: string) => codes[j] ?? j.slice(0, 3).toUpperCase();
+const hues = [215, 145, 40, 275, 350, 185, 20, 95, 320, 245];
+const hueOf = (g: string, groups: string[]) => (g === "Vendors" ? -1 : hues[groups.indexOf(g) % hues.length]!);
+const colorStyle = (h: number) => (h < 0 ? "--jc:var(--muted)" : `--jc:hsl(${h} 70% 62%)`);
+/** "in 25 days", "in 3 years" or "passed" */
+function leftText(date: string, now: number): string {
+  const d = daysLeft(date, now);
+  if (Date.parse(`${date.length === 4 ? `${date}-12-31` : date.length === 7 ? `${date}-28` : date}T00:00:00Z`) <= now) return "passed";
+  if (d < 60) return `in ${d} ${d === 1 ? "day" : "days"}`;
+  if (d < 730) return `in ${Math.round(d / 30.4)} months`;
+  return `in ${Math.round(d / 365.25)} years`;
+}
+const shortWhen = (date: string) => {
+  const [, m, d] = date.split("-");
+  const month = m ? monthNames[Number(m) - 1]!.slice(0, 3) : "";
+  return d ? `${Number(d)} ${month}` : month;
+};
+
 export function deadlinesPage(now = Date.now()): H {
   const today = new Date(now).toISOString().slice(0, 10);
   const groups = [...new Set(deadlines.map(groupOf))].sort((a, b) => (a === "Vendors" ? 1 : b === "Vendors" ? -1 : a.localeCompare(b)));
@@ -55,19 +78,23 @@ export function deadlinesPage(now = Date.now()): H {
       return html`<a class="yb${y < today.slice(0, 4) ? " past" : ""}${y === today.slice(0, 4) ? " now" : ""}" href="#y${y}" title="${n} dates in ${y}"><b>${n}</b><span class="yb-bar"><i style="height:${Math.round((n / maxYear) * 100)}%"></i></span><span>${y}</span></a>`;
     })}</div>
   </section>
-  <nav class="chips dl-filter" aria-label="Show dates of" data-dl-filter>
-    <button type="button" class="chip" aria-pressed="true" data-dl-group="">All</button>${groups.map((g) => html`<button type="button" class="chip" aria-pressed="false" data-dl-group="${slug(g)}">${g}</button>`)}
-  </nav>
-  <ol class="dl-list">${years.map((y) => html`<li class="dl-year" id="y${y}"><h2>${y}</h2><ol>${deadlines
+  <div class="dl-bar">
+    <nav class="chips dl-filter" aria-label="Show dates of" data-dl-filter>
+      <button type="button" class="chip" aria-pressed="true" data-dl-group="">All</button>${groups.map((g) => html`<button type="button" class="chip" aria-pressed="false" data-dl-group="${slug(g)}"><i class="jdot" style="${colorStyle(hueOf(g, groups))}"></i>${g}</button>`)}
+    </nav>
+    <p class="dl-key"><span data-dl-count>${deadlines.length} of ${deadlines.length} dates</span><span>click a date for its scope and source</span></p>
+  </div>
+  <ol class="tl">${years.map((y) => html`<li class="tl-year${y < today.slice(0, 4) ? " past" : ""}" id="y${y}"><h2>${y}</h2><ol>${deadlines
     .filter((d) => d.date.startsWith(y))
     .map((d) => {
       const showToday = d.date > today && !todayShown;
       if (showToday) todayShown = true;
-      const marker = showToday ? html`<li class="dl-today">Today, ${whenText(today)}</li>` : "";
-      return html`${marker}<li class="dl-item${d.date <= today ? " past" : ""}" data-dl-group="${slug(groupOf(d))}">
-  <div class="dl-when">${whenText(d.date)}</div>
-  <div class="dl-what"><p><b>${d.jurisdiction}</b> <span class="tag ${kindTag[d.kind]}">${d.kind}</span> <span class="small muted">${d.scope}</span></p><p>${d.text}</p><p class="small"><a href="${d.url}" rel="noopener">${d.body}: ${d.document}</a></p></div>
-</li>`;
+      const marker = showToday ? html`<li class="tl-today"><span>Today, ${whenText(today)}</span></li>` : "";
+      const g = groupOf(d);
+      return html`${marker}<li class="tl-item${d.date <= today ? " is-past" : ""}" data-dl-group="${slug(g)}" style="${colorStyle(hueOf(g, groups))}"><details>
+  <summary><span class="tl-when"><b>${shortWhen(d.date) || "during"}</b><span>${leftText(d.date, now)}</span></span><span class="tl-body"><span class="tl-head"><span class="jcode">${codeOf(d.jurisdiction)}</span><b>${d.jurisdiction}</b><span class="tag ${kindTag[d.kind]}">${d.date <= today && d.kind !== "vendor goal" ? "in effect" : d.kind}</span></span><span class="tl-text">${d.text}</span></span></summary>
+  <dl class="tl-more"><dt>Who it covers</dt><dd>${d.scope}</dd><dt>Source</dt><dd><a href="${d.url}" rel="noopener">${d.body}: ${d.document}</a></dd></dl>
+</details></li>`;
     })}</ol></li>`)}</ol>
   <section class="panel" id="start">
     <h2>Where to start</h2>

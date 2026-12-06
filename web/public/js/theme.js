@@ -32,3 +32,30 @@
     });
   });
 })();
+
+//tabs: one view of the data at a time, arrow keys move between tabs
+function initTabs() {
+document.querySelectorAll("[data-tabs]").forEach(function (box) {
+  var btns = Array.prototype.slice.call(box.querySelectorAll('[role="tab"]'));
+  function pick(b, focus) {
+    btns.forEach(function (x) {
+      var on = x === b;
+      x.setAttribute("aria-selected", String(on));
+      x.tabIndex = on ? 0 : -1;
+      var p = document.getElementById(x.getAttribute("aria-controls"));
+      if (p) p.hidden = !on;
+    });
+    if (focus) b.focus();
+  }
+  btns.forEach(function (b, i) {
+    b.addEventListener("click", function () { pick(b); });
+    b.addEventListener("keydown", function (e) {
+      var d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (d) { e.preventDefault(); pick(btns[(i + d + btns.length) % btns.length], true); }
+    });
+  });
+  pick(btns.filter(function (b) { return b.getAttribute("aria-selected") === "true"; })[0] || btns[0]);
+});
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initTabs);
+else initTabs();

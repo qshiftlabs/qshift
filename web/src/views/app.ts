@@ -95,14 +95,14 @@ function gradeCard(o: Overview): H {
 
 function repoTable(repos: RepoSummary[], limit?: number): H {
   const list = limit ? repos.slice(0, limit) : repos;
-  return html`<table>
+  return html`<table class="dash">
   <thead><tr><th scope="col">Grade</th><th scope="col">Repository</th><th scope="col">${levelLabel.high}</th><th scope="col">${levelLabel.critical}</th><th scope="col" class="hide-sm">Last scans</th></tr></thead>
   <tbody>
   ${list.map(
     (r) => html`<tr>
       <td>${r.last ? gradePill(r.last.grade) : html`<span class="pill">-</span>`}</td>
       <td class="cell"><a class="rowlink" href="/app/repos/${r.id}"><b>${r.name}</b></a><span>${r.last ? html`<span class="hide-sm">${r.last.languages.replace(/,/g, ", ") || "No supported files"}, </span>scanned ${ago(r.last.created_at)}` : "No scan yet"}</span></td>
-      <td class="num">${r.last?.high ?? 0}</td><td class="num">${r.last?.critical ?? 0}</td>
+      <td class="num${r.last?.high ? " t-high" : " t-zero"}">${r.last?.high ?? 0}</td><td class="num${r.last?.critical ? " t-crit" : " t-zero"}">${r.last?.critical ?? 0}</td>
       <td class="hide-sm">${gradeSpark(r.history)}</td>
     </tr>`,
   )}
@@ -449,7 +449,7 @@ export function reportView(c: Ctx, o: Overview, now = Date.now()): H {
     : ""}</p>
   <h3>Repositories</h3>
   <table><thead><tr><th scope="col">Repository</th><th scope="col">Grade</th><th scope="col">${levelLabel.high}</th><th scope="col">${levelLabel.critical}</th><th scope="col">Last scan</th></tr></thead><tbody>
-  ${o.repos.map((r) => html`<tr><td>${r.name}</td><td>${r.last?.grade ?? "-"}</td><td class="num">${r.last?.high ?? 0}</td><td class="num">${r.last?.critical ?? 0}</td><td>${r.last ? fmtDate(r.last.created_at) : "-"}</td></tr>`)}
+  ${o.repos.map((r) => html`<tr><td>${r.name}</td><td>${r.last?.grade ?? "-"}</td><td class="num${r.last?.high ? " t-high" : " t-zero"}">${r.last?.high ?? 0}</td><td class="num${r.last?.critical ? " t-crit" : " t-zero"}">${r.last?.critical ?? 0}</td><td>${r.last ? fmtDate(r.last.created_at) : "-"}</td></tr>`)}
   </tbody></table>
   <h3>CNSA 2.0 and NIST dates</h3>
   <ul>${deadlines.milestones.map((m) => html`<li><b>${m.label}</b>: ${m.text} (${m.source})</li>`)}</ul>

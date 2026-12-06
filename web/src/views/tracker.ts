@@ -1,11 +1,11 @@
 import { html } from "hono/html";
 import { plural, profileNames, type Grade, type Profile } from "../lib/grade";
 import { priorities } from "../lib/pack";
-import { categoryPages, improveSteps, noCryptoFound, trackerCategories, type CategoryPage, type CategorySummary, type ShownGrade, type TrackedProject, type TrackerEntry, type TrackerGroup, type TrackerRow } from "../lib/tracker";
+import { categoryPages, improveSteps, noCryptoFound, weeklyShare, trackerCategories, type CategoryPage, type CategorySummary, type ShownGrade, type TrackedProject, type TrackerEntry, type TrackerGroup, type TrackerRow } from "../lib/tracker";
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { badgeBlock } from "./badges";
-import { figs, meter, pageIntro, panelHead } from "./parts";
+import { figs, meter, pageIntro, panelHead, tabs, trend, type Tab } from "./parts";
 import { fmtDate, gradePill, gradeSpark, levelLabel, page, siteUrl, type H } from "./layout";
 
 const projectUrl = (repo: string) => `/open-source/${repo}`;
@@ -74,17 +74,47 @@ function gradeCounts(list: TrackerEntry[]): { grades: Partial<Record<Grade, numb
   return { grades, graded, weak, vulnOnly: grades.C ?? 0, ready: (grades["A+"] ?? 0) + (grades.A ?? 0) };
 }
 
-/** one row per group: size, grade mix, share weak today, projects with post-quantum code */
-function groupTable(groups: { cp: CategoryPage; list: TrackerEntry[] }[], pqRepos: Set<string>): H {
-  return html`<div class="tscroll"><table class="dash">
-  <thead><tr><th scope="col">Group</th><th scope="col" class="num">Projects</th><th scope="col">Grade mix</th><th scope="col">Weak today</th><th scope="col" class="hide-sm">Post-quantum code</th></tr></thead>
-  <tbody>${groups.map(({ cp, list }) => {
+interface CompareRow {
+  label: string;
+  href?: string;
+  note?: H;
+  list: TrackerEntry[];
+}
+
+/** one row per group, language or algorithm: size, grade mix, share weak today, projects with post-quantum code */
+function compareTable(head: string, rows: CompareRow[], pqRepos: Set<string>): H {
+  return html`<div class="tscroll"><table class="dash compare">
+  <thead><tr><th scope="col">${head}</th><th scope="col" class="num">Projects</th><th scope="col">Grade mix</th><th scope="col">Weak today</th><th scope="col" class="hide-sm">Post-quantum code</th><th scope="col" class="hide-sm">Weekly trend</th></tr></thead>
+  <tbody>${rows.map(({ label, href, note, list }) => {
     const c = gradeCounts(list);
     const pq = list.filter((e) => pqRepos.has(e.repo)).length;
-    return html`<tr><td><a class="rowlink" href="/open-source/${cp.slug}"><b>${cp.title[0]!.toUpperCase() + cp.title.slice(1)}</b></a></td><td class="num">${list.length}</td><td class="mixcell">${gradeMix(c.grades)}</td><td>${meter(c.weak, c.graded)}</td><td class="hide-sm">${meter(pq, c.graded, "good")}</td></tr>`;
+    return html`<tr><td>${href ? html`<a class="rowlink" href="${href}"><b>${label}</b></a>` : html`<b>${label}</b>`}${note ?? ""}</td><td class="num">${list.length}</td><td class="mixcell">${gradeMix(c.grades)}</td><td>${meter(c.weak, c.graded)}</td><td class="hide-sm">${meter(pq, c.graded, "good")}</td><td class="hide-sm">${trend(weeklyShare(list), "share not weak today, week by week")}</td></tr>`;
   })}</tbody>
-</table></div>
-<p class="legend-row small muted">${gradeOrderAll.filter((g) => g !== "A+").map((g) => html`<span><i class="m-${gradeClass[g]}"></i>${g === "A" ? "A+ and A" : g}</span>`)}</p>`;
+</table></div>`;
+}
+
+const gradeLegend = (): H => html`<p class="legend-row small muted">${gradeOrderAll.filter((g) => g !== "A+").map((g) => html`<span><i class="m-${gradeClass[g]}"></i>${g === "A" ? "A+ and A" : g}</span>`)}</p>`;
+
+const algoLevel: Record<"high" | "critical" | "pq", H> = {
+  high: html` <span class="tag bad">weak today</span>`,
+  critical: html` <span class="tag warn">quantum-vulnerable</span>`,
+  pq: html` <span class="tag good">post-quantum</span>`,
+};
+
+/** the same projects seen by group, by language and by algorithm */
+function compareTabs(entries: TrackerEntry[], groups: { cp: CategoryPage; list: TrackerEntry[] }[], sum: CategorySummary | null): H {
+  const pqRepos = new Set((sum?.postQuantum ?? []).map((p) => p.repo));
+  const byLang = new Map<string, TrackerEntry[]>();
+  for (const e of entries) for (const l of (e.row?.languages ?? "").split(",").filter(Boolean)) byLang.set(l, [...(byLang.get(l) ?? []), e]);
+  const langs = [...byLang].filter(([, l]) => l.length > 1).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const byRepo = new Map(entries.map((e) => [e.repo, e]));
+  const algos = (sum?.algorithms ?? []).filter((a) => a.repos.length > 1);
+  const list: Tab[] = [
+    { id: "by-group", label: "By group", count: groups.length, body: compareTable("Group", groups.map((g) => ({ label: g.cp.title[0]!.toUpperCase() + g.cp.title.slice(1), href: `/open-source/${g.cp.slug}`, list: g.list })), pqRepos) },
+  ];
+  if (langs.length) list.push({ id: "by-language", label: "By language", count: langs.length, body: compareTable("Language", langs.map(([label, l]) => ({ label, list: l })), pqRepos) });
+  if (algos.length) list.push({ id: "by-algorithm", label: "By algorithm", count: algos.length, body: compareTable("Algorithm", algos.map((a) => ({ label: a.algorithm, note: algoLevel[a.level], list: a.repos.map((r) => byRepo.get(r)).filter((e): e is TrackerEntry => !!e) })), pqRepos) });
+  return html`${tabs("Compare the projects", list)}${gradeLegend()}`;
 }
 
 /** grade pill, or a plain mark when the scan found no cryptography */
@@ -172,41 +202,30 @@ export function trackerFindingsPage(entries: TrackerEntry[], all: CategorySummar
   const ready = (all.grades["A+"] ?? 0) + (all.grades.A ?? 0);
   const weakOnes = (all.grades.D ?? 0) + (all.grades.F ?? 0);
   const name = (repo: string) => entries.find((e) => e.repo === repo)?.name ?? repo;
-  const top = (l: { algorithm: string; projects: number }[], n: number) => l.slice(0, n).map((a) => `${a.algorithm} (${a.projects})`).join(", ");
   const desc = `What weekly scans of ${all.graded} well-known open-source projects show: ${ready} reach grade A, ${weakOnes} use cryptography that is weak already today, and ${all.postQuantum.length} already contain post-quantum algorithms.`;
   return page(
     "What we found in open source - QShift Labs",
     html`${publicBar()}
 <main class="wrap os os-found dash">
-  ${pageIntro({ ctx: `across all ${entries.length} tracked projects`, live: true, links: [{ href: "/open-source", label: "All projects" }, { href: "#groups", label: "By group" }, { href: "#method", label: "How it is measured" }], title: "What we found in open source", lead: `qshift scans ${entries.length} well-known public projects every week and grades them against CNSA 2.0. These are the patterns across all of them, from the latest scans${last ? `, ${fmtDate(last)}` : ""}.` })}
+  ${pageIntro({ ctx: `across all ${entries.length} tracked projects`, live: true, links: [{ href: "/open-source", label: "All projects" }, { href: "#groups", label: "Side by side" }, { href: "#method", label: "How it is measured" }], title: "What we found in open source", lead: `qshift scans ${entries.length} well-known public projects every week and grades them against CNSA 2.0. These are the patterns across all of them, from the latest scans${last ? `, ${fmtDate(last)}` : ""}.` })}
   ${figs([{ label: "graded", value: all.graded, note: "projects" }, { label: "weak today (D, F)", value: weakOnes, note: pctOf(weakOnes, all.graded), tone: "bad" }, { label: "quantum-vulnerable only (C)", value: all.grades.C ?? 0, note: pctOf(all.grades.C ?? 0, all.graded), tone: "warn" }, { label: "carry post-quantum code", value: all.postQuantum.length, note: pctOf(all.postQuantum.length, all.graded), tone: "good" }], 4)}
   <div class="cols even os-common">
-    ${all.weak.length ? html`<section class="panel">${panelHead("Most common weak today", "projects that use it")}${algoBars(all.weak, all.graded, "bad")}</section>` : ""}
-    ${all.vulnerable.length ? html`<section class="panel">${panelHead("Most common quantum-vulnerable", "projects that use it")}${algoBars(all.vulnerable, all.graded, "warn")}</section>` : ""}
+    ${all.weak.length ? html`<section class="panel">${panelHead("Most common weak today", "projects that use it")}${algoBars(all.weak, all.graded, "bad")}<p class="take">Breakable now, no quantum computer needed. Often a checksum or an old protocol kept for compatibility: the cheapest fix with the biggest effect on the grade.</p></section>` : ""}
+    ${all.vulnerable.length ? html`<section class="panel">${panelHead("Most common quantum-vulnerable", "projects that use it")}${algoBars(all.vulnerable, all.graded, "warn")}<p class="take">Fine today, broken by a large quantum computer. Expected for now: the post-quantum standards are from 2024 and most libraries are only now shipping them.</p></section>` : ""}
   </div>
-
-  <section class="panel os-point">
-    <h2>${ready ? `Only ${ready} of ${all.graded} projects ${ready === 1 ? "is" : "are"} post-quantum ready` : `None of the ${all.graded} projects is post-quantum ready yet`}</h2>
-    <p>Almost every project still signs or exchanges keys with RSA, elliptic curves or classic Diffie-Hellman, which a large quantum computer could break. ${all.vulnerable.length ? `The most common: ${top(all.vulnerable, 5)}, counted in projects. ` : ""}That is expected today: the post-quantum standards are from 2024 and most libraries are only now shipping them.</p>
-  </section>
-
-  <section class="panel os-point">
-    <h2>${weakOnes} of ${all.graded} have a problem that does not need a quantum computer</h2>
-    <p>More projects lose points for cryptography that is weak already today than for quantum risk alone. ${all.weak.length ? `The most common: ${top(all.weak, 5)}. ` : ""}Often it is a checksum or an old protocol kept for compatibility, so not every place is a hole, but each one is worth a look, and it is usually the cheapest fix with the biggest effect on the grade.</p>
-  </section>
-
   ${all.postQuantum.length
-    ? html`<section class="panel os-point">
-    <h2>${all.postQuantum.length} ${plural(all.postQuantum.length, "project already contains", "projects already contain")} post-quantum algorithms</h2>
-    <p>The move has started. These projects have post-quantum code next to the classic one, mostly as an option or for key exchange:</p>
-    <ul class="os-algos">${all.postQuantum.map((p) => html`<li><a href="${projectUrl(p.repo)}"><b>${name(p.repo)}</b></a><span class="muted">${p.algorithms.join(", ")}</span></li>`)}</ul>
-    <p class="muted small">Having the algorithm in the code does not make a project ready: the grade also counts every classic place still in use.</p>
+    ? html`<section class="panel">
+    ${panelHead(`${all.postQuantum.length} ${plural(all.postQuantum.length, "project already carries", "projects already carry")} post-quantum code`, "next to the classic code, so not ready yet")}
+    <ul class="pq-grid">${all.postQuantum.map((p) => {
+      const e = entries.find((x) => x.repo === p.repo);
+      return html`<li><a href="${projectUrl(p.repo)}">${e?.row ? rowPill(e.row) : ""}<b>${name(p.repo)}</b></a><span class="pq-tags">${p.algorithms.map((a) => html`<span class="tag good">${a}</span>`)}</span></li>`;
+    })}</ul>
   </section>`
     : ""}
 
   <section class="panel" id="groups">
-    ${panelHead("By group")}
-    ${groupTable(cats.map((c) => ({ cp: c.cp, list: c.entries })), new Set(all.postQuantum.map((p) => p.repo)))}
+    ${panelHead("Side by side", "the same projects, three ways")}
+    ${compareTabs(entries, cats.map((c) => ({ cp: c.cp, list: c.entries })), all)}
   </section>
 
   ${readingNote()}
@@ -251,7 +270,7 @@ function gradeLadder(c: ReturnType<typeof gradeCounts>): H {
 /** headline, the wall of projects, the ladder and four figures */
 function dashHead(c: ReturnType<typeof gradeCounts>, total: number, pqCount: number, last: number, what: string, groups: { title: string; list: TrackerEntry[] }[]): H {
   const pct = (n: number) => (c.graded ? Math.round((n / c.graded) * 100) : 0);
-  const lead = c.ready ? html`Only <span class="hl good">${c.ready} of ${c.graded}</span> ${what} ${c.ready === 1 ? "is" : "are"} post-quantum ready.` : html`None of ${c.graded} ${what} is post-quantum ready yet.`;
+  const lead = c.ready ? html`Only <span class="hl good">${c.ready} of ${c.graded}</span> ${what} ${c.ready === 1 ? "is" : "are"} post-quantum ready.` : c.graded ? html`None of ${c.graded} ${what} is post-quantum ready yet.` : html`${total} ${what} on the list, first scans on the way.`;
   return html`<section class="dash-top">
   <div class="dash-copy">
     <h1 class="dash-h1">${lead}</h1>
@@ -260,7 +279,7 @@ function dashHead(c: ReturnType<typeof gradeCounts>, total: number, pqCount: num
       <div><dt>weak today</dt><dd class="bad">${c.weak}<small>${pct(c.weak)}%</small></dd></div>
       <div><dt>quantum-vulnerable only</dt><dd class="warn">${c.vulnOnly}<small>${pct(c.vulnOnly)}%</small></dd></div>
       <div><dt>carry post-quantum code</dt><dd class="good">${pqCount}<small>${pct(pqCount)}%</small></dd></div>
-      <div><dt>tracked</dt><dd>${total}<small>projects</small></dd></div>
+      <div><dt>not weak today, week by week</dt><dd class="dd-trend">${trend(weeklyShare(groups.flatMap((g) => g.list)), "share not weak today, week by week")}</dd></div>
     </dl>
   </div>
   ${projectWall(groups)}
@@ -284,9 +303,9 @@ export function trackerPage(entries: TrackerEntry[], sum: CategorySummary | null
   <p class="eyebrow-line"><span class="live-dot"></span><span class="ctx">open-source tracker, scanned weekly</span><a href="/open-source/findings">What we found</a><a href="#method">How it is measured</a><a href="/open-source.json">Data as JSON</a></p>
   ${dashHead(c, entries.length, pq.size, last, "well-known open-source projects", groups.map((g) => ({ title: trackerCategories[g.cp.id] ?? g.cp.title, list: g.list })))}
   ${weekChanges(entries)}
-  <section class="panel">
-    <div class="panel-head"><h2>By group</h2></div>
-    ${groupTable(groups, new Set(pq.keys()))}
+  <section class="panel" id="compare">
+    ${panelHead("Side by side", "the same projects, three ways")}
+    ${compareTabs(entries, groups, sum)}
   </section>
   <div class="dash-tools" data-os-tools>
     <nav class="chips" aria-label="Groups">${groups.map((g) => html`<a class="chip" href="#g-${g.cp.slug}">${trackerCategories[g.cp.id]}</a>`)}</nav>
