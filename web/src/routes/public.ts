@@ -40,7 +40,7 @@ export function homeLive(entries: Awaited<ReturnType<typeof loadTracker>>, surve
     sites: survey.latest
       ? { month: monthText(survey.latest.month), checked: survey.latest.s.all.checked, pq: survey.latest.s.all.pq, done: true }
       : survey.running
-        ? { month: monthText(survey.running.month), checked: survey.running.next_index, pq: 0, done: false }
+        ? { month: monthText(survey.running.month), checked: survey.partial?.all.checked ?? 0, pq: survey.partial?.all.pq ?? 0, done: false }
         : null,
     next: next ? { when: whenText(next.date), place: next.jurisdiction, days: daysLeft(next.date, now) } : null,
   };

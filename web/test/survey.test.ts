@@ -75,6 +75,10 @@ describe("top sites statistics", () => {
     const mid = await (await req("/top-sites")).text();
     expect(mid).toContain("The first run is going");
     expect(mid).toContain("3 of 6 sites checked");
+    expect(mid).toContain("not final");
+    expect(mid).toMatch(/of the \d+ sites that answered so far offer post-quantum key exchange/);
+    const midJson = (await (await req("/top-sites.json")).json()) as { running: { soFar: { all: { checked: number; pq: number } } } };
+    expect(midJson.running.soFar.all.pq).toBe(1);
 
     busy = false;
     expect(await survey(env, now + 3600000, 60000, sites)).toEqual({ checked: 3, finished: true });

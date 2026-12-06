@@ -90,9 +90,9 @@ export function methodBlock(o: { title: string; id?: string; defs: Def[]; cta?: 
 }
 
 /** a progress bar with a label */
-export function progress(n: number, total: number, label: H | string): H {
+export function progress(n: number, total: number, label: H | string, active = false): H {
   const pct = total ? Math.min(100, Math.round((n / total) * 100)) : 0;
-  return html`<div class="progress"><div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}"><i style="width:${pct}%"></i></div><p>${label}</p></div>`;
+  return html`<div class="progress${active ? " active" : ""}"><div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}"><i style="width:${pct}%"></i></div><p>${label}</p></div>`;
 }
 
 export interface Endpoint { method?: string; path: string; text: H | string }

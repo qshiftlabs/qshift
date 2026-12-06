@@ -887,3 +887,13 @@ section.panel:has(>.pack-defs){margin-bottom:16px}
 .live-head h2{font-size:22px}
 .live-home .figs dd{font-size:34px}
 .live-home .figs .of{font-size:15px;color:var(--muted);font-weight:400;margin-left:2px}
+/* running survey */
+.progress.active .progress-bar i{background-image:linear-gradient(110deg,transparent 0 35%,rgba(255,255,255,.35) 50%,transparent 65% 100%);background-size:220% 100%;animation:pbar 2.2s linear infinite}
+@keyframes pbar{from{background-position:120% 0}to{background-position:-100% 0}}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:10px;vertical-align:middle;box-shadow:0 0 0 0 rgba(62,207,142,.6);animation:ldot 1.8s ease-out infinite}
+@keyframes ldot{0%{box-shadow:0 0 0 0 rgba(62,207,142,.55)}80%,100%{box-shadow:0 0 0 9px rgba(62,207,142,0)}}
+@media (prefers-reduced-motion:reduce){.progress.active .progress-bar i,.live-dot{animation:none}}
+.sv-sofar{margin-top:20px;border-top:1px solid var(--line);padding-top:16px}
+.sv-sofar-big{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:0 0 12px}
+.sv-sofar-big b{font:600 34px "JetBrains Mono",ui-monospace,monospace;color:var(--ok)}
+.sv-sofar-big span{color:var(--muted)}

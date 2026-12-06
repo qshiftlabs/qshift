@@ -34,9 +34,9 @@ function bar(n: number, of: number, good: boolean): H {
   return html`<div class="sv-bar ${good ? "good" : "bad"}" role="img" aria-label="${p} %"><span style="width:${Math.max(p, 0.6)}%"></span></div>`;
 }
 
-function measureTable(s: SurveyStats): H {
+function measureTable(s: SurveyStats, allLabel = `Top ${s.total}`): H {
   return html`<table class="sv-table">
-  <thead><tr><th scope="col">Sites that</th><th scope="col" class="num">Top ${topBand}</th><th scope="col" class="num">Top ${s.total}</th><th scope="col" class="hide-sm"></th></tr></thead>
+  <thead><tr><th scope="col">Sites that</th><th scope="col" class="num">Top ${topBand}</th><th scope="col" class="num">${allLabel}</th><th scope="col" class="hide-sm"></th></tr></thead>
   <tbody>${measures.map(
     (m) => html`<tr><td>${m.label}</td><td class="num">${pctText(m.value(s.top), s.top.checked)}</td><td class="num"><b>${pctText(m.value(s.all), s.all.checked)}</b></td><td class="hide-sm sv-barcell">${bar(m.value(s.all), s.all.checked, m.good)}</td></tr>`,
   )}</tbody>
@@ -69,14 +69,21 @@ function paceLine(v: SurveyView): H | string {
   return html`<p class="sv-pace">Since ${monthName(p.from)}: ${pts}. ${p.fullBy ? `At this pace every site that answers would offer it by ${p.fullBy}.` : "At this pace the share does not grow."} <span class="muted small">Shares of the sites that answered each month.</span></p>`;
 }
 
-function running(r: SurveyRun | null, first: boolean, now = Date.now()): H | string {
+function running(r: SurveyRun | null, first: boolean, partial: SurveyStats | null, now = Date.now()): H | string {
   if (!r) return "";
   const perHour = r.next_index / Math.max(1, (now - r.started_at) / 3600000);
   const left = perHour > 0 ? Math.ceil((r.total - r.next_index) / perHour / 24) : 0;
+  const p = partial && partial.all.checked ? partial : null;
   return html`<section class="panel sv-run">
-  ${panelHead(first ? `The first run is going: ${monthName(r.month)}` : `The ${monthName(r.month)} run is going`, `started ${fmtDate(r.started_at)}`)}
-  ${progress(r.next_index, r.total, html`${r.next_index} of ${r.total} sites checked${left ? `, about ${left} ${left === 1 ? "day" : "days"} to go at this pace` : ""}`)}
-  ${first ? html`<p class="muted small">The totals appear here when every site has been checked. Single results are never shown.</p>` : ""}
+  ${panelHead(html`<span class="live-dot" aria-hidden="true"></span>${first ? `The first run is going: ${monthName(r.month)}` : `The ${monthName(r.month)} run is going`}`, `started ${fmtDate(r.started_at)}`)}
+  ${progress(r.next_index, r.total, html`${r.next_index} of ${r.total} sites checked${left ? `, about ${left} ${left === 1 ? "day" : "days"} to go at this pace` : ""}. Next: site number ${r.next_index + 1} of the list.`, true)}
+  ${p
+    ? html`<div class="sv-sofar">
+    <p class="sv-sofar-big"><b>${pctText(p.all.pq, p.all.checked)}</b> <span>of the ${p.all.checked} sites that answered so far offer post-quantum key exchange. <span class="tag warn">not final</span></span></p>
+    ${measureTable(p, `First ${r.next_index}`)}
+    <p class="muted small">Shares of the sites checked so far, in the order of the list, so the biggest sites come first and the share can still move. The final totals replace these when every site has been checked. Single results are never shown.</p>
+  </div>`
+    : html`<p class="muted small">Results so far appear here after the first sites are checked. Single results are never shown.</p>`}
 </section>`;
 }
 
@@ -111,7 +118,7 @@ ${v.history.length > 1
     )}</tbody></table></section>`
   : ""}`
     : v.running ? "" : html`<section class="panel"><p>The first run starts soon. The totals appear here when every site has been checked.</p></section>`}
-  ${running(v.running, !l)}
+  ${running(v.running, !l, v.partial)}
   ${methodBlock({
     title: "How it is done",
     defs: [
@@ -134,6 +141,6 @@ export function surveyJson(v: SurveyView, appUrl: string) {
     list: surveyList,
     pace: paceOf(v.history),
     months: v.history.map((h) => ({ month: h.month, finishedAt: new Date(h.finished_at!).toISOString(), ...h.s })),
-    running: v.running ? { month: v.running.month, checked: v.running.next_index, total: v.running.total } : null,
+    running: v.running ? { month: v.running.month, checked: v.running.next_index, total: v.running.total, soFar: v.partial ?? null } : null,
   };
 }

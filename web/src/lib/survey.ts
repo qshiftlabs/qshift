@@ -181,6 +181,8 @@ export interface SurveyView {
   latest: (SurveyRun & { s: SurveyStats }) | null;
   history: (SurveyRun & { s: SurveyStats })[];
   running: SurveyRun | null;
+  /** totals of the sites the running month has checked so far */
+  partial: SurveyStats | null;
 }
 
 export async function loadSurvey(env: Env): Promise<SurveyView> {
@@ -188,7 +190,13 @@ export async function loadSurvey(env: Env): Promise<SurveyView> {
   const done = rows.results
     .filter((r) => r.finished_at && r.stats)
     .map((r) => ({ ...r, s: JSON.parse(r.stats!) as SurveyStats }));
-  return { latest: done[0] ?? null, history: done, running: rows.results.find((r) => !r.finished_at) ?? null };
+  const running = rows.results.find((r) => !r.finished_at) ?? null;
+  let partial: SurveyStats | null = null;
+  if (running?.next_index) {
+    const sites = await env.DB.prepare("SELECT * FROM survey_sites WHERE month = ?").bind(running.month).all<SiteRow & { idx: number }>();
+    partial = statsOf(running.total, sites.results);
+  }
+  return { latest: done[0] ?? null, history: done, running, partial };
 }
 
 export interface Pace {

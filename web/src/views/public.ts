@@ -73,8 +73,8 @@ function liveRow(l: HomeLive): H {
     list.push({ label: "use crypto that is weak already today", value: html`${l.projects.weak}<span class="of"> of ${l.projects.graded}</span>`, tone: "bad" });
   }
   if (l.sites?.done) list.push({ label: `top websites with post-quantum key exchange, ${l.sites.month}`, value: html`${l.sites.pq}<span class="of"> of ${l.sites.checked}</span>`, tone: "good" });
-  else if (l.sites) list.push({ label: `top websites checked so far in the ${l.sites.month} run`, value: html`${l.sites.checked}<span class="of"> of 1000</span>` });
-  if (l.next) list.push({ label: `days until the next deadline: ${l.next.place}, ${l.next.when}`, value: l.next.days, tone: "warn" });
+  else if (l.sites?.checked) list.push({ label: `top websites with post-quantum key exchange so far, ${l.sites.month} run`, value: html`${l.sites.pq}<span class="of"> of ${l.sites.checked}</span>`, tone: "good" });
+  if (l.next) list.push({ label: "days to the next post-quantum deadline", value: html`${l.next.days}<span class="of"> ${l.next.place}, ${l.next.when}</span>`, tone: "warn" });
   if (!list.length) return html``;
   return html`<section class="wrap live-home" aria-labelledby="live-h">
   <div class="live-head"><h2 id="live-h">What the scanner sees right now</h2><span class="muted small">from the <a href="/open-source">tracker</a>, <a href="/top-sites">top websites</a> and <a href="/deadlines">deadlines</a></span></div>
