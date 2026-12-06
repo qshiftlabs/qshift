@@ -1,9 +1,10 @@
 import { html, raw } from "hono/html";
 import type { User } from "../env";
-import type { CheckRow, CustomerRow, ExpiringBadge, Kpis, RepoScanRow, StuckSignup, SubscriberRow } from "../lib/admin";
+import { badgeDays, checkFailMin, checkFailShare, groupChecks, trackerLateDays, dayMs, type CheckRow, type CustomerRow, type ExpiringBadge, type Health, type Kpis, type RepoScanRow, type StuckSignup, type SubscriberRow } from "../lib/admin";
 import type { StatsSummary } from "../lib/stats";
 import { planLabel, teamPrice } from "../lib/billing";
-import { plural } from "../lib/grade";
+import { plural, profileShortNames } from "../lib/grade";
+import { schemePorts } from "../lib/check";
 import { ago, appShell, fmtDate, gradePill, levelLabel, type H, type NavItem } from "./layout";
 
 export function adminNav(attention: number): NavItem[] {
@@ -31,6 +32,7 @@ const icon = {
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
   badge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2l3 6 6 1-4.5 4.5L17 20l-5-3-5 3 .5-6.5L3 9l6-1z"/></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+  pulse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
 };
 
 /** the number to compare with is always shown, and the change in percent when there is one */
@@ -54,8 +56,52 @@ function chart(days: { day: number; n: number }[], one = "scan", many = "scans")
 <div class="axisx"><span>${fmtDate(days[0]!.day)}</span><span>${total} ${plural(total, one, many)} in ${days.length} days</span><span>Today</span></div>`;
 }
 
-export function todayView(c: Ctx, k: Kpis, stuck: StuckSignup[], expiring: ExpiringBadge[], failed: number, days: { day: number; n: number }[], recent: CustomerRow[], paying = 0): H {
+export interface TodayData {
+  k: Kpis;
+  stuck: StuckSignup[];
+  expiring: ExpiringBadge[];
+  failed: number;
+  days: { day: number; n: number }[];
+  recent: CustomerRow[];
+  paying: number;
+  health: Health;
+  problems: string[];
+  stats: StatsSummary;
+}
+
+const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+
+/** one line of the health list: ok, warn or bad, what it is and how it stands */
+const healthLine = (state: "ok" | "warn" | "bad", name: string, text: H | string, href?: string) =>
+  html`<li class="hl-${state}"><span class="hl-dot" aria-hidden="true"></span><b>${href ? html`<a href="${href}">${name}</a>` : name}</b><span>${text}</span><span class="sr-only">${state === "ok" ? "fine" : state === "warn" ? "look soon" : "needs you"}</span></li>`;
+
+function healthList(h: Health, failedMails: number, now = Date.now()): H {
+  const late = h.trackerLast == null || now - h.trackerLast > trackerLateDays * dayMs;
+  const tracker = h.trackerLast == null
+    ? healthLine(h.trackerTotal ? "bad" : "ok", "Open-source tracker", "no scan stored yet", "/open-source")
+    : healthLine(late ? "bad" : h.trackerFresh < h.trackerTotal ? "warn" : "ok", "Open-source tracker", `last scan ${ago(h.trackerLast)}, ${h.trackerFresh} of ${h.trackerTotal} projects this week`, "/open-source");
+  const sv = h.survey;
+  const left = sv && !sv.finishedAt ? Math.max(0, Math.ceil((sv.total - sv.done) / 20)) : 0;
+  const survey = !sv
+    ? healthLine("ok", "Top websites", "no run yet, the first starts with the month", "/top-sites")
+    : sv.finishedAt
+      ? healthLine("ok", "Top websites", `${monthName(sv.month)} finished ${ago(sv.finishedAt)}, ${sv.total} sites`, "/top-sites")
+      : healthLine("ok", "Top websites", html`${monthName(sv.month)}: ${sv.done} of ${sv.total} <span class="hl-bar" aria-hidden="true"><i style="width:${Math.round((sv.done / Math.max(1, sv.total)) * 100)}%"></i></span> about ${left} ${plural(left, "hour", "hours")} left`, "/top-sites");
+  const bad = h.checksToday >= checkFailMin && h.checksFailedToday / h.checksToday > checkFailShare;
+  const checks = healthLine(bad ? "bad" : h.checksFailedToday ? "warn" : "ok", "Server checks", h.checksToday ? `${h.checksToday} today, ${h.checksFailedToday ? `${h.checksFailedToday} without an answer` : "all answered"}` : "none yet today", h.checksFailedToday ? "/admin/scans?show=failed" : "/admin/scans");
+  const mails = healthLine(failedMails ? "bad" : "ok", "Mails", failedMails ? `${failedMails} could not be sent in 7 days` : "all sent in 7 days", "/admin/activity");
+  return html`<ul class="health">${tracker}${survey}${checks}${mails}</ul>`;
+}
+
+export function todayView(c: Ctx, d: TodayData): H {
+  const { k, stuck, expiring, failed, health: h } = d;
   const todos: H[] = [];
+  if (d.problems.includes("tracker"))
+    todos.push(html`<div class="todo"><div class="ico i-warn">${raw(icon.pulse)}</div><div><b>The open-source tracker is late</b><span>No weekly scan for over ${trackerLateDays} days; look at the scan workflow runs</span></div>
+    <a class="btn mini" href="/open-source">Open</a></div>`);
+  if (d.problems.includes("checks"))
+    todos.push(html`<div class="todo"><div class="ico i-warn">${raw(icon.pulse)}</div><div><b>Most server checks today got no answer</b><span>${h.checksFailedToday} of ${h.checksToday}; the probe service may be down</span></div>
+    <a class="btn mini" href="/admin/scans?show=failed">Look</a></div>`);
   if (expiring.length)
     todos.push(html`<div class="todo"><div class="ico i-badge">${raw(icon.badge)}</div><div><b>${expiring.length} ${plural(expiring.length, "badge expires", "badges expire")} this week</b><span>${expiring
       .slice(0, 3)
@@ -71,6 +117,7 @@ export function todayView(c: Ctx, k: Kpis, stuck: StuckSignup[], expiring: Expir
   if (failed)
     todos.push(html`<div class="todo"><div class="ico i-pay">${raw(icon.mail)}</div><div><b>${failed} ${plural(failed, "mail", "mails")} could not be sent</b><span>In the last 7 days</span></div>
     <a class="btn mini" href="/admin/activity">Look</a></div>`);
+  const t = d.stats.totals;
 
   return shell(
     c,
@@ -79,17 +126,26 @@ export function todayView(c: Ctx, k: Kpis, stuck: StuckSignup[], expiring: Expir
     html`<div class="top"><div><h1>Today</h1><p>${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}, what needs you first</p></div>
 <div class="btns"><a class="btn" href="/admin/customers.csv">Export customers (CSV)</a></div></div>
 <div class="kpis">
-  <section class="panel kpi"><span>Customers</span><b class="num">${k.workspaces}</b><small>+${k.newWorkspaces30} in 30 days, team accounts not counted</small></section>
-  <section class="panel kpi"><span>Active badges</span><b class="num">${k.activeBadges}</b><small class="muted">scanned in the last 90 days</small></section>
-  <section class="panel kpi"><span>Scans today</span><b class="num">${k.scansToday}</b>${change(k.scansToday, k.scansSameTimeLastWeek, "by this time last week")}</section>
+  <section class="panel kpi"><span>Server checks today</span><b class="num">${h.checksToday}</b>${change(h.checksToday, h.checksSameTimeLastWeek, "by this time last week")}</section>
+  <section class="panel kpi"><span>Visitors today</span><b class="num">${t.visitors.today}</b><small class="muted">${t.visitors.week} in 7 days, ${t.views.today} page views today</small></section>
+  <section class="panel kpi"><span>Code scans today</span><b class="num">${k.scansToday}</b>${change(k.scansToday, k.scansSameTimeLastWeek, "by this time last week")}</section>
+  <section class="panel kpi"><span>API calls today</span><b class="num">${t.api.today}</b><small class="muted">${t.api.week} in 7 days, ${t.badge.week} badges shown</small></section>
+</div>
+<div class="kpis">
+  <section class="panel kpi"><span>Customers</span><b class="num">${k.workspaces}</b><small class="muted">+${k.newWorkspaces30} in 30 days, team accounts not counted</small></section>
   <section class="panel kpi"><span>People</span><b class="num">${k.users}</b><small class="muted">signed up, team accounts not counted</small></section>
-  <section class="panel kpi"><span>Team</span><b class="num">${paying}</b><small class="muted">paying workspaces, $${paying * teamPrice} a month</small></section>
+  <section class="panel kpi"><span>Team</span><b class="num">${d.paying}</b><small class="muted">paying ${plural(d.paying, "workspace", "workspaces")}, $${d.paying * teamPrice} a month</small></section>
+  <section class="panel kpi"><span>Active badges</span><b class="num">${k.activeBadges}</b><small class="muted">scanned in the last ${badgeDays} days</small></section>
 </div>
 <div class="row">
   <section class="panel sec"><div class="head"><h2>Needs you</h2></div>${todos.length ? todos : html`<p class="empty">Nothing needs you today.</p>`}</section>
-  <section class="panel sec"><div class="head"><h2>Scans per day</h2><div class="legend"><span><i></i>Weekdays</span><span><i class="wk"></i>Weekend</span></div></div>${chart(days)}</section>
+  <section class="panel sec"><div class="head"><h2>Site health</h2></div>${healthList(h, failed)}</section>
 </div>
-<section class="panel sec"><div class="head"><h2>Newest customers</h2><a href="/admin/customers">All ${k.workspaces}</a></div>${customerTable(recent)}</section>`,
+<div class="cols even">
+  <section class="panel sec"><div class="head"><h2>Server checks per day</h2><div class="legend"><span><i></i>Weekdays</span><span><i class="wk"></i>Weekend</span></div></div>${chart(h.checkDays, "check", "checks")}</section>
+  <section class="panel sec"><div class="head"><h2>Code scans per day</h2><div class="legend"><span><i></i>Weekdays</span><span><i class="wk"></i>Weekend</span></div></div>${chart(d.days)}</section>
+</div>
+<section class="panel sec"><div class="head"><h2>Newest customers</h2><a href="/admin/customers">All ${k.workspaces}</a></div>${customerTable(d.recent)}</section>`,
   );
 }
 
@@ -112,13 +168,21 @@ const eventLabels: Record<string, string> = {
   "admin.plan": "Plan changed",
   "admin.optout": "Added to the opt-out list",
   "admin.optin": "Took off the opt-out list",
+  billing: "Plan now",
+  "invite.create": "Invited",
+  "invite.cancel": "Cancelled an invite",
+  "member.join": "Joined the team",
+  "member.leave": "Left the team",
+  "member.remove": "Removed a member",
+  "server.add": "Started watching server",
+  "server.remove": "Stopped watching server",
 };
 /** history line in words, unknown actions as they are */
 function eventText(action: string, detail: string): string {
   const label = eventLabels[action];
   if (!label) return detail ? `${action}: ${detail}` : action;
   if (!detail || /^[0-9a-f-]{36}$/.test(detail)) return label;
-  return action === "signup" ? `${label} ${detail}` : `${label} "${detail}"`;
+  return ["signup", "invite.create", "billing"].includes(action) ? `${label} ${detail}` : `${label} "${detail}"`;
 }
 
 export function customerTable(rows: CustomerRow[]): H {
@@ -155,6 +219,7 @@ export interface CustomerDetail {
   members: { email: string; name: string; role: string; last_login_at: number | null }[];
   repos: { id: string; name: string; public_badge: number; grade: string | null; last_scan: number | null; critical: number | null; high: number | null; check_code: string | null }[];
   events: { at: number; action: string; target: string; detail: string }[];
+  servers: { target: string; profile: string; grade: string | null; error: string | null; last_checked_at: number | null }[];
 }
 
 export function customerView(c: Ctx, d: CustomerDetail): H {
@@ -177,6 +242,10 @@ ${d.repos.length
   : html`<p class="empty">No scans uploaded yet.</p>`}
 </section>
 <div class="side">
+${d.servers.length
+  ? html`<section class="panel sec"><div class="head"><h2>Watched servers</h2></div>
+<table class="compact"><tbody>${d.servers.map((v) => html`<tr><td>${v.grade ? gradePill(v.grade) : html`<span class="pill">-</span>`}</td><td><b>${serverName(v.target)}</b><br><span class="muted small">${profileShort[v.profile] ?? v.profile}, ${v.last_checked_at ? `checked ${ago(v.last_checked_at)}` : "not checked yet"}${v.error ? `, ${v.error.slice(0, 80)}` : ""}</span></td></tr>`)}</tbody></table></section>`
+  : ""}
 <section class="panel sec"><div class="head"><h2>People</h2></div>
 <table class="compact"><tbody>${d.members.map((m) => html`<tr><td>${m.name && m.name !== m.email ? html`<b>${m.name}</b><br><span class="muted small">${m.email}</span>` : html`<b>${m.email}</b>`}</td><td>${m.role}<br><span class="muted small">${m.last_login_at ? `seen ${ago(m.last_login_at)}` : "never signed in"}</span></td></tr>`)}</tbody></table></section>
 <section class="panel sec"><div class="head"><h2>History</h2></div>
@@ -264,14 +333,14 @@ export function visitorsView(c: Ctx, s: StatsSummary): H {
 <div class="kpis">
   ${kpi("Visitors", t.visitors, "")}
   ${kpi("Page views", t.views, "")}
-  ${kpi("Server checks", t.check, "run on the free check page")}
+  ${kpi("Server checks", t.check, "check page and API")}
   ${kpi("Reports opened", t.report, "readiness report in the dashboard")}
 </div>
 <div class="kpis">
   ${kpi("Codes and public pages looked at", t.verify, "")}
   ${kpi("Statements downloaded", t.statement, "")}
   ${kpi("Badges shown", t.badge, "on other sites")}
-  ${kpi("API calls", t.api, "coins and open-source projects")}
+  ${kpi("API calls", t.api, "every /api/v1 address")}
 </div>
 <section class="panel sec"><div class="head"><h2>Visitors per day</h2><div class="legend"><span><i></i>Weekdays</span><span><i class="wk"></i>Weekend</span></div></div>${chart(s.visitorDays, "visitor", "visitors")}</section>
 <div class="cols even">
@@ -284,12 +353,13 @@ export function visitorsView(c: Ctx, s: StatsSummary): H {
 
 const repoLink = (r: RepoScanRow) => (r.source_url.startsWith("https://github.com/") ? html`<a href="${r.source_url}" rel="noopener noreferrer" target="_blank">${r.repo}</a>` : html`${r.repo}`);
 
-export function scansView(c: Ctx, scans: RepoScanRow[], checks: CheckRow[]): H {
+export function scansView(c: Ctx, scans: RepoScanRow[], checks: CheckRow[], failedOnly = false): H {
   return shell(
     c,
     "Scans",
     "/admin/scans",
     html`<div class="top"><div><h1>Scans</h1><p>Repositories customers scanned and websites people checked, newest first</p></div></div>
+${checksSection(checks, failedOnly)}
 <section class="panel sec"><div class="head"><h2>Repositories (${scans.length})</h2></div>
 ${scans.length
       ? html`<table><thead><tr><th scope="col">When</th><th scope="col">Grade</th><th scope="col">Repository</th><th scope="col">Customer</th><th scope="col">How</th><th scope="col">Commit</th></tr></thead><tbody>
@@ -300,18 +370,37 @@ ${scans.map(
 )}
 </tbody></table>`
       : html`<p class="empty">No scans yet.</p>`}
-</section>
-<section class="panel sec"><div class="head"><h2>Website checks (${checks.length})</h2></div>
-${checks.length
-      ? html`<table><thead><tr><th scope="col">When</th><th scope="col">Grade</th><th scope="col">Server</th><th scope="col">Profile</th><th scope="col">Visitor</th></tr></thead><tbody>
-${checks.map(
-  (r) => html`<tr><td title="${new Date(r.created_at).toISOString()}">${ago(r.created_at)}</td><td>${r.grade ? gradePill(r.grade) : html`<span class="tag bad">failed</span>`}</td>
-<td><a href="/check/${r.id}"><b>${r.target}</b></a>${r.error ? html`<span class="muted small"> ${r.error.slice(0, 120)}</span>` : ""}</td><td>${r.profile}</td><td><code>${r.visitor}</code></td></tr>`,
-)}
-</tbody></table><p class="muted small">Visitor is the start of a one-way hash of the address: the same code means the same visitor, the address itself is not kept.</p>`
-      : html`<p class="empty">No checks yet.</p>`}
 </section>`,
   );
+}
+
+const profileShort = profileShortNames as Record<string, string>;
+/** host without the scheme, and without the port when it is the usual one */
+function serverName(target: string): string {
+  const m = /^([a-z]+):\/\/(.+?)(?::(\d+))?$/.exec(target);
+  if (!m) return target;
+  return m[3] && m[3] !== schemePorts[m[1]!] ? `${m[2]}:${m[3]}` : m[2]!;
+}
+
+function checksSection(checks: CheckRow[], failedOnly: boolean): H {
+  const groups = groupChecks(checks);
+  const servers = new Set(checks.map((r) => r.target)).size;
+  const visitors = new Set(checks.map((r) => r.visitor)).size;
+  const failed = checks.filter((r) => !r.grade).length;
+  return html`<section class="panel sec"><div class="head"><h2>Website checks</h2>
+  <nav class="chips" aria-label="Which checks"><a class="chip" href="/admin/scans"${failedOnly ? "" : html` aria-current="page"`}>All</a><a class="chip" href="/admin/scans?show=failed"${failedOnly ? html` aria-current="page"` : ""}>Without an answer</a></nav></div>
+${checks.length
+    ? html`<dl class="figs c4 admin-figs"><div><dt>${failedOnly ? "checks without an answer" : "checks"}</dt><dd>${checks.length}</dd></div><div><dt>servers</dt><dd>${servers}</dd></div><div><dt>visitors</dt><dd>${visitors}</dd></div><div><dt>without an answer</dt><dd class="${failed ? "warn" : ""}">${failed}</dd></div></dl>
+<table><thead><tr><th scope="col">When</th><th scope="col">Server</th><th scope="col">Grades</th><th scope="col">Visitor</th></tr></thead><tbody>
+${groups.map(
+  (g) => html`<tr><td title="${new Date(g.created_at).toISOString()}">${ago(g.created_at)}</td>
+<td><a href="/check/${g.id}"><b>${serverName(g.target)}</b></a>${g.target.startsWith("tls://") ? "" : html` <span class="tag">${g.target.split("://")[0]}</span>`}${g.error ? html`<span class="muted small check-err">${g.error.slice(0, 140)}</span>` : ""}</td>
+<td><span class="pgr">${g.grades.map((x) => html`<a href="/check/${x.id}?profile=${x.profile}" title="${profileShort[x.profile] ?? x.profile}">${x.grade ? gradePill(x.grade) : html`<span class="tag bad">none</span>`}<span>${profileShort[x.profile] ?? x.profile}</span></a>`)}</span></td>
+<td><code>${g.visitor}</code></td></tr>`,
+)}
+</tbody></table><p class="muted small">The last 30 days, up to 500 checks. One visitor checking the same server again within 15 minutes, often with another profile, is one row. Visitor is the start of a one-way hash of the address: the same code means the same visitor, the address itself is not kept.</p>`
+    : html`<p class="empty">${failedOnly ? "Every check got an answer." : "No checks yet."}</p>`}
+</section>`;
 }
 
 export function subscribersView(c: Ctx, rows: SubscriberRow[]): H {

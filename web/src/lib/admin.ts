@@ -235,11 +235,97 @@ export interface CheckRow {
 }
 
 /** newest free server checks from the website */
-export async function recentChecks(env: Env, limit = 200): Promise<CheckRow[]> {
+export async function recentChecks(env: Env, limit = 200, failedOnly = false): Promise<CheckRow[]> {
   const rows = await env.DB.prepare(
-    "SELECT id, created_at, target, profile, grade, error, substr(ip_hash, 1, 6) AS visitor FROM checks ORDER BY created_at DESC LIMIT ?",
+    `SELECT id, created_at, target, profile, grade, error, substr(ip_hash, 1, 6) AS visitor FROM checks ${failedOnly ? "WHERE grade IS NULL " : ""}ORDER BY created_at DESC LIMIT ?`,
   )
     .bind(limit)
     .all<CheckRow>();
   return rows.results;
+}
+
+export const trackerLateDays = 8.5;
+export const checkFailShare = 0.5;
+export const checkFailMin = 5;
+
+export interface Health {
+  checksToday: number;
+  checksFailedToday: number;
+  checksSameTimeLastWeek: number;
+  checkDays: { day: number; n: number }[];
+  /** newest tracker scan, and projects scanned within trackerLateDays of all tracked ones */
+  trackerLast: number | null;
+  trackerFresh: number;
+  trackerTotal: number;
+  survey: { month: string; done: number; total: number; startedAt: number; finishedAt: number | null } | null;
+}
+
+/** what keeps the site useful without anyone signing in: checks, the weekly tracker, the monthly top sites run */
+export async function health(env: Env, trackerTotal: number, now = Date.now()): Promise<Health> {
+  const dayStart = Math.floor(now / dayMs) * dayMs;
+  const first = Math.floor(now / dayMs) - (chartDays - 1);
+  const [today, lastWeek, days, tracker, survey] = await env.DB.batch<Record<string, number | string | null>>([
+    env.DB.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN grade IS NULL THEN 1 ELSE 0 END) AS failed FROM checks WHERE created_at >= ?").bind(dayStart),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM checks WHERE created_at >= ? AND created_at < ?").bind(dayStart - 7 * dayMs, now - 7 * dayMs),
+    env.DB.prepare("SELECT created_at / 86400000 AS d, COUNT(*) AS n FROM checks WHERE created_at >= ? GROUP BY d").bind(first * dayMs),
+    env.DB.prepare("SELECT MAX(scanned_at) AS last, COUNT(DISTINCT CASE WHEN scanned_at > ? THEN project END) AS fresh FROM tracker_history").bind(now - trackerLateDays * dayMs),
+    env.DB.prepare("SELECT month, next_index, total, started_at, finished_at FROM survey_runs ORDER BY month DESC LIMIT 1"),
+  ]);
+  const one = (r: D1Result<Record<string, number | string | null>> | undefined) => r?.results[0] ?? {};
+  const map = new Map((days?.results ?? []).map((x) => [Math.floor(Number(x.d)), Number(x.n)]));
+  const t = one(tracker);
+  const s = survey?.results[0];
+  return {
+    checksToday: Number(one(today).n ?? 0),
+    checksFailedToday: Number(one(today).failed ?? 0),
+    checksSameTimeLastWeek: Number(one(lastWeek).n ?? 0),
+    checkDays: Array.from({ length: chartDays }, (_, i) => ({ day: (first + i) * dayMs, n: map.get(first + i) ?? 0 })),
+    trackerLast: t.last == null ? null : Number(t.last),
+    trackerFresh: Number(t.fresh ?? 0),
+    trackerTotal,
+    survey: s
+      ? { month: String(s.month), done: Number(s.next_index), total: Number(s.total), startedAt: Number(s.started_at), finishedAt: s.finished_at == null ? null : Number(s.finished_at) }
+      : null,
+  };
+}
+
+/** health lines that need a look: tracker late, most checks today without an answer */
+export function healthProblems(h: Health, now = Date.now()): string[] {
+  const out: string[] = [];
+  if (h.trackerTotal && (h.trackerLast == null || now - h.trackerLast > trackerLateDays * dayMs)) out.push("tracker");
+  if (h.checksToday >= checkFailMin && h.checksFailedToday / h.checksToday > checkFailShare) out.push("checks");
+  return out;
+}
+
+export interface CheckGroup {
+  /** newest check of the group, its page is linked */
+  id: string;
+  created_at: number;
+  target: string;
+  visitor: string;
+  error: string | null;
+  /** grade per profile in the order they were asked */
+  grades: { profile: string; grade: string | null; id: string }[];
+}
+
+export const checkGroupMs = 15 * 60000;
+
+/** the same visitor checking the same server again within 15 minutes (often another profile) shows as one row */
+export function groupChecks(rows: CheckRow[]): CheckGroup[] {
+  const out: CheckGroup[] = [];
+  //rows come newest first; a group grows backwards in time from its newest check
+  const open = new Map<string, { g: CheckGroup; oldest: number }>();
+  for (const r of rows) {
+    const key = `${r.visitor}|${r.target}`;
+    const o = open.get(key);
+    if (o && o.oldest - r.created_at < checkGroupMs && !o.g.grades.some((x) => x.profile === r.profile)) {
+      o.g.grades.unshift({ profile: r.profile, grade: r.grade, id: r.id });
+      o.oldest = r.created_at;
+      continue;
+    }
+    const g: CheckGroup = { id: r.id, created_at: r.created_at, target: r.target, visitor: r.visitor, error: r.error, grades: [{ profile: r.profile, grade: r.grade, id: r.id }] };
+    open.set(key, { g, oldest: r.created_at });
+    out.push(g);
+  }
+  return out;
 }

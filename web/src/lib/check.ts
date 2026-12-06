@@ -8,7 +8,7 @@ import { countFindings, gradeOf, levelFor, levels, nextStep, parseProfile, profi
 export const checkPorts = ["443", "8443", "22", "25", "587", "465", "143", "993", "110", "995"];
 /** mail ports that start in plain text and switch to TLS with STARTTLS */
 const startTlsPorts: Record<string, Target["scheme"]> = { "25": "smtp", "587": "smtp", "143": "imap", "110": "pop3" };
-const schemePorts: Record<string, string> = { tls: "443", ssh: "22", smtp: "25", imap: "143", pop3: "110" };
+export const schemePorts: Record<string, string> = { tls: "443", ssh: "22", smtp: "25", imap: "143", pop3: "110" };
 /** a result is reused this long for the same target and profile */
 export const reuseMs = 3600000;
 export const perIpPerHour = 10;

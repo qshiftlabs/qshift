@@ -20,6 +20,7 @@ export function pageKey(path: string): string {
 export function eventOf(method: string, path: string, query: URLSearchParams, status: number): StatName | "" {
   if (method === "POST" && path === "/check" && status === 303) return "check";
   if (method !== "GET" || status !== 200) return "";
+  if (path === "/api/v1/check") return "check";
   if (path === "/app/report") return "report";
   if ((path === "/verify" && query.get("code")) || path.startsWith("/v/")) return "verify";
   if (/^\/app\/repos\/[^/]+\/statement\.json$/.test(path)) return "statement";

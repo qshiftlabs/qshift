@@ -417,6 +417,22 @@ describe("admin", () => {
     expect(scans).toContain("checked.example");
     expect(scans).toContain("abcdef");
     expect(scans).not.toContain("abcdef123456");
+    //the same visitor asking again with other profiles is one row; failed checks have their own view
+    const t0 = Date.now();
+    await e.DB.prepare(
+      "INSERT INTO checks (id, target, profile, created_at, ip_hash, grade, error) VALUES ('21111111-2222-3333-4444-555555555555', 'tls://grouped.example:443', 'cnsa2', ?, 'ffee00aa', 'A', NULL), ('31111111-2222-3333-4444-555555555555', 'tls://grouped.example:443', 'nist', ?, 'ffee00aa', 'A+', NULL), ('41111111-2222-3333-4444-555555555555', 'tls://down.example:443', 'cnsa2', ?, 'ffee00aa', NULL, 'no answer from the server')",
+    )
+      .bind(t0 - 60000, t0 - 30000, t0)
+      .run();
+    const grouped = await (await req("/admin/scans", { cookie: admin })).text();
+    expect(grouped.match(/<b>grouped\.example<\/b>/g)?.length).toBe(1);
+    expect(grouped).toContain("/check/31111111-2222-3333-4444-555555555555?profile=nist");
+    const failedOnly = await (await req("/admin/scans?show=failed", { cookie: admin })).text();
+    expect(failedOnly).toContain("down.example");
+    expect(failedOnly).not.toContain("grouped.example");
+    const health = await (await req("/admin", { cookie: admin })).text();
+    expect(health).toContain("Site health");
+    expect(health).toMatch(/Server checks<\/a><\/b><span>\d+ today, 1 without an answer/);
 
     await e.DB.prepare("INSERT INTO tracker_follows (id, email, project, created_at, confirmed_at, weekly) VALUES ('f1', 'fan@example.com', 'openssl/openssl', ?, ?, 1), ('f2', 'new@example.com', 'curl/curl', ?, NULL, 0)")
       .bind(Date.now(), Date.now(), Date.now())

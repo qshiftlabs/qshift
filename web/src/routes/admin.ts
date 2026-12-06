@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import type { AppEnv, User } from "../env";
-import { badgeDays, customers, expiringBadges, failedMails, kpis, recentChecks, recentScans, scansPerDay, stuckSignups, subscribers } from "../lib/admin";
+import { badgeDays, customers, expiringBadges, failedMails, health, healthProblems, kpis, recentChecks, recentScans, scansPerDay, stuckSignups, subscribers } from "../lib/admin";
+import { trackedProjects } from "../lib/tracker";
 import { payingTeams, planLabel } from "../lib/billing";
 import { csvCell } from "../lib/csv";
 import { sendMail } from "../lib/mail";
@@ -29,19 +30,22 @@ const flashes: Record<string, string> = {
 };
 
 async function ctx(c: Context<AppEnv>) {
-  const [stuck, expiring, failed] = await Promise.all([stuckSignups(c.env), expiringBadges(c.env), failedMails(c.env)]);
+  const [stuck, expiring, failed, h] = await Promise.all([stuckSignups(c.env), expiringBadges(c.env), failedMails(c.env), health(c.env, trackedProjects.length)]);
+  const problems = healthProblems(h);
   return {
-    c: { user: c.get("user") as User, attention: (stuck.length ? 1 : 0) + (expiring.length ? 1 : 0) + (failed ? 1 : 0), flash: flashes[c.req.query("done") ?? ""] },
+    c: { user: c.get("user") as User, attention: (stuck.length ? 1 : 0) + (expiring.length ? 1 : 0) + (failed ? 1 : 0) + problems.length, flash: flashes[c.req.query("done") ?? ""] },
     stuck,
     expiring,
     failed,
+    health: h,
+    problems,
   };
 }
 
 adminRoutes.get("/", async (c) => {
   const x = await ctx(c);
-  const [k, days, recent, paying] = await Promise.all([kpis(c.env), scansPerDay(c.env), customers(c.env, "", 5), payingTeams(c.env)]);
-  return c.html(todayView(x.c, k, x.stuck, x.expiring, x.failed, days, recent, paying));
+  const [k, days, recent, paying, s] = await Promise.all([kpis(c.env), scansPerDay(c.env), customers(c.env, "", 5), payingTeams(c.env), statsSummary(c.env)]);
+  return c.html(todayView(x.c, { k, stuck: x.stuck, expiring: x.expiring, failed: x.failed, days, recent, paying, health: x.health, problems: x.problems, stats: s }));
 });
 
 adminRoutes.get("/visitors", async (c) => {
@@ -75,7 +79,7 @@ adminRoutes.get("/customers/:id", async (c) => {
   const id = c.req.param("id");
   const ws = await c.env.DB.prepare("SELECT id, slug, name, disabled, created_at, plan, sub_status, next_billed_at, cancel_at FROM workspaces WHERE id = ?").bind(id).first<CustomerDetail["ws"]>();
   if (!ws) return c.notFound();
-  const [members, repos, events] = await Promise.all([
+  const [members, repos, events, servers] = await Promise.all([
     c.env.DB.prepare("SELECT u.email, u.name, m.role, u.last_login_at FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? ORDER BY m.created_at")
       .bind(id)
       .all<CustomerDetail["members"][number]>(),
@@ -93,8 +97,9 @@ adminRoutes.get("/customers/:id", async (c) => {
     )
       .bind(id, id, id)
       .all<CustomerDetail["events"][number]>(),
+    c.env.DB.prepare("SELECT target, profile, grade, error, last_checked_at FROM servers WHERE workspace_id = ? ORDER BY target").bind(id).all<CustomerDetail["servers"][number]>(),
   ]);
-  return c.html(customerView(x.c, { ws, members: members.results, repos: repos.results, events: events.results }));
+  return c.html(customerView(x.c, { ws, members: members.results, repos: repos.results, events: events.results, servers: servers.results }));
 });
 
 adminRoutes.post("/customers/:id/pause", async (c) => {
@@ -176,8 +181,9 @@ adminRoutes.post("/optouts/remove", async (c) => {
 const like = (s: string) => s.replace(/[!%_]/g, "!$&");
 
 adminRoutes.get("/scans", async (c) => {
-  const [x, scans, checks] = await Promise.all([ctx(c), recentScans(c.env, 200), recentChecks(c.env, 200)]);
-  return c.html(scansView(x.c, scans, checks));
+  const failedOnly = c.req.query("show") === "failed";
+  const [x, scans, checks] = await Promise.all([ctx(c), recentScans(c.env, 200), recentChecks(c.env, 500, failedOnly)]);
+  return c.html(scansView(x.c, scans, checks, failedOnly));
 });
 
 adminRoutes.get("/subscribers", async (c) => {

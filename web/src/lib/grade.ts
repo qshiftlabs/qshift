@@ -10,6 +10,7 @@ export const grades: Grade[] = ["A+", "A", "B", "C", "D", "F"];
 export type Profile = "cnsa2" | "nist" | "eu";
 export const profiles: Profile[] = ["cnsa2", "nist", "eu"];
 export const profileNames: Record<Profile, string> = { cnsa2: "CNSA 2.0", nist: "NIST IR 8547", eu: "EU (ECCG ACM 3.0)" };
+export const profileShortNames: Record<Profile, string> = { cnsa2: "CNSA 2.0", nist: "NIST", eu: "EU" };
 
 export interface Counts {
   critical: number;
