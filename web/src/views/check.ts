@@ -223,7 +223,7 @@ export function checkResultPage(c: CheckView, appUrl: string, now = Date.now()):
     <div class="counts four">${order.map(
       (b) => html`<a class="c-${b}" href="#${b}"><b class="num">${itemsOf(buckets[b]).length}</b><span>${bucketText[b].tile}</span></a>`,
     )}</div>
-    <div class="pgrades"><span class="muted small">Same answer, graded against</span>${profiles.map((p) => html`<a href="/check/${c.id}${p === "cnsa2" ? "" : `?profile=${p}`}"${p === c.profile ? html` aria-current="true"` : ""}>${c.grades[p] ? gradePill(c.grades[p]!) : html`<span class="pill">-</span>`}<span>${profileNames[p]}</span></a>`)}<a class="muted small" href="/faq#grades">What the grades mean</a></div>
+    <div class="pgrades"><span class="muted small">Same answer, graded against</span>${profiles.map((p) => html`<a href="/check/${c.id}?profile=${p}"${p === c.profile ? html` aria-current="true"` : ""}>${c.grades[p] ? gradePill(c.grades[p]!) : html`<span class="pill">-</span>`}<span>${profileNames[p]}</span></a>`)}<a class="muted small" href="/faq#grades">What the grades mean</a></div>
   </section>
   ${serverDetails(c)}
 </div>

@@ -28,8 +28,27 @@ export function whenText(date: string): string {
   return d ? `${Number(d)} ${month} ${y}` : `${month} ${y}`;
 }
 
-/** whole days from now to a yyyy-mm-dd date */
-export const daysLeft = (date: string, now: number) => Math.max(0, Math.ceil((Date.parse(`${date}T00:00:00Z`) - now) / 86400000));
+/** first and last day of a date given as a year, a month or a day */
+export function periodOf(date: string): { start: string; end: string } {
+  if (date.length === 4) return { start: `${date}-01-01`, end: `${date}-12-31` };
+  if (date.length === 7) {
+    const [y, m] = date.split("-").map(Number);
+    const last = new Date(Date.UTC(y!, m!, 0)).getUTCDate();
+    return { start: `${date}-01`, end: `${date}-${String(last).padStart(2, "0")}` };
+  }
+  return { start: date, end: date };
+}
+
+/** ahead, under way (a year or month that has begun) or passed; a day counts as passed from that day on */
+export function phaseOf(date: string, today: string): "ahead" | "during" | "passed" {
+  const p = periodOf(date);
+  if (date.length === 10) return date <= today ? "passed" : "ahead";
+  if (today > p.end) return "passed";
+  return today >= p.start ? "during" : "ahead";
+}
+
+/** whole days from now to the start of a date */
+export const daysLeft = (date: string, now: number) => Math.max(0, Math.ceil((Date.parse(`${periodOf(date).start}T00:00:00Z`) - now) / 86400000));
 
 const groupOf = (d: Deadline) => (d.kind === "vendor goal" ? "Vendors" : d.jurisdiction);
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -44,10 +63,12 @@ export const codeOf = (j: string) => codes[j] ?? j.slice(0, 3).toUpperCase();
 const hues = [215, 145, 40, 275, 350, 185, 20, 95, 320, 245];
 const hueOf = (g: string, groups: string[]) => (g === "Vendors" ? -1 : hues[groups.indexOf(g) % hues.length]!);
 const colorStyle = (h: number) => (h < 0 ? "--jc:var(--muted)" : `--jc:hsl(${h} 70% 62%)`);
-/** "in 25 days", "in 3 years" or "passed" */
+/** "in 25 days", "in 3 years", "this year" or "passed" */
 function leftText(date: string, now: number): string {
+  const ph = phaseOf(date, new Date(now).toISOString().slice(0, 10));
+  if (ph === "passed") return "passed";
+  if (ph === "during") return date.length === 4 ? "this year" : "this month";
   const d = daysLeft(date, now);
-  if (Date.parse(`${date.length === 4 ? `${date}-12-31` : date.length === 7 ? `${date}-28` : date}T00:00:00Z`) <= now) return "passed";
   if (d < 60) return `in ${d} ${d === 1 ? "day" : "days"}`;
   if (d < 730) return `in ${Math.round(d / 30.4)} months`;
   return `in ${Math.round(d / 365.25)} years`;
@@ -87,12 +108,12 @@ export function deadlinesPage(now = Date.now()): H {
   <ol class="dtl">${years.map((y) => html`<li class="tl-year${y < today.slice(0, 4) ? " past" : ""}" id="y${y}"><h2>${y}</h2><ol>${deadlines
     .filter((d) => d.date.startsWith(y))
     .map((d) => {
-      const showToday = d.date > today && !todayShown;
+      const showToday = phaseOf(d.date, today) !== "passed" && !todayShown;
       if (showToday) todayShown = true;
       const marker = showToday ? html`<li class="tl-today"><span>Today, ${whenText(today)}</span></li>` : "";
       const g = groupOf(d);
-      return html`${marker}<li class="tl-item${d.date <= today ? " is-past" : ""}" data-dl-group="${slug(g)}" style="${colorStyle(hueOf(g, groups))}"><details>
-  <summary><span class="tl-when"><b>${shortWhen(d.date) || "during"}</b><span>${leftText(d.date, now)}</span></span><span class="tl-body"><span class="tl-head"><span class="jcode">${codeOf(d.jurisdiction)}</span><b>${d.jurisdiction}</b><span class="tag ${kindTag[d.kind]}">${d.date <= today && d.kind !== "vendor goal" ? "in effect" : d.kind}</span></span><span class="tl-text">${d.text}</span></span></summary>
+      return html`${marker}<li class="tl-item${phaseOf(d.date, today) === "passed" ? " is-past" : ""}" data-dl-group="${slug(g)}" style="${colorStyle(hueOf(g, groups))}"><details>
+  <summary><span class="tl-when"><b>${shortWhen(d.date) || "during"}</b><span>${leftText(d.date, now)}</span></span><span class="tl-body"><span class="tl-head"><span class="jcode">${codeOf(d.jurisdiction)}</span><b>${d.jurisdiction}</b><span class="tag ${kindTag[d.kind]}">${phaseOf(d.date, today) === "passed" && d.kind !== "vendor goal" ? "in effect" : d.kind}</span></span><span class="tl-text">${d.text}</span></span></summary>
   <dl class="tl-more"><dt>Who it covers</dt><dd>${d.scope}</dd><dt>Source</dt><dd><a href="${d.url}" rel="noopener">${d.body}: ${d.document}</a></dd></dl>
 </details></li>`;
     })}</ol></li>`)}</ol>

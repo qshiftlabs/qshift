@@ -117,15 +117,17 @@ export function resultHtml(f) {
     ["CertificateVerify", s.parts.certificateVerify, "p3"],
     ["Rest", s.parts.other, "p4"],
   ];
-  const max = Math.max(s.bytes, iw20, s.quicLimit) * 1.06;
+  //QUIC mark in TLS bytes: the limit less the packet overhead, so the bar and the QUIC tag agree
+  const quicMark = s.bytes + s.quic;
+  const max = Math.max(s.bytes, iw20, quicMark) * 1.06;
   const marks = [
     ["IW10", iw10],
     ["IW20", iw20],
-    ["QUIC 3x", s.quicLimit],
+    ["QUIC 3x", quicMark],
   ];
   return `<dl class="figs c2"><div><dt>client first flight</dt><dd>${num(f.client.bytes)}<small>B, ${f.client.segments} TCP ${f.client.segments === 1 ? "segment" : "segments"}</small></dd></div><div><dt>server first flight</dt><dd class="${fits ? "good" : "bad"}">${num(s.bytes)}<small>B, ${s.segments} ${s.segments === 1 ? "segment" : "segments"}</small></dd></div></dl>
 <p class="hs-verdict ${fits ? "good" : "bad"}">${fits ? "Fits in the first round trip on TCP." : `Needs an extra round trip on TCP: ${num(-s.iw10)} B over the usual first window.`}</p>
-<div class="hs-ruler" role="img" aria-label="Server first flight ${num(s.bytes)} bytes against the TCP windows of ${num(iw10)} and ${num(iw20)} bytes and the QUIC limit of ${num(s.quicLimit)} bytes">
+<div class="hs-ruler" role="img" aria-label="Server first flight ${num(s.bytes)} bytes against the TCP windows of ${num(iw10)} and ${num(iw20)} bytes and the QUIC limit of ${num(quicMark)} TLS bytes">
   <div class="hs-track">${parts.map(([, v, c]) => `<i class="${c}" style="width:${pct(v, max)}"></i>`).join("")}</div>
   ${marks.map(([l, v]) => `<span class="hs-mark${v / max > 0.8 ? " end" : ""}" style="left:${pct(v, max)}"><b>${l}</b>${num(v)}</span>`).join("")}
 </div>

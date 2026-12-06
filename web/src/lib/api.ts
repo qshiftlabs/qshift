@@ -1,4 +1,4 @@
-import { codeOf, deadlines, deadlinesChecked, type Deadline } from "../views/deadlines";
+import { codeOf, deadlines, periodOf, deadlinesChecked, type Deadline } from "../views/deadlines";
 import type { CheckView } from "./check";
 import type { Counts } from "./grade";
 
@@ -40,7 +40,7 @@ export function deadlinesJson(q: DeadlineQuery, appUrl: string) {
     (d) =>
       (!places.length || places.some((p) => placeMatch(d, p))) &&
       (!kinds.length || kinds.includes(d.kind)) &&
-      (!q.from || d.date >= q.from) &&
+      (!q.from || periodOf(d.date).end >= q.from) &&
       (!q.to || d.date.slice(0, q.to.length) <= q.to),
   );
   return {

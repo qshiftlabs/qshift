@@ -564,7 +564,6 @@ describe("free server check", () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(200, probeResult("no ML-KEM")));
     const r = await req("/api/v1/check?target=api.example.org", { headers: { "CF-Connecting-IP": "203.0.113.30" } });
     expect(r.status).toBe(200);
-    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("*");
     const j = (await r.json()) as { id: string; grade: string; target: string; profile: string; weakToday: number; findings: unknown[]; page: string };
     expect(j).toMatchObject({ grade: "F", target: "tls://api.example.org:443", profile: "cnsa2" });
     expect(j.weakToday).toBeGreaterThan(0);
@@ -582,6 +581,9 @@ describe("free server check", () => {
     expect(nistPage).toMatch(/href="\/check\/[0-9a-f-]{36}\?profile=nist" aria-current="true"/);
     expect((await req("/api/v1/checks/00000000-0000-0000-0000-000000000000")).status).toBe(404);
     expect((await req("/api/v1/check")).status).toBe(400);
+    expect((await req("/api/v1/check?target=other.example.org", { headers: { Origin: "https://elsewhere.example" } })).status).toBe(403);
+    expect((await req("/api/v1/check?target=other.example.org", { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+    expect(spy).toHaveBeenCalledTimes(1);
     const bad = await req("/api/v1/check?target=example.org:9999");
     expect(bad.status).toBe(400);
     expect(((await bad.json()) as { error: string }).error).toContain("Port 9999");

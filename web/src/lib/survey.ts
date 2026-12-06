@@ -168,7 +168,7 @@ export async function survey(env: Env, now = Date.now(), budgetMs = surveyBudget
     checked++;
   }
   if (i < run.total) return { checked, finished: false };
-  const rows = await env.DB.prepare("SELECT * FROM survey_sites WHERE month = ?").bind(month).all<SiteRow & { idx: number }>();
+  const rows = await env.DB.prepare("SELECT idx, state, pq, tls13, old_tls, rsa_kex, weak_cipher, cert_key, grade FROM survey_sites WHERE month = ?").bind(month).all<SiteRow & { idx: number }>();
   const stats = statsOf(run.total, rows.results);
   await env.DB.batch([
     env.DB.prepare("UPDATE survey_runs SET finished_at = ?, stats = ? WHERE month = ?").bind(Date.now(), JSON.stringify(stats), month),
@@ -193,7 +193,7 @@ export async function loadSurvey(env: Env): Promise<SurveyView> {
   const running = rows.results.find((r) => !r.finished_at) ?? null;
   let partial: SurveyStats | null = null;
   if (running?.next_index) {
-    const sites = await env.DB.prepare("SELECT * FROM survey_sites WHERE month = ?").bind(running.month).all<SiteRow & { idx: number }>();
+    const sites = await env.DB.prepare("SELECT idx, state, pq, tls13, old_tls, rsa_kex, weak_cipher, cert_key, grade FROM survey_sites WHERE month = ?").bind(running.month).all<SiteRow & { idx: number }>();
     partial = statsOf(running.total, sites.results);
   }
   return { latest: done[0] ?? null, history: done, running, partial };

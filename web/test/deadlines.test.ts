@@ -45,8 +45,23 @@ describe("deadlines API", () => {
     expect(deadlinesJson({ place: "European Union,DE" }, "x").count).toBeGreaterThan(eu.count);
     expect(deadlinesJson({ place: "vendors" }, "x").deadlines.every((d) => d.kind === "vendor goal")).toBe(true);
     const req = deadlinesJson({ kind: "requirement", from: "2027-01-01", to: "2030" }, "x");
-    expect(req.deadlines.every((d) => d.kind === "requirement" && d.date >= "2027-01-01" && d.date.slice(0, 4) <= "2030")).toBe(true);
+    expect(req.deadlines.every((d) => d.kind === "requirement" && d.date.slice(0, 4) >= "2027" && d.date.slice(0, 4) <= "2030")).toBe(true);
     expect(req.count).toBeGreaterThan(0);
+    //a year or month date counts as the whole period
+    const mid = deadlinesJson({ from: "2027-06-01", to: "2027" }, "x").deadlines.map((d) => d.date);
+    expect(mid.every((d) => d.length < 10 || d >= "2027-06-01")).toBe(true);
+    if (deadlinesJson({}, "x").deadlines.some((d) => d.date === "2027")) expect(mid).toContain("2027");
+  });
+
+  it("treats a year or a month as a period", async () => {
+    const { phaseOf, daysLeft, periodOf } = await import("../src/views/deadlines");
+    expect(periodOf("2028-02")).toEqual({ start: "2028-02-01", end: "2028-02-29" });
+    expect(phaseOf("2027", "2026-12-06")).toBe("ahead");
+    expect(phaseOf("2027", "2027-05-01")).toBe("during");
+    expect(phaseOf("2027", "2028-01-01")).toBe("passed");
+    expect(phaseOf("2027-06", "2027-06-15")).toBe("during");
+    expect(phaseOf("2027-06-15", "2027-06-15")).toBe("passed");
+    expect(daysLeft("2027", Date.parse("2026-12-31T00:00:00Z"))).toBe(1);
   });
 });
 

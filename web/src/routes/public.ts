@@ -30,6 +30,8 @@ import { surveyJson, surveyPage } from "../views/survey";
 import { checkJson, deadlinesJson } from "../lib/api";
 
 const monthText = (m: string) => whenText(m);
+//only an explicit ?profile= regrades; without it the check keeps the profile it was run with
+const profileQuery = (q: string | undefined) => (q ? (parseProfile(q) ?? undefined) : undefined);
 
 /** live figures for the home page */
 export function homeLive(entries: Awaited<ReturnType<typeof loadTracker>>, survey: Awaited<ReturnType<typeof loadSurvey>>, now = Date.now()): HomeLive {
@@ -52,8 +54,14 @@ export const publicRoutes = new Hono<AppEnv>();
 
 
 publicRoutes.get("/", async (c) => {
-  const [entries, survey] = await Promise.all([loadTracker(c.env), loadSurvey(c.env)]);
-  return c.html(homePage(homeLive(entries, survey)));
+  //the live row is extra: when the database is slow or down the page still opens without it
+  const live = await Promise.all([loadTracker(c.env), loadSurvey(c.env)])
+    .then(([entries, survey]) => homeLive(entries, survey))
+    .catch((e) => {
+      console.log(`home - live row skipped: ${e instanceof Error ? e.message : e}`);
+      return undefined;
+    });
+  return c.html(homePage(live));
 });
 publicRoutes.get("/pricing", (c) => c.html(pricingPage(!!checkoutConfig(c.env))));
 publicRoutes.get("/contact", (c) => c.html(contactPage()));
@@ -199,8 +207,12 @@ publicRoutes.get("/api/v1/top-sites", async (c) => {
 
 //server check as JSON: runs it, or gives the result of the last hour; same limits as the page
 publicRoutes.get("/api/v1/check", async (c) => {
-  c.header("Access-Control-Allow-Origin", "*");
   c.header("Cache-Control", "no-store");
+  //a new check runs only from scripts and CI, never from another site's page in a visitor's browser
+  const origin = c.req.header("Origin");
+  const site = c.req.header("Sec-Fetch-Site");
+  if ((origin && origin !== new URL(c.env.APP_URL).origin) || site === "cross-site" || site === "same-site")
+    return c.json({ error: "start a check from a script, CI or the check page; reading a finished check (/api/v1/checks/ID) works from any page", docs: `${siteUrl}/api` }, 403);
   const target = (c.req.query("target") ?? "").slice(0, 300);
   if (!target) return c.json({ error: "add ?target=example.com", docs: `${siteUrl}/api` }, 400);
   try {
@@ -216,7 +228,7 @@ publicRoutes.get("/api/v1/check", async (c) => {
 
 publicRoutes.get("/api/v1/checks/:id{[0-9a-f-]{36}}", async (c) => {
   c.header("Access-Control-Allow-Origin", "*");
-  const v = await loadCheck(c.env, c.req.param("id"), parseProfile(c.req.query("profile") ?? "") ?? undefined);
+  const v = await loadCheck(c.env, c.req.param("id"), profileQuery(c.req.query("profile")));
   if (!v) return c.json({ error: "no such check", docs: `${siteUrl}/api` }, 404);
   return c.json({ docs: `${siteUrl}/api`, ...checkJson(v, c.env.APP_URL) });
 });
@@ -283,7 +295,7 @@ publicRoutes.get("/llms.txt", (c) => {
 });
 
 publicRoutes.get("/robots.txt", (c) =>
-  c.text(`User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /auth\nDisallow: /dev\n\nSitemap: ${siteUrl}/sitemap.xml\n`),
+  c.text(`User-agent: *\nAllow: /\nDisallow: /app\nDisallow: /auth\nDisallow: /dev\nDisallow: /api/v1/check\n\nSitemap: ${siteUrl}/sitemap.xml\n`),
 );
 
 const sitemapPages = ["/", "/check", "/open-source", "/open-source/findings", "/api", "/faq", "/deadlines", "/tools/handshake-size", "/top-sites", "/verify", "/pricing", "/contact", "/privacy", "/terms", "/refunds"];
@@ -310,7 +322,7 @@ publicRoutes.post("/check", async (c) => {
   }
 });
 publicRoutes.get("/check/:id{[0-9a-f-]{36}}", async (c) => {
-  const v = await loadCheck(c.env, c.req.param("id"), parseProfile(c.req.query("profile") ?? "") ?? undefined);
+  const v = await loadCheck(c.env, c.req.param("id"), profileQuery(c.req.query("profile")));
   if (!v) return c.notFound();
   c.header("X-Robots-Tag", "noindex");
   return c.html(checkResultPage(v, c.env.APP_URL.replace(/\/$/, "")));

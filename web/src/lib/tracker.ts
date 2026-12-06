@@ -183,12 +183,16 @@ export async function loadTracker(env: Env): Promise<TrackerEntry[]> {
   for (const h of all) {
     const list = history.get(h.project) ?? [];
     const sl = scans.get(h.project) ?? [];
+    const g: ShownGrade = h.no_crypto ? "?" : h.grade;
     if (lastCommit.get(h.project) === h.commit_sha) {
       list.pop();
-      sl.pop();
+      //same commit rescanned: keep when it was first seen, take the newer grade
+      const prev = sl.pop();
+      sl.push({ at: prev?.at ?? h.scanned_at, grade: g });
+    } else {
+      sl.push({ at: h.scanned_at, grade: g });
     }
     list.push(h.grade);
-    sl.push({ at: h.scanned_at, grade: h.no_crypto ? "?" : h.grade });
     history.set(h.project, list);
     scans.set(h.project, sl);
     lastCommit.set(h.project, h.commit_sha);

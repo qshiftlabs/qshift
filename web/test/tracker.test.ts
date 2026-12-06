@@ -326,6 +326,20 @@ describe("open-source tracker", () => {
     expect(await (await req(`/open-source/follow/${f!.id}/stop`)).text()).toContain("no longer gets mails");
   });
 
+  it("keeps a project in the weekly trend when it is rescanned at the same commit", async () => {
+    const env = (await import("cloudflare:workers")).env as unknown as { DB: D1Database };
+    const { loadTracker, weeklyShare } = await import("../src/lib/tracker");
+    const day = 86400000;
+    const now = Date.UTC(2031, 0, 10);
+    const hist = (at: number) =>
+      env.DB.prepare("INSERT INTO tracker_history (project, scanned_at, commit_sha, grade, critical, high, tool_version) VALUES (?, ?, ?, ?, ?, ?, ?)").bind("curl/curl", at, "e".repeat(40), "A", 0, 0, "0.2.6");
+    await env.DB.batch([hist(now - 30 * day), hist(now - 16 * day), hist(now - 2 * day)]);
+    const curl = (await loadTracker(env as never)).find((e) => e.repo === "curl/curl")!;
+    const mine = curl.scans.filter((x) => x.at >= now - 31 * day);
+    expect(mine).toEqual([{ at: now - 30 * day, grade: "A" }]);
+    expect(weeklyShare([curl], now, 4).length).toBe(4);
+  });
+
   it("sends the weekly summary only to those who asked, only about projects that moved, once a week", async () => {
     const env = (await import("cloudflare:workers")).env as unknown as { DB: D1Database };
     const { sendWeeklySummaries } = await import("../src/lib/follow");

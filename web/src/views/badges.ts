@@ -62,7 +62,7 @@ export function apiPage(entries: TrackerEntry[]): H {
     <h2>Server check</h2>
     <p>Grades the TLS, SSH or mail server at an address, the same check as the <a href="/check">server check page</a>: TLS versions, key exchange groups including ML-KEM, and the certificate.</p>
     ${endpoints(siteUrl, [
-      { method: "GET", path: "/api/v1/check?target=example.com", text: html`Runs the check, about 20 short connections; the same address within an hour gives the result already made` },
+      { method: "GET", path: "/api/v1/check?target=example.com", text: html`Runs the check, about 20 short connections; the same address within an hour gives the result already made. From scripts and CI only; a page on another site can read a finished check but not start one` },
       { method: "GET", path: "/api/v1/check?target=ssh://example.com&profile=nist", text: html`<code>ssh://</code>, <code>smtp://</code>, <code>imap://</code> or <code>host:port</code>; profile <code>cnsa2</code> (default), <code>nist</code> or <code>eu</code>` },
       { method: "GET", path: "/api/v1/checks/ID", text: html`A check made before, by its <code>id</code>` },
     ])}
@@ -97,7 +97,7 @@ export function apiPage(entries: TrackerEntry[]): H {
   <section class="panel" id="top-sites">
     <h2>Top websites</h2>
     <p>Each month the server check runs over the most popular websites; the <a href="/top-sites">top websites page</a> shows the results.</p>
-    ${endpoints(siteUrl, [{ method: "GET", path: "/api/v1/top-sites", text: html`Every finished month with its counts, <code>pace</code> between the last two, and <code>running</code> while a run is going` }])}
+    ${endpoints(siteUrl, [{ method: "GET", path: "/api/v1/top-sites", text: html`Every finished month with its counts, <code>pace</code> (average change a month from the first finished run to the latest), and <code>running</code> while a run is going` }])}
   </section>
 
   <section class="panel" id="coins">
