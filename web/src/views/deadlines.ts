@@ -84,7 +84,7 @@ export function deadlinesPage(now = Date.now()): H {
     </nav>
     <p class="dl-key"><span data-dl-count>${deadlines.length} of ${deadlines.length} dates</span><span>click a date for its scope and source</span></p>
   </div>
-  <ol class="tl">${years.map((y) => html`<li class="tl-year${y < today.slice(0, 4) ? " past" : ""}" id="y${y}"><h2>${y}</h2><ol>${deadlines
+  <ol class="dtl">${years.map((y) => html`<li class="tl-year${y < today.slice(0, 4) ? " past" : ""}" id="y${y}"><h2>${y}</h2><ol>${deadlines
     .filter((d) => d.date.startsWith(y))
     .map((d) => {
       const showToday = d.date > today && !todayShown;

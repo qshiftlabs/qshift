@@ -246,19 +246,19 @@ ${c.findings.length ? "" : html`<section class="panel sec"><p class="empty">Noth
   <h1>${shown}</h1>
   <p class="muted">Checked ${ago(c.createdAt, now)} against ${profileNames[c.profile]}.</p>
   ${body}
-  <section class="panel sec next">
-    <h2>Do you need more than this check?</h2>
-    <p>If you only run a website: no. ${fixItems > 0 ? "Fix what is under Fix now, check again here, done." : c.error ? "Check again here once the server answers." : "Check again here after you change the server's settings."} You do not need an account.</p>
-    <p>If you build software, or customers ask you about your post-quantum or CNSA 2.0 plans, the server is the small part. Most of the work is in your code, libraries, certificates and keys. A free account adds:</p>
-    <ul class="gets">
-      <li><b>A scan of your code and dependencies.</b> The qshift tool runs on your computer or in GitHub Actions and finds every RSA, elliptic-curve and other quantum-vulnerable use, each with its fix. Your code stays with you: only the findings are uploaded, and you can leave the code lines out.</li>
-      <li><b>One dashboard with grades and history</b> for every repository, so you see the work going down.</li>
-      <li><b>A grade customers can check:</b> a signed statement with a check code and a public verify page. It says whether our GitHub workflow ran the scan or you ran it yourself, and customers check it without seeing your code.</li>
-      <li><b>A readiness badge</b> for your README.</li>
-    </ul>
-    <p><a class="btn pri" href="/login">Create a free account</a> <a class="btn" href="/pricing">Pricing</a> <a class="btn" href="/check">Check another server</a></p>
-    <p class="small muted">The same result as JSON, for a script or a status page: <a href="/api/v1/checks/${c.id}"><code>/api/v1/checks/${c.id}</code></a>. Run new checks with <a href="/api#check"><code>/api/v1/check?target=</code></a>.</p>
-  </section>
+  ${methodBlock({
+    title: "Do you need more than this check?",
+    intro: html`<p>If you only run a website: no. ${fixItems > 0 ? "Fix what is under Fix now, check again here, done." : c.error ? "Check again here once the server answers." : "Check again here after you change the server's settings."} You do not need an account.</p>
+    <p>If you build software, or customers ask about your post-quantum or CNSA 2.0 plans, the server is the small part. Most of the work is in your code, libraries, certificates and keys. A free account adds:</p>`,
+    defs: [
+      { term: "Code scan", text: "The qshift tool runs on your computer or in GitHub Actions and finds every RSA, elliptic-curve and other quantum-vulnerable use, each with its fix. Only the findings are uploaded, and you can leave the code lines out." },
+      { term: "Dashboard", text: "Grades and history for every repository, so you see the work going down." },
+      { term: "Proof", text: "A signed statement with a check code and a public verify page, which customers check without seeing your code." },
+      { term: "Badge", text: "A readiness badge for your README." },
+      { term: "As JSON", text: html`This result at <a href="/api/v1/checks/${c.id}"><code>/api/v1/checks/${c.id.slice(0, 8)}...</code></a>, new checks with <a href="/api#check"><code>/api/v1/check?target=</code></a>.` },
+    ],
+    cta: { title: "Your code, not only this server", text: "Free account, free scanner. Upload a first scan in about two minutes.", buttons: [{ href: "/login", label: "Create a free account" }, { href: "/check", label: "Check another server" }] },
+  })}
 </main>
 ${footer()}`,
     { bodyClass: "site", meta: { noindex: true, path: `/check/${c.id}`, grade: c.error ? undefined : c.grade ?? undefined, description: c.error ? `QShift Labs could not check ${shown}.` : `${shown} gets post-quantum readiness grade ${c.grade} against ${profileNames[c.profile] ?? "CNSA 2.0"}. ${gradeReason(itemCounts(c.findings), c.profile, c.grade ?? "A")} Check your own server for free.` } },

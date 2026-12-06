@@ -79,10 +79,10 @@ export interface Def {
 }
 
 /** "how it is measured" block: terms on the left, a call to action on the right */
-export function methodBlock(o: { title: string; id?: string; defs: Def[]; cta?: { title: string; text: string; buttons: { href: string; label: string }[] } }): H {
+export function methodBlock(o: { title: string; id?: string; intro?: H | string; defs: Def[]; cta?: { title: string; text: string; buttons: { href: string; label: string }[] } }): H {
   return html`<section class="os-method${o.cta ? "" : " solo"}"${o.id ? html` id="${o.id}"` : ""}>
   <div>
-    <h2>${o.title}</h2>
+    <h2>${o.title}</h2>${o.intro ? html`<div class="method-intro">${o.intro}</div>` : ""}
     <dl class="defs">${o.defs.map((d) => html`<dt>${d.term}</dt><dd>${d.text}</dd>`)}</dl>
   </div>
   ${o.cta ? ctaPanel(o.cta.title, o.cta.text, o.cta.buttons) : ""}

@@ -765,7 +765,7 @@ table.dash td.t-high{color:var(--high);font-weight:600}table.dash td.t-crit{colo
 .jdot,.kdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--jc);margin-right:7px;vertical-align:1px}
 .kdot{background:none;border:1.5px solid var(--text);margin-right:6px}.kdot.is-past{background:var(--text)}
 .dl-key{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;font:11.5px/1.4 "JetBrains Mono",ui-monospace,monospace;color:var(--muted)}
-.tl,.tl ol{list-style:none;margin:0;padding:0}
+.dtl,.dtl ol{list-style:none;margin:0;padding:0}
 .tl-year{display:grid;grid-template-columns:120px minmax(0,1fr);gap:0 28px;scroll-margin-top:150px}
 .tl-year[hidden],.tl-item[hidden],.tl-today[hidden]{display:none}
 .tl-year h2{font:600 34px/1 "JetBrains Mono",ui-monospace,monospace;margin:18px 0 0;letter-spacing:-.02em}
@@ -910,3 +910,4 @@ section.panel:has(>.pack-defs){margin-bottom:16px}
 .pgrades a[aria-current]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
 .pgrades a.muted{margin-left:auto}
 .live-home .figs .of.sub{display:block;margin:4px 0 0;font-size:13px;font-family:inherit}
+.method-intro{color:var(--muted);margin:0 0 14px;max-width:70ch}.method-intro p{margin:0 0 10px}
