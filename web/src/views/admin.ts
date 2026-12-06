@@ -243,6 +243,7 @@ const pageNames: Record<string, string> = {
   "/v/repo": "Public repository pages",
   "/api": "API and badges",
   "/faq": "Questions",
+  "/tools/handshake-size": "Handshake size calculator",
 };
 
 function countTable(rows: { key: string; n: number }[], head: string, name: (k: string) => string, empty: string): H {

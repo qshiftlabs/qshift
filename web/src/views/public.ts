@@ -30,7 +30,7 @@ export function publicBar(): H {
 }
 
 export function footer(): H {
-  return html`<footer class="wrap foot-site"><span>QShift Labs</span><nav aria-label="More"><a href="/verify">Check a grade</a><a href="/api">API</a><a href="/faq">FAQ</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav><span>qshift is open source under Apache-2.0</span></footer>`;
+  return html`<footer class="wrap foot-site"><span>QShift Labs</span><nav aria-label="More"><a href="/verify">Check a grade</a><a href="/api">API</a><a href="/faq">FAQ</a><a href="/tools/handshake-size">Handshake size</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav><span>qshift is open source under Apache-2.0</span></footer>`;
 }
 
 const prompt = (text: string) => text.replace("{url}", `${siteUrl}/llms.txt`);

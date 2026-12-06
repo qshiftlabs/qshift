@@ -13,7 +13,7 @@ const cachedPaths = [
   /^\/api\/v1\/projects(\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)?$/,
   /^\/api\/v1\/coins(\/[A-Za-z0-9._-]+)?$/,
   /^\/coins\/[A-Za-z0-9._-]+\/badge\.svg$/,
-  /^\/(api|faq)$/,
+  /^\/(api|faq|tools\/handshake-size)$/,
   /^\/top-sites(\.json)?$/,
 ];
 
