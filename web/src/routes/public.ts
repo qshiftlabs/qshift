@@ -26,6 +26,7 @@ import { badgeSvg, gradeColor, greyBadge, iconSvg, trackerBadge } from "../lib/b
 import { edgeCacheSeconds } from "../lib/edgecache";
 import { loadSurvey } from "../lib/survey";
 import { surveyJson, surveyPage } from "../views/survey";
+import { checkJson, deadlinesJson } from "../lib/api";
 
 export const publicRoutes = new Hono<AppEnv>();
 
@@ -155,7 +156,46 @@ publicRoutes.get("/open-source/:owner/:repo/badge.svg", async (c) => {
 
 publicRoutes.get("/api/v1/projects", async (c) => {
   c.header("Access-Control-Allow-Origin", "*");
-  return c.json({ docs: `${siteUrl}/api`, ...trackerJson(await loadTracker(c.env), c.env.APP_URL) });
+  const cat = (c.req.query("category") ?? "").toLowerCase();
+  const cp = cat ? categoryPages.find((x) => x.id === cat || x.slug === cat) : undefined;
+  if (cat && !cp) return c.json({ error: "unknown category", categories: categoryPages.map((x) => x.id), docs: `${siteUrl}/api` }, 400);
+  const all = await loadTracker(c.env);
+  return c.json({ docs: `${siteUrl}/api`, ...trackerJson(cp ? all.filter((e) => e.category === cp.id) : all, c.env.APP_URL) });
+});
+
+publicRoutes.get("/api/v1/deadlines", (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  const q = c.req.query();
+  return c.json({ docs: `${siteUrl}/api`, ...deadlinesJson({ place: q.place, kind: q.kind, from: q.from, to: q.to }, c.env.APP_URL) });
+});
+
+publicRoutes.get("/api/v1/top-sites", async (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  return c.json({ docs: `${siteUrl}/api`, ...surveyJson(await loadSurvey(c.env), c.env.APP_URL) });
+});
+
+//server check as JSON: runs it, or gives the result of the last hour; same limits as the page
+publicRoutes.get("/api/v1/check", async (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  c.header("Cache-Control", "no-store");
+  const target = (c.req.query("target") ?? "").slice(0, 300);
+  if (!target) return c.json({ error: "add ?target=example.com", docs: `${siteUrl}/api` }, 400);
+  try {
+    const id = await runCheck(c.env, target, c.req.query("profile") ?? "cnsa2", c.req.header("CF-Connecting-IP") ?? "local");
+    const v = await loadCheck(c.env, id);
+    if (!v) return c.json({ error: "the check did not finish, try again in a minute", docs: `${siteUrl}/api` }, 502);
+    return c.json({ docs: `${siteUrl}/api`, ...checkJson(v, c.env.APP_URL) });
+  } catch (e) {
+    if (!(e instanceof CheckError)) throw e;
+    return c.json({ error: e.message, docs: `${siteUrl}/api` }, e.status as 400);
+  }
+});
+
+publicRoutes.get("/api/v1/checks/:id{[0-9a-f-]{36}}", async (c) => {
+  c.header("Access-Control-Allow-Origin", "*");
+  const v = await loadCheck(c.env, c.req.param("id"));
+  if (!v) return c.json({ error: "no such check", docs: `${siteUrl}/api` }, 404);
+  return c.json({ docs: `${siteUrl}/api`, ...checkJson(v, c.env.APP_URL) });
 });
 
 publicRoutes.get("/api/v1/projects/:owner/:repo", async (c) => {

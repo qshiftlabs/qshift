@@ -873,3 +873,9 @@ table.compare td .tag{margin-left:6px;font-size:10.5px}
 @media (max-width:720px){.eps li{grid-template-columns:44px minmax(0,1fr)}.ep-t{grid-column:2}}
 .badges-page .defs dt{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12.5px}
 .panel .eps ul,.os .eps ul{margin:0;padding:0}
+td.tcell{white-space:nowrap;min-width:96px}
+.lead-gap{margin-bottom:12px}
+.feat{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.feat.uses{grid-template-columns:repeat(3,minmax(0,1fr));margin:4px 0 22px}
+.feat.uses dd a{white-space:nowrap}
+@media (max-width:900px){.feat.uses{grid-template-columns:minmax(0,1fr)}}

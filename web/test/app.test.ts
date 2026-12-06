@@ -560,6 +560,27 @@ describe("free server check", () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
+  it("answers the server check as JSON and reuses it within the hour", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(200, probeResult("no ML-KEM")));
+    const r = await req("/api/v1/check?target=api.example.org", { headers: { "CF-Connecting-IP": "203.0.113.30" } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const j = (await r.json()) as { id: string; grade: string; target: string; profile: string; weakToday: number; findings: unknown[]; page: string };
+    expect(j).toMatchObject({ grade: "F", target: "tls://api.example.org:443", profile: "cnsa2" });
+    expect(j.weakToday).toBeGreaterThan(0);
+    expect(j.findings.length).toBeGreaterThan(0);
+    expect(j.page).toMatch(new RegExp(`/check/${j.id}$`));
+    const again = (await (await req("/api/v1/check?target=api.example.org", { headers: { "CF-Connecting-IP": "203.0.113.30" } })).json()) as { id: string };
+    expect(again.id).toBe(j.id);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(((await (await req(`/api/v1/checks/${j.id}`)).json()) as { grade: string }).grade).toBe("F");
+    expect((await req("/api/v1/checks/00000000-0000-0000-0000-000000000000")).status).toBe(404);
+    expect((await req("/api/v1/check")).status).toBe(400);
+    const bad = await req("/api/v1/check?target=example.org:9999");
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toContain("Port 9999");
+  });
+
   it("keeps an answer the server could not be checked with, without reusing it", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => json(422, { error: "the port is closed" }));
     const r = await check("closed.example.org", "203.0.113.10");

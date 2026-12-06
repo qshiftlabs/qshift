@@ -102,7 +102,7 @@ function repoTable(repos: RepoSummary[], limit?: number): H {
   ${list.map(
     (r) => html`<tr>
       <td>${r.last ? gradePill(r.last.grade) : html`<span class="pill">-</span>`}</td>
-      <td class="cell"><a class="rowlink" href="/app/repos/${r.id}"><b>${r.name}</b></a><span>${r.last ? html`<span class="hide-sm">${r.last.languages.replace(/,/g, ", ") || "No supported files"}, </span>scanned ${ago(r.last.created_at)}` : "No scan yet"}</span></td>
+      <td class="cell"><a class="rowlink" href="/app/repos/${r.id}"><b>${r.name}</b></a><span>${r.last ? html`scanned ${ago(r.last.created_at)}<span class="hide-sm langs" title="${r.last.languages.replace(/,/g, ", ")}">, ${langShort(r.last.languages)}</span>` : "No scan yet"}</span></td>
       <td class="num${r.last?.high ? " t-high" : " t-zero"}">${r.last?.high ?? 0}</td><td class="num${r.last?.critical ? " t-crit" : " t-zero"}">${r.last?.critical ?? 0}</td>
       <td class="hide-sm">${gradeSpark(r.history)}</td>
     </tr>`,
@@ -400,7 +400,7 @@ ${newKey
 <div class="cols">
 <section class="panel sec" id="upload">
   <div class="head"><h2>Upload keys</h2></div>
-  <p class="muted">Scans from your computer or CI use a key. Make one per place, so you can turn one off without touching the others.</p>
+  <p class="muted lead-gap">Scans from your computer or CI use a key. Make one per place, so you can turn one off without touching the others.</p>
   ${keys.length
     ? html`<table><thead><tr><th scope="col">Name</th><th scope="col">Key</th><th scope="col">Last used</th><th></th></tr></thead><tbody>
       ${keys.map(
@@ -442,6 +442,13 @@ ${c.ws.role === "owner"
 </div>
 </div>`,
   );
+}
+
+/** first three languages, then how many more */
+function langShort(list: string): string {
+  const all = list.split(",").filter(Boolean);
+  if (!all.length) return "no supported files";
+  return all.length > 3 ? `${all.slice(0, 3).join(", ")} and ${all.length - 3} more` : all.join(", ");
 }
 
 export function reportView(c: Ctx, o: Overview, now = Date.now()): H {

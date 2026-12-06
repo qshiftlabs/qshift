@@ -6,6 +6,9 @@ import { footer, publicBar } from "./public";
 import { gradePill, page, siteUrl, type H } from "./layout";
 import { endpoints, pageIntro } from "./parts";
 import { projectJson } from "./tracker";
+import { deadlinesJson } from "../lib/api";
+import { deadlines } from "./deadlines";
+import { categoryPages } from "../lib/tracker";
 
 /** markdown, html and icon snippets for one badge; path is open-source/OWNER/REPO or coins/SYMBOL */
 export function badgeSnippets(path: string, pageUrl = `${siteUrl}/${path}`) {
@@ -16,6 +19,8 @@ export function badgeSnippets(path: string, pageUrl = `${siteUrl}/${path}`) {
     icon: `<a href="${pageUrl}"><img src="${badge}?style=icon" alt="PQC readiness grade" height="20"></a>`,
   };
 }
+
+const ciSh = `grade=$(curl -fsS "${siteUrl}/api/v1/check?target=example.com" | jq -r .grade)\necho "post-quantum grade $grade"\ncase "$grade" in A*|B) ;; *) exit 1 ;; esac`;
 
 const codebox = (text: string): H => html`<div class="codebox"><pre>${text}</pre><button type="button" class="btn mini" data-copy="${text}">Copy</button></div>`;
 
@@ -35,12 +40,65 @@ export function apiPage(entries: TrackerEntry[]): H {
   const repo = example?.repo ?? "openssh/openssh-portable";
   const projectSample = example ? JSON.stringify({ docs: `${siteUrl}/api`, ...projectJson(example, siteUrl), recentGrades: example.history.slice(-4) }, null, 2) : "";
   const coinSnip = badgeSnippets("coins/BTC", `${siteUrl}/open-source/bitcoin/bitcoin`);
+  const dl = deadlinesJson({ place: "EU" }, siteUrl);
+  const dlSample = dl.deadlines[0] ? JSON.stringify(dl.deadlines[0], null, 2) : "";
   const fetchJs = `const r = await fetch("${siteUrl}/api/v1/coins?ids=BTC,ETH,SOL");\nconst { coins } = await r.json();\nfor (const c of coins) console.log(c.symbol, c.grade, c.icon);`;
   return page(
-    "API and badges: post-quantum readiness of coins and open-source projects - QShift Labs",
+    "Post-quantum readiness API: server check, deadlines, open-source grades and badges - QShift Labs",
     html`${publicBar()}
 <main class="wrap os badges-page">
-  ${pageIntro({ ctx: "free API, no key, CORS open", links: [{ href: "#coins", label: "Coins" }, { href: "#projects", label: "Open-source projects" }, { href: "#fields", label: "Fields" }], title: "API and badges", lead: "The post-quantum readiness grade of coins and well-known open-source projects, as JSON, as a badge and as a small icon. For coin listings, wallets, exchanges, dependency dashboards and READMEs. Updated after each weekly scan." })}
+  ${pageIntro({ ctx: "free API, no key, CORS open", links: [{ href: "#check", label: "Server check" }, { href: "#projects", label: "Open source" }, { href: "#deadlines", label: "Deadlines" }, { href: "#top-sites", label: "Top websites" }, { href: "#coins", label: "Coins" }, { href: "#fields", label: "Fields" }], title: "API and badges", lead: "Post-quantum readiness data as JSON, badges and icons: grade any public server, read the grades of well-known open-source projects, get the post-quantum deadlines by country with their sources, and follow how many top websites already use post-quantum key exchange." })}
+
+  <dl class="feat uses">
+    <div><dt>Monitoring and CI</dt><dd>Grade your servers from a pipeline or a status page and fail the build when the grade drops. <a href="#check">Server check</a></dd></div>
+    <div><dt>Compliance and risk tools</dt><dd>Show the dates that apply to a customer's country, each with the document it comes from. <a href="#deadlines">Deadlines</a></dd></div>
+    <div><dt>Dependency dashboards</dt><dd>Put the grade of the open-source projects you depend on next to their version. <a href="#projects">Open source</a></dd></div>
+    <div><dt>Research and reporting</dt><dd>Monthly share of the most popular websites with post-quantum key exchange. <a href="#top-sites">Top websites</a></dd></div>
+    <div><dt>Coin listings and wallets</dt><dd>The grade of a coin's node software, by ticker. <a href="#coins">Coins</a></dd></div>
+    <div><dt>READMEs</dt><dd>A badge or a 20 pixel icon that links to the project page. <a href="#projects">Badges</a></dd></div>
+  </dl>
+
+  <section class="panel" id="check">
+    <h2>Server check</h2>
+    <p>Grades the TLS, SSH or mail server at an address, the same check as the <a href="/check">server check page</a>: TLS versions, key exchange groups including ML-KEM, and the certificate.</p>
+    ${endpoints(siteUrl, [
+      { method: "GET", path: "/api/v1/check?target=example.com", text: html`Runs the check, about 20 short connections; the same address within an hour gives the result already made` },
+      { method: "GET", path: "/api/v1/check?target=ssh://example.com&profile=nist", text: html`<code>ssh://</code>, <code>smtp://</code>, <code>imap://</code> or <code>host:port</code>; profile <code>cnsa2</code> (default), <code>nist</code> or <code>eu</code>` },
+      { method: "GET", path: "/api/v1/checks/ID", text: html`A check made before, by its <code>id</code>` },
+    ])}
+    ${codebox(ciSh)}
+    <p class="small muted">Up to 10 new checks an hour from one address; over that the answer is 429. Public addresses and the usual ports only (443, 8443, 22, 25, 587, 465, 143, 993, 110, 995). Answers carry <code>grade</code>, the counts below, <code>nextStep</code>, every <code>findings</code> item with its fix, and <code>server</code> with what the server offered.</p>
+  </section>
+
+  <section class="panel" id="projects">
+    <h2>Open-source projects</h2>
+    <p>Every project on the <a href="/open-source">open-source tracker</a>, by its GitHub name.</p>
+    ${endpoints(siteUrl, [
+      { method: "GET", path: "/api/v1/projects", text: html`All tracked projects` },
+      { method: "GET", path: "/api/v1/projects?category=databases", text: html`One group: ${categoryPages.map((c) => html`<code>${c.slug}</code>`).reduce((acc, x, i) => html`${acc}${i ? ", " : ""}${x}`, html``)}` },
+      { method: "GET", path: "/api/v1/projects/OWNER/REPO", text: html`One project, with its recent grades, oldest first` },
+      { path: "/open-source/OWNER/REPO/badge.svg", text: html`Add <code>?style=icon</code> for the icon` },
+    ])}
+    ${badgeBlock(repo)}
+    ${projectSample ? html`<p class="small muted">Answer for ${example!.name} today</p><div class="codebox"><pre>${projectSample}</pre></div>` : ""}
+  </section>
+
+  <section class="panel" id="deadlines">
+    <h2>Deadlines</h2>
+    <p>The ${deadlines.length} post-quantum dates on the <a href="/deadlines">deadlines page</a>, by country, regulator and vendor, each with the document and the link it comes from. Checked against the sources on ${dl.checked}.</p>
+    ${endpoints(siteUrl, [
+      { method: "GET", path: "/api/v1/deadlines", text: html`All dates, oldest first, and the list of places with their codes` },
+      { method: "GET", path: "/api/v1/deadlines?place=EU,DE", text: html`Places by name or code, comma separated; <code>vendors</code> for vendor goals` },
+      { method: "GET", path: "/api/v1/deadlines?kind=requirement&from=2027-01-01&to=2030", text: html`<code>kind</code>: requirement, recommendation, vendor goal or in effect; <code>from</code> and <code>to</code> as a year or a date` },
+    ])}
+    ${dlSample ? html`<p class="small muted">One item, from the answer for the EU</p><div class="codebox"><pre>${dlSample}</pre></div>` : ""}
+  </section>
+
+  <section class="panel" id="top-sites">
+    <h2>Top websites</h2>
+    <p>Each month the server check runs over the most popular websites; the <a href="/top-sites">top websites page</a> shows the results.</p>
+    ${endpoints(siteUrl, [{ method: "GET", path: "/api/v1/top-sites", text: html`Every finished month with its counts, <code>pace</code> between the last two, and <code>running</code> while a run is going` }])}
+  </section>
 
   <section class="panel" id="coins">
     <h2>Coins</h2>
@@ -63,26 +121,15 @@ export function apiPage(entries: TrackerEntry[]): H {
     ${coinSample ? html`<p class="small muted">Answer for BTC today</p><div class="codebox"><pre>${coinSample}</pre></div>` : ""}
   </section>
 
-  <section class="panel" id="projects">
-    <h2>Open-source projects</h2>
-    <p>Every project on the <a href="/open-source">open-source tracker</a>, by its GitHub name.</p>
-    ${endpoints(siteUrl, [
-      { method: "GET", path: "/api/v1/projects", text: html`All tracked projects` },
-      { method: "GET", path: "/api/v1/projects/OWNER/REPO", text: html`One project, with its recent grades, oldest first` },
-      { path: "/open-source/OWNER/REPO/badge.svg", text: html`Add <code>?style=icon</code> for the icon` },
-    ])}
-    ${badgeBlock(repo)}
-    ${projectSample ? html`<p class="small muted">Answer for ${example!.name} today</p><div class="codebox"><pre>${projectSample}</pre></div>` : ""}
-  </section>
-
   <section class="panel" id="fields">
     <h2>Fields</h2>
     <dl class="defs">
-      <dt>grade</dt><dd>A+ to F against CNSA 2.0, null when no cryptography was found or the project is not scanned yet. <a href="/faq#grades">What each grade means</a></dd>
+      <dt>grade</dt><dd>A+ to F against CNSA 2.0, or the profile you asked for; null when no cryptography was found, the project is not scanned yet or the server did not answer. <a href="/faq#grades">What each grade means</a></dd>
       <dt>weakToday</dt><dd>Places that are weak without any quantum computer (MD5, SHA-1, old TLS, short keys)</dd>
       <dt>quantumVulnerable</dt><dd>Places with RSA, elliptic curves or Diffie-Hellman</dd>
       <dt>belowProfile</dt><dd>Post-quantum already, but below the profile</dd>
       <dt>ready</dt><dd>Already strong enough</dd>
+      <dt>notes, waiting</dt><dd>Server check only: notes that do not change the grade, and quantum-vulnerable items that wait on others, such as public certificate authorities</dd>
       <dt>sinceLastWeek</dt><dd>Only when the grade moved; <b>newScannerRules</b> says the scanner changed in between</dd>
       <dt>page, badge, icon</dt><dd>Ready addresses, so you do not have to build them</dd>
     </dl>
@@ -101,6 +148,6 @@ export function apiPage(entries: TrackerEntry[]): H {
   </section>
 </main>
 ${footer()}`,
-    { bodyClass: "site", meta: { path: "/api", description: "Free API and badges with the post-quantum readiness grade of coins (BTC, ETH, SOL and more) and well-known open-source projects. JSON, SVG badges and grade icons, no key, updated weekly." } },
+    { bodyClass: "site", meta: { path: "/api", description: "Free post-quantum readiness API: grade any TLS or SSH server, post-quantum deadlines by country with sources, grades of open-source projects and coins, top website statistics, and SVG badges. JSON, no key, CORS open." } },
   );
 }

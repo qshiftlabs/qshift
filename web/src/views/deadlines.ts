@@ -40,7 +40,7 @@ const codes: Record<string, string> = {
   "United States": "US", "European Union": "EU", Germany: "DE", France: "FR", "United Kingdom": "UK", Canada: "CA", Australia: "AU", Japan: "JP", China: "CN",
   "G7 (financial sector)": "G7", "Global (payment card industry)": "PCI", Netherlands: "NL", India: "IN", Singapore: "SG", Google: "GOOG", "Google Chrome": "CHR", Cloudflare: "CF", Microsoft: "MS",
 };
-const codeOf = (j: string) => codes[j] ?? j.slice(0, 3).toUpperCase();
+export const codeOf = (j: string) => codes[j] ?? j.slice(0, 3).toUpperCase();
 const hues = [215, 145, 40, 275, 350, 185, 20, 95, 320, 245];
 const hueOf = (g: string, groups: string[]) => (g === "Vendors" ? -1 : hues[groups.indexOf(g) % hues.length]!);
 const colorStyle = (h: number) => (h < 0 ? "--jc:var(--muted)" : `--jc:hsl(${h} 70% 62%)`);

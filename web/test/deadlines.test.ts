@@ -32,3 +32,21 @@ describe("deadlines page", () => {
     expect(await (await req("/")).text()).toContain('href="/deadlines"');
   });
 });
+
+describe("deadlines API", () => {
+  it("filters by place code or name, kind and dates", async () => {
+    const { deadlinesJson } = await import("../src/lib/api");
+    const all = deadlinesJson({}, "https://qshiftlabs.com");
+    expect(all.count).toBe(all.deadlines.length);
+    expect(all.places.find((p) => p.name === "European Union")?.code).toBe("EU");
+    const eu = deadlinesJson({ place: "eu" }, "https://qshiftlabs.com");
+    expect(eu.count).toBeGreaterThan(0);
+    expect(eu.deadlines.every((d) => d.place === "European Union")).toBe(true);
+    expect(deadlinesJson({ place: "European Union,DE" }, "x").count).toBeGreaterThan(eu.count);
+    expect(deadlinesJson({ place: "vendors" }, "x").deadlines.every((d) => d.kind === "vendor goal")).toBe(true);
+    const req = deadlinesJson({ kind: "requirement", from: "2027-01-01", to: "2030" }, "x");
+    expect(req.deadlines.every((d) => d.kind === "requirement" && d.date >= "2027-01-01" && d.date.slice(0, 4) <= "2030")).toBe(true);
+    expect(req.count).toBeGreaterThan(0);
+  });
+});
+

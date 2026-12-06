@@ -142,6 +142,14 @@ describe("open-source tracker", () => {
     const docs = await (await req("/api")).text();
     expect(docs).toContain("/api/v1/coins?ids=BTC,ETH,solana");
     expect(docs).toContain("/api/v1/projects/OWNER/REPO");
+    expect(docs).toContain("/api/v1/check?target=example.com");
+    expect(docs).toContain("/api/v1/deadlines?place=EU,DE");
+    const dbs = (await (await req("/api/v1/projects?category=databases")).json()) as { projects: { category: string }[] };
+    expect(dbs.projects.length).toBeGreaterThan(0);
+    expect(dbs.projects.every((p) => p.category === "data")).toBe(true);
+    expect((await req("/api/v1/projects?category=nope")).status).toBe(400);
+    expect(((await (await req("/api/v1/deadlines?place=EU")).json()) as { count: number }).count).toBeGreaterThan(0);
+    expect(((await (await req("/api/v1/top-sites")).json()) as { months: unknown[] }).months).toEqual([]);
     expect(docs).toContain("https://qshiftlabs.com/coins/BTC/badge.svg?style=icon");
     expect(docs).not.toMatch(/certified|compliant|quantum.safe/i);
     expect(text).toContain("Badge for this project");

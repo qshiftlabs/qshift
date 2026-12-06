@@ -15,6 +15,7 @@ const cachedPaths = [
   /^\/coins\/[A-Za-z0-9._-]+\/badge\.svg$/,
   /^\/(api|faq|deadlines|tools\/handshake-size)$/,
   /^\/top-sites(\.json)?$/,
+  /^\/api\/v1\/(deadlines|top-sites)$/,
 ];
 
 export const cacheable = (path: string) => cachedPaths.some((re) => re.test(path));
