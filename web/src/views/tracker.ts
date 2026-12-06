@@ -265,7 +265,14 @@ function gradeLadder(c: ReturnType<typeof gradeCounts>): H {
 /** headline, the wall of projects, the ladder and four figures */
 function dashHead(c: ReturnType<typeof gradeCounts>, total: number, pqCount: number, last: number, what: string, groups: { title: string; list: TrackerEntry[] }[]): H {
   const pct = (n: number) => (c.graded ? Math.round((n / c.graded) * 100) : 0);
-  const lead = c.ready ? html`Only <span class="hl good">${c.ready} of ${c.graded}</span> ${what} ${c.ready === 1 ? "is" : "are"} post-quantum ready.` : c.graded ? html`None of ${c.graded} ${what} is post-quantum ready yet.` : html`${total} ${what} on the list, first scans on the way.`;
+  //the headline follows the numbers: none, only a few, most or all
+  const lead = !c.graded
+    ? html`${total} ${what} on the list, first scans on the way.`
+    : !c.ready
+      ? html`None of ${c.graded} ${what} is post-quantum ready yet.`
+      : c.ready === c.graded
+        ? html`All <span class="hl good">${c.ready} of ${c.graded}</span> ${what} are post-quantum ready.`
+        : html`${c.ready * 2 > c.graded ? "" : "Only "}<span class="hl good">${c.ready} of ${c.graded}</span> ${what} ${c.ready === 1 ? "is" : "are"} post-quantum ready.`;
   return html`<section class="dash-top">
   <div class="dash-copy">
     <h1 class="dash-h1">${lead}</h1>
