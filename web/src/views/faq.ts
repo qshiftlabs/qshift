@@ -70,8 +70,8 @@ const faqs = (): Faq[] => [
   },
   {
     id: "api",
-    q: "Can I show these grades on my own site?",
-    a: html`<p>Yes. The <a href="/api">free API</a> gives the grade of every tracked coin (BTC, ETH, SOL and more) and open-source project as JSON, plus a badge and a small grade icon. No key, open to any site, commercial ones too.</p>`,
+    q: "Can I use this data in my own site or tool?",
+    a: html`<p>Yes. The <a href="/api">free API</a> runs the server check for any public address, lists the post-quantum deadlines by country with their sources, and gives the grade of every tracked open-source project and coin, the top websites statistics, and a badge and a small grade icon. JSON, no key, open to any site, commercial ones too.</p>`,
   },
   {
     id: "tools",

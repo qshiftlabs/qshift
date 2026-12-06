@@ -879,3 +879,5 @@ td.tcell{white-space:nowrap;min-width:96px}
 .feat.uses{grid-template-columns:repeat(3,minmax(0,1fr));margin:4px 0 22px}
 .feat.uses dd a{white-space:nowrap}
 @media (max-width:900px){.feat.uses{grid-template-columns:minmax(0,1fr)}}
+@media (min-width:721px){.pack-defs{grid-template-columns:200px minmax(0,1fr)}}
+section.panel:has(>.pack-defs){margin-bottom:16px}

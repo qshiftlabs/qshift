@@ -150,13 +150,13 @@ export function packView(c: Ctx, d: PackData | null): H {
 ${team && ready ? html`<div class="btns"><a class="btn pri" href="/app/pack.zip" download>Download the pack</a></div>` : ""}</div>
 <section class="panel sec">
   <h2>What is inside</h2>
-  <ul class="pack-list">
-    <li><b>Readiness report</b>: grade, repositories, servers and the migration plan, ready to print or save as a PDF.</li>
-    <li><b>Migration plan</b>: every finding ranked. What is weak today first, then key exchange (data recorded today could be decrypted later), then signatures. As a spreadsheet file for your tickets.</li>
-    <li><b>Crypto inventory</b>: every algorithm and where it is used, as a CycloneDX CBOM, the file format customers and auditors ask for.</li>
-    <li><b>Draft questionnaire answers</b>: the usual customer questions, answered from your scan data, to edit and paste.</li>
-    <li><b>Signed statements</b>: each scan result signed with ML-DSA-87, which anyone can check with its check code.</li>
-  </ul>
+  <dl class="defs pack-defs">
+    <dt>Readiness report</dt><dd>Grade, repositories, servers and the migration plan, ready to print or save as a PDF.</dd>
+    <dt>Migration plan</dt><dd>Every finding ranked. What is weak today first, then key exchange (data recorded today could be decrypted later), then signatures. As a spreadsheet file for your tickets.</dd>
+    <dt>Crypto inventory</dt><dd>Every algorithm and where it is used, as a CycloneDX CBOM, the file format customers and auditors ask for.</dd>
+    <dt>Draft questionnaire answers</dt><dd>The usual customer questions, answered from your scan data, to edit and paste.</dd>
+    <dt>Signed statements</dt><dd>Each scan result signed with ML-DSA-87, which anyone can check with its check code.</dd>
+  </dl>
   ${d && team && ready
     ? html`<p class="muted small">Built from the latest scan of ${d.o.repos.filter((r) => r.last).length} ${plural(d.o.repos.filter((r) => r.last).length, "repository", "repositories")}${d.servers.length ? ` and the last check of ${d.servers.length} ${plural(d.servers.length, "server", "servers")}` : ""}: ${d.plan.length} ${plural(d.plan.length, "item", "items")} in the plan, ${d.statements.length} signed ${plural(d.statements.length, "statement", "statements")}.</p>`
     : ""}

@@ -257,6 +257,7 @@ ${c.findings.length ? "" : html`<section class="panel sec"><p class="empty">Noth
       <li><b>A readiness badge</b> for your README.</li>
     </ul>
     <p><a class="btn pri" href="/login">Create a free account</a> <a class="btn" href="/pricing">Pricing</a> <a class="btn" href="/check">Check another server</a></p>
+    <p class="small muted">The same result as JSON, for a script or a status page: <a href="/api/v1/checks/${c.id}"><code>/api/v1/checks/${c.id}</code></a>. Run new checks with <a href="/api#check"><code>/api/v1/check?target=</code></a>.</p>
   </section>
 </main>
 ${footer()}`,
