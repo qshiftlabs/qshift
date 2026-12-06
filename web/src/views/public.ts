@@ -1,10 +1,13 @@
 import { html, raw } from "hono/html";
 import deadlines from "../../../deadlines/milestones.json";
+import globalDeadlines from "../../../deadlines/global.json";
+import { trackedProjects } from "../lib/tracker";
 import { maxMembers, maxServers, teamPrice } from "../lib/billing";
 import { linkMinutes } from "../lib/session";
 import { contactEmail } from "./legal";
 import { checkForm } from "./check";
 import { brand, page, siteUrl, themeToggle, type H } from "./layout";
+import { pageIntro } from "./parts";
 import { aiPrompts } from "../lib/llms";
 
 const githubIcon =
@@ -17,7 +20,7 @@ const siteLinks = () =>
 
 //on phones the links fold into a menu that needs no script: details opens and closes it
 export function publicBar(): H {
-  return html`<header class="wrap bar">
+  return html`<div class="topbar"><header class="wrap bar">
   ${brand()}
   <nav class="links" aria-label="Site">${siteLinks()}</nav>
   <div class="right">${themeToggle()}<a class="btn" href="/login">Sign in</a>
@@ -26,11 +29,32 @@ export function publicBar(): H {
       <div class="menu-panel"><nav aria-label="Site menu">${siteLinks()}</nav>${themeToggle()}</div>
     </details>
   </div>
-</header>`;
+</header></div>`;
 }
 
 export function footer(): H {
-  return html`<footer class="wrap foot-site"><span>QShift Labs</span><nav aria-label="More"><a href="/verify">Check a grade</a><a href="/api">API</a><a href="/faq">FAQ</a><a href="/tools/handshake-size">Handshake size</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav><span>qshift is open source under Apache-2.0</span></footer>`;
+  return html`<footer class="site-foot">
+  <div class="wrap foot-grid">
+    <div class="foot-brand">${brand()}<p>Finds the cryptography a quantum computer will break, in code and on servers, and says what to replace it with.</p><p class="small"><a href="https://github.com/qshiftlabs/qshift">qshift on GitHub</a>, open source under Apache-2.0</p></div>
+    <nav aria-label="Free tools"><h2>Free tools</h2><a href="/check">Check a server</a><a href="/tools/handshake-size">Handshake size</a><a href="/verify">Check a grade</a><a href="/api">API and badges</a></nav>
+    <nav aria-label="Research"><h2>Research</h2><a href="/open-source">Open-source tracker</a><a href="/open-source/findings">What we found</a><a href="/top-sites">Top websites</a><a href="/deadlines">Deadlines</a></nav>
+    <nav aria-label="QShift Labs"><h2>QShift Labs</h2><a href="/pricing">Pricing</a><a href="/faq">FAQ</a><a href="/contact">Contact</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/refunds">Refunds</a></nav>
+  </div>
+</footer>`;
+}
+
+const jurisdictions = new Set(globalDeadlines.items.filter((d) => d.kind !== "vendor goal").map((d) => d.jurisdiction)).size;
+
+/** the free tools and research pages, for the home page and anywhere else that lists them */
+export function toolTiles(): { href: string; title: string; text: string; fig: string }[] {
+  return [
+    { href: "/check", title: "Check a server", text: "TLS versions, key exchange groups and the certificate of any public server, graded with what to change.", fig: "about 20 handshakes" },
+    { href: "/open-source", title: "Open-source tracker", text: "Grades of well-known open-source projects from their public code, every finding linked to its line.", fig: `${trackedProjects.length} projects, weekly` },
+    { href: "/top-sites", title: "Top websites", text: "How many of the most popular websites already protect their traffic with post-quantum key exchange.", fig: "1000 sites, monthly" },
+    { href: "/deadlines", title: "Deadlines by country", text: "When governments, regulators and vendors expect RSA and elliptic curves to be gone, each with its source.", fig: `${globalDeadlines.items.length} dates, ${jurisdictions} places` },
+    { href: "/tools/handshake-size", title: "Handshake size", text: "How big a TLS 1.3 handshake gets with ML-KEM and ML-DSA, and whether it still fits in one round trip.", fig: "TLS and QUIC" },
+    { href: "/api", title: "API and badges", text: "The grade of every tracked coin and project as JSON, a badge and a small icon. Free, no key.", fig: "JSON, CORS open" },
+  ];
 }
 
 const prompt = (text: string) => text.replace("{url}", `${siteUrl}/llms.txt`);
@@ -64,7 +88,7 @@ export function homePage(): H {
 <section class="strip" id="deadlines" aria-label="CNSA 2.0 dates">
   <div class="wrap">
     ${deadlines.milestones.filter((m) => m.timeline).map((m) => html`<div class="d"><b>${m.label}</b><span>${m.short}</span></div>`)}
-    <div class="d"><b><a href="/deadlines">More dates</a></b><span>EU, UK, Germany, Canada and more</span></div>
+    <a class="d more" href="/deadlines"><b>All ${globalDeadlines.items.length} dates</b><span>EU, UK, Germany, Canada, Japan and more</span></a>
   </div>
 </section>
 <section class="wrap quick" aria-labelledby="quick-h">
@@ -76,6 +100,13 @@ export function homePage(): H {
   <div>
     <div class="composer"><p>${prompt(aiPrompts[0]!.text)}</p><div class="bar"><span class="muted small">${aiPrompts[0]!.label}</span><button type="button" class="btn pri mini" data-copy="${prompt(aiPrompts[0]!.text)}">Copy prompt</button></div></div>
     ${aiPrompts.slice(1).map((p) => html`<div class="prompt-alt"><span><b>${p.label}</b>${prompt(p.text)}</span><button type="button" class="btn mini" data-copy="${prompt(p.text)}">Copy</button></div>`)}
+  </div>
+</section>
+<section class="wrap tools-home" aria-labelledby="tools-h">
+  <h2 id="tools-h">Free tools and research</h2>
+  <p class="muted">No sign-in needed. The research pages are made with the same scanner you run on your own code.</p>
+  <div class="tool-grid">
+    ${toolTiles().map((t) => html`<a class="tool" href="${t.href}"><span class="tool-fig">${t.fig}</span><b>${t.title}</b><span>${t.text}</span></a>`)}
   </div>
 </section>
 <section class="wrap steps" id="how">
@@ -95,14 +126,13 @@ export function pricingPage(teamCheckout = false): H {
     "Pricing - QShift Labs",
     html`${publicBar()}
 <main class="wrap pricing">
-  <h1>Pricing</h1>
-  <p class="lead">The scanner is free and open source. The dashboard, the server check and the badges are free too. Team adds a customer pack for security questionnaires, your colleagues and a daily check of your servers.</p>
+  ${pageIntro({ ctx: "pricing, in US dollars", links: [{ href: "/refunds", label: "Refunds" }, { href: "/faq#price", label: "Questions" }], title: "Pricing", lead: "The scanner is free and open source. The dashboard, the server check and the badges are free too. Team adds a customer pack for security questionnaires, your colleagues and a daily check of your servers." })}
   <div class="plans">
-    <section class="panel plan"><h2>Free</h2><p class="price">$0</p><ul><li>qshift command line tool and GitHub Action</li><li>Dashboard with grades and history</li><li>Free server check</li><li>Readiness badge and signed statement for your README</li><li>Readiness report to print or save as a PDF</li><li><a href="/api">API and badges</a> with the grades of coins and open-source projects</li></ul><a class="btn pri" href="/login">Start free</a></section>
-    <section class="panel plan"><h2>Team</h2><p class="price">$${teamPrice} <span class="muted small">/ month</span></p><ul><li>Everything in Free</li><li>A customer pack: readiness report, migration plan, crypto inventory (CBOM) and draft questionnaire answers in one download</li><li>Up to ${maxMembers} people in one workspace</li><li>Daily monitoring of up to ${maxServers} servers, with mail alerts when something gets worse</li><li>Billed monthly through Paddle, cancel any time</li><li>Full refund within 30 days, see the <a href="/refunds">refund policy</a></li></ul>${teamCheckout
+    <section class="panel plan"><p class="plan-flag">For your own code and servers</p><h2>Free</h2><p class="price">$0</p><ul><li>qshift command line tool and GitHub Action</li><li>Dashboard with grades and history</li><li>Free server check</li><li>Readiness badge and signed statement for your README</li><li>Readiness report to print or save as a PDF</li><li><a href="/api">API and badges</a> with the grades of coins and open-source projects</li></ul><a class="btn pri" href="/login">Start free</a></section>
+    <section class="panel plan featured"><p class="plan-flag">For suppliers who get asked</p><h2>Team</h2><p class="price">$${teamPrice} <span class="muted small">/ month</span></p><ul><li>Everything in Free</li><li>A customer pack: readiness report, migration plan, crypto inventory (CBOM) and draft questionnaire answers in one download</li><li>Up to ${maxMembers} people in one workspace</li><li>Daily monitoring of up to ${maxServers} servers, with mail alerts when something gets worse</li><li>Billed monthly through Paddle, cancel any time</li><li>Full refund within 30 days, see the <a href="/refunds">refund policy</a></li></ul>${teamCheckout
       ? html`<a class="btn pri" href="/app/settings#plan">Upgrade to Team</a>`
-      : html`<p>Team: write to <a href="mailto:${contactEmail}">${contactEmail}</a></p>`}</section>
-    <section class="panel plan"><h2>Verified report</h2><p class="price">On request</p><ul><li>We run the scan with you</li><li>A person reviews every finding</li><li>Signed report to send to your customer</li></ul><a class="btn" href="/contact">Ask about it</a></section>
+      : html`<a class="btn pri" href="mailto:${contactEmail}?subject=Team%20plan">Ask for Team</a>`}</section>
+    <section class="panel plan"><p class="plan-flag">When a customer wants proof</p><h2>Verified report</h2><p class="price">On request</p><ul><li>We run the scan with you</li><li>A person reviews every finding</li><li>Signed report to send to your customer</li></ul><a class="btn" href="/contact">Ask about it</a></section>
   </div>
 </main>
 ${footer()}`,
@@ -114,7 +144,7 @@ export function loginPage(opts: { github: boolean; google: boolean; error?: stri
   return page(
     "Sign in - QShift Labs",
     html`<main class="auth">
-  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <div class="auth-top">${brand()}<div class="auth-right"><a class="small" href="/">Back to the site</a>${themeToggle()}</div></div>
   <section class="panel auth-card">
     <h1>Sign in</h1>
     <p class="muted">New here? Signing in creates your free workspace.</p>
@@ -139,7 +169,7 @@ export function checkMailPage(email: string, devLink?: string): H {
   return page(
     "Check your email - QShift Labs",
     html`<main class="auth">
-  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <div class="auth-top">${brand()}<div class="auth-right"><a class="small" href="/">Back to the site</a>${themeToggle()}</div></div>
   <section class="panel auth-card">
     <h1>Check your email</h1>
     <p>We sent a sign-in link to <b>${email}</b>. It works once and for ${linkMinutes} minutes.</p>
@@ -156,7 +186,7 @@ export function followActionPage(title: string, text: string, action: string, la
   return page(
     `${title} - QShift Labs`,
     html`<main class="auth">
-  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <div class="auth-top">${brand()}<div class="auth-right"><a class="small" href="/">Back to the site</a>${themeToggle()}</div></div>
   <section class="panel auth-card"><h1>${title}</h1><p>${text}</p><form method="post" action="${action}"><button class="btn pri wide" type="submit" autofocus>${label}</button></form></section>
 </main>`,
     { bodyClass: "site", meta: { noindex: true } },
@@ -167,7 +197,7 @@ export function messagePage(title: string, text: string, link?: { href: string; 
   return page(
     `${title} - QShift Labs`,
     html`<main class="auth">
-  <div class="auth-top">${brand()}${themeToggle()}</div>
+  <div class="auth-top">${brand()}<div class="auth-right"><a class="small" href="/">Back to the site</a>${themeToggle()}</div></div>
   <section class="panel auth-card"><h1>${title}</h1><p>${text}</p>${link ? html`<p><a class="btn pri" href="${link.href}">${link.label}</a></p>` : ""}</section>
 </main>`,
     { bodyClass: "site", meta: { noindex: true } },

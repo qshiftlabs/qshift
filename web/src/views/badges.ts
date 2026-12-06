@@ -4,6 +4,7 @@ import { noCryptoFound, type TrackerEntry } from "../lib/tracker";
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { gradePill, page, siteUrl, type H } from "./layout";
+import { pageIntro } from "./parts";
 import { projectJson } from "./tracker";
 
 /** markdown, html and icon snippets for one badge; path is open-source/OWNER/REPO or coins/SYMBOL */
@@ -39,10 +40,9 @@ export function apiPage(entries: TrackerEntry[]): H {
     "API and badges: post-quantum readiness of coins and open-source projects - QShift Labs",
     html`${publicBar()}
 <main class="wrap os badges-page">
-  <h1>API and badges</h1>
-  <p class="lead">The post-quantum readiness grade of coins and well-known open-source projects, as JSON, as a badge and as a small icon. For coin listings, wallets, exchanges, dependency dashboards and READMEs. Free, no key, CORS open, updated after each weekly scan.</p>
+  ${pageIntro({ ctx: "free API, no key, CORS open", links: [{ href: "#coins", label: "Coins" }, { href: "#projects", label: "Open-source projects" }, { href: "#fields", label: "Fields" }], title: "API and badges", lead: "The post-quantum readiness grade of coins and well-known open-source projects, as JSON, as a badge and as a small icon. For coin listings, wallets, exchanges, dependency dashboards and READMEs. Updated after each weekly scan." })}
 
-  <section class="panel">
+  <section class="panel" id="coins">
     <h2>Coins</h2>
     <p>Ask by ticker symbol or CoinGecko id. A coin's grade is the grade of its main node software; every client we scan is listed with its own grade.</p>
     <ul>
@@ -63,7 +63,7 @@ export function apiPage(entries: TrackerEntry[]): H {
     ${coinSample ? html`<p class="small muted">Answer for BTC today</p><div class="codebox"><pre>${coinSample}</pre></div>` : ""}
   </section>
 
-  <section class="panel">
+  <section class="panel" id="projects">
     <h2>Open-source projects</h2>
     <p>Every project on the <a href="/open-source">open-source tracker</a>, by its GitHub name.</p>
     <ul>
@@ -75,7 +75,7 @@ export function apiPage(entries: TrackerEntry[]): H {
     ${projectSample ? html`<p class="small muted">Answer for ${example!.name} today</p><div class="codebox"><pre>${projectSample}</pre></div>` : ""}
   </section>
 
-  <section class="panel">
+  <section class="panel" id="fields">
     <h2>Fields</h2>
     <ul>
       <li><b>grade</b>: A+ to F against CNSA 2.0, null when no cryptography was found or the project is not scanned yet. <a href="/faq#grades">What each grade means</a></li>

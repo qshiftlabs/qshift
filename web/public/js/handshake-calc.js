@@ -104,14 +104,31 @@ export function flights(o) {
 }
 
 const num = (v) => v.toLocaleString("en-US");
-const fitTag = (room, label) => (room >= 0 ? `<span class="tag good">${label} fits, ${num(room)} B to spare</span>` : `<span class="tag bad">${label} over by ${num(-room)} B</span>`);
+const fitTag = (room, label) => (room >= 0 ? `<span class="tag good">${label}: fits, ${num(room)} B to spare</span>` : `<span class="tag bad">${label}: over by ${num(-room)} B</span>`);
+const pct = (v, max) => `${Math.min(100, (v / max) * 100).toFixed(2)}%`;
 
 /** the result block as HTML; only numbers and fixed labels go in, so nothing needs escaping */
 export function resultHtml(f) {
   const s = f.server;
-  return `<section class="panel hs-flight"><h3>Client first flight</h3><b class="num">${num(f.client.bytes)} B</b>
-<p class="small muted">ClientHello with a ${num(f.client.keyShare)} B key share, ${f.client.segments} TCP ${f.client.segments === 1 ? "segment" : "segments"}</p></section>
-<section class="panel hs-flight"><h3>Server first flight</h3><b class="num">${num(s.bytes)} B</b>
-<p class="small muted">ServerHello ${num(s.parts.serverHello)} B, certificates ${num(s.parts.certificates)} B, CertificateVerify ${num(s.parts.certificateVerify)} B, the rest ${num(s.parts.other)} B</p>
-<p>${fitTag(s.iw10, "TCP IW10")} ${fitTag(s.iw20, "TCP IW20")} ${fitTag(s.quic, "QUIC 3x limit")}</p></section>`;
+  const fits = s.iw10 >= 0;
+  const parts = [
+    ["ServerHello", s.parts.serverHello, "p1"],
+    ["Certificates", s.parts.certificates, "p2"],
+    ["CertificateVerify", s.parts.certificateVerify, "p3"],
+    ["Rest", s.parts.other, "p4"],
+  ];
+  const max = Math.max(s.bytes, iw20, s.quicLimit) * 1.06;
+  const marks = [
+    ["IW10", iw10],
+    ["IW20", iw20],
+    ["QUIC 3x", s.quicLimit],
+  ];
+  return `<dl class="figs c2"><div><dt>client first flight</dt><dd>${num(f.client.bytes)}<small>B, ${f.client.segments} TCP ${f.client.segments === 1 ? "segment" : "segments"}</small></dd></div><div><dt>server first flight</dt><dd class="${fits ? "good" : "bad"}">${num(s.bytes)}<small>B, ${s.segments} ${s.segments === 1 ? "segment" : "segments"}</small></dd></div></dl>
+<p class="hs-verdict ${fits ? "good" : "bad"}">${fits ? "Fits in the first round trip on TCP." : `Needs an extra round trip on TCP: ${num(-s.iw10)} B over the usual first window.`}</p>
+<div class="hs-ruler" role="img" aria-label="Server first flight ${num(s.bytes)} bytes against the TCP windows of ${num(iw10)} and ${num(iw20)} bytes and the QUIC limit of ${num(s.quicLimit)} bytes">
+  <div class="hs-track">${parts.map(([, v, c]) => `<i class="${c}" style="width:${pct(v, max)}"></i>`).join("")}</div>
+  ${marks.map(([l, v]) => `<span class="hs-mark${v / max > 0.8 ? " end" : ""}" style="left:${pct(v, max)}"><b>${l}</b>${num(v)}</span>`).join("")}
+</div>
+<ul class="hs-legend">${parts.map(([l, v, c]) => `<li><i class="${c}"></i>${l} <span>${num(v)} B</span></li>`).join("")}</ul>
+<p class="hs-tags">${fitTag(s.iw10, "TCP IW10")} ${fitTag(s.iw20, "TCP IW20")} ${fitTag(s.quic, "QUIC")}</p>`;
 }

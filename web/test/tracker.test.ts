@@ -90,7 +90,7 @@ describe("open-source tracker", () => {
     expect(text).toContain("src/net/&lt;x&gt;.cpp");
     expect(text).not.toContain("src/net/<x>.cpp");
     expect(text.indexOf("2. Protect data in transit")).toBeLessThan(text.indexOf("3. Move signatures"));
-    expect(text).toContain("1 marked as accepted");
+    expect(text).toContain("1 accepted in the project");
     //link previews (Telegram, Slack, X) show the grade
     expect(text).toContain('<meta property="og:image" content="https://qshiftlabs.com/og/grade-C.png">');
     expect(text).toContain('<meta property="og:url" content="https://qshiftlabs.com/open-source/bitcoin/bitcoin">');
@@ -262,9 +262,9 @@ describe("open-source tracker", () => {
     const r = await req("/open-source/databases");
     expect(r.status).toBe(200);
     const text = await r.text();
-    expect(text).toContain("<h1>Post-quantum readiness of databases</h1>");
-    expect(text).toMatch(/<b>RSA<\/b><span class="muted">in 2 of 2 projects<\/span>/);
-    expect(text).toMatch(/<b>MD5<\/b><span class="muted">in 1 of 2 projects<\/span>/);
+    expect(text).toContain("post-quantum readiness of databases");
+    expect(text).toMatch(/<li><span>RSA<\/span><span class="meter warn"><span class="meter-n"><b>2<\/b><span class="muted">of 2<\/span>/);
+    expect(text).toMatch(/<li><span>MD5<\/span><span class="meter bad"><span class="meter-n"><b>1<\/b><span class="muted">of 2<\/span>/);
     expect(text).toContain('href="/open-source/postgres/postgres"');
     expect(text).not.toContain('href="/open-source/bitcoin/bitcoin"');
     expect(text).toMatch(/<meta name="description" content="qshift grades 2 of 8 open-source databases against CNSA 2.0: 1 at C, 1 at D\. 1 of them use/);
@@ -424,7 +424,7 @@ describe("open-source tracker", () => {
     const r = await req("/open-source/findings");
     expect(r.status).toBe(200);
     const text = await r.text();
-    expect(text).toContain("<h1>What we found in open source</h1>");
+    expect(text).toContain('<h1 class="dash-h1">What we found in open source</h1>');
     expect(text).toMatch(/None of the \d+ projects is post-quantum ready yet/);
     expect(text).toMatch(/project already contains|projects already contain/);
     expect(text).toMatch(/<a href="\/open-source\/openssh\/openssh-portable"><b>OpenSSH<\/b><\/a><span class="muted">ML-KEM<\/span>/);

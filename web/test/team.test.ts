@@ -82,7 +82,7 @@ describe("Team plan pages", () => {
     const text = await r.text();
     expect(text).toContain("<h2>Team</h2>");
     expect(text).toContain("$49");
-    expect(text).toContain('Team: write to <a href="mailto:hello@qshiftlabs.com">');
+    expect(text).toContain('Ask for Team');
     expect(text).toContain("Verified report");
     expect(text).not.toContain("Upgrade to Team");
     expect(text).not.toMatch(/coming soon|certified|certification|quantum safe|NSA approved|NIST compliant/i);

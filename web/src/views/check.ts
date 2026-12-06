@@ -3,6 +3,7 @@ import { perIpPerHour, type CheckFinding, type CheckView } from "../lib/check";
 import { countFindings, gradeOf, gradeReason, nextStep, plural, profileNames } from "../lib/grade";
 import { bucketOf, bucketText, plainFor, setupFor, type Bucket, type Plain, type Setup, type Step } from "../lib/guide";
 import { ago, keepEnd, levelLabel, page, type H } from "./layout";
+import { pageIntro } from "./parts";
 import { footer, publicBar } from "./public";
 import { contactEmail } from "./legal";
 
@@ -24,8 +25,7 @@ export function checkPage(opts: { value?: string; error?: string } = {}): H {
     "Check a server - QShift Labs",
     html`${publicBar()}
 <main class="wrap checkpage">
-  <h1>Check a server for post-quantum readiness</h1>
-  <p class="lead">Which TLS versions and key exchange groups does your server offer, does it use ML-KEM yet, and what is its certificate signed with? One grade against CNSA 2.0, with what to change.</p>
+  ${pageIntro({ ctx: "free tool, TLS and SSH", links: [{ href: "/tools/handshake-size", label: "Handshake size" }, { href: "/top-sites", label: "Top websites" }], title: "Check a server for post-quantum readiness", lead: "Which TLS versions and key exchange groups does your server offer, does it use ML-KEM yet, and what is its certificate signed with? One grade against CNSA 2.0, with what to change." })}
   ${checkForm(opts.value, opts.error)}
   <section class="panel sec about">
     <h2>What this checks, and what it does not</h2>

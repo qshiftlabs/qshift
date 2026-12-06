@@ -39,7 +39,7 @@ publicRoutes.get("/terms", (c) => c.html(termsPage()));
 publicRoutes.get("/refunds", (c) => c.html(refundsPage()));
 publicRoutes.get("/open-source", async (c) => {
   const [entries, card] = await Promise.all([loadTracker(c.env), hasCategoryCard(c.env, "all")]);
-  return c.html(trackerPage(entries, card));
+  return c.html(trackerPage(entries, await loadCategorySummary(c.env, entries), card));
 });
 
 const cardResponse = (png: Uint8Array, version: string) =>

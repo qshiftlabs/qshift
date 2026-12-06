@@ -4,6 +4,7 @@ import { paceOf, surveyList, topBand, type BandStats, type SurveyRun, type Surve
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { fmtDate, page, type H } from "./layout";
+import { pageIntro } from "./parts";
 
 const pct = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : 0);
 const pctText = (n: number, of: number) => `${pct(n, of)} %`;
@@ -86,8 +87,7 @@ export function surveyPage(v: SurveyView): H {
     "Post-quantum readiness of the top websites - QShift Labs",
     html`${publicBar()}
 <main class="wrap os sv">
-  <h1>Post-quantum readiness of the top websites</h1>
-  <p class="lead">Once a month qshift checks the HTTPS servers of the ${l?.total ?? 1000} most popular websites, as ranked by the <a href="${surveyList.url}" rel="nofollow noopener">Tranco list</a>, and publishes the totals: how many already protect their traffic against later decryption by a quantum computer, and how many still accept settings that are weak today.</p>
+  ${pageIntro({ ctx: "top websites, checked monthly", live: true, links: [{ href: "/check", label: "Check one site" }, { href: "/top-sites.json", label: "Data as JSON" }], title: "Post-quantum readiness of the top websites", lead: html`Once a month qshift checks the HTTPS servers of the ${l?.total ?? 1000} most popular websites, as ranked by the <a href="${surveyList.url}" rel="nofollow noopener">Tranco list</a>, and publishes the totals: how many already protect their traffic against later decryption by a quantum computer, and how many still accept settings that are weak today.` })}
   ${s && l
     ? html`<section class="sv-hero">
   <p class="sv-big">${pctText(s.all.pq, s.all.checked)}</p>

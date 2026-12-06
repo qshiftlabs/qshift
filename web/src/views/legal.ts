@@ -1,5 +1,6 @@
 import { html } from "hono/html";
 import { page, type H } from "./layout";
+import { pageIntro } from "./parts";
 import { footer, publicBar } from "./public";
 
 export const contactEmail = "hello@qshiftlabs.com";
@@ -12,8 +13,7 @@ function legal(title: string, updated: string, body: H): H {
     `${title} - QShift Labs`,
     html`${publicBar()}
 <main class="wrap legal">
-  <h1>${title}</h1>
-  ${updated ? html`<p class="muted small updated">Last changed ${updated}</p>` : ""}
+  ${pageIntro({ ctx: updated ? `last changed ${updated}` : "QShift Labs", title })}
   ${body}
 </main>
 ${footer()}`,

@@ -3,6 +3,7 @@ import { badgeDays, dayMs } from "../lib/admin";
 import { asAssurance, assuranceText, scopeFor, type Statement } from "../lib/attest";
 import { profileNames } from "../lib/grade";
 import { fmtDate, page, type H } from "./layout";
+import { pageIntro } from "./parts";
 import { footer, publicBar } from "./public";
 
 export interface VerifyScan {
@@ -175,8 +176,7 @@ export function codePage(opts: { value?: string; error?: string; scan?: CodeScan
     "Check a readiness grade - QShift Labs",
     html`${publicBar()}
 <main class="wrap checkpage verifypage">
-  <h1>Check a readiness grade</h1>
-  <p class="lead">Anyone can write "post-quantum readiness A". A grade from QShift Labs comes with a check code: type it here to see what was scanned, when, and whether the grade is still valid.</p>
+  ${pageIntro({ ctx: "signed grades", links: [{ href: "/faq#verified", label: "What a verified grade is" }], title: "Check a readiness grade", lead: 'Anyone can write "post-quantum readiness A". A grade from QShift Labs comes with a check code: type it here to see what was scanned, when, and whether the grade is still valid.' })}
   <form method="get" action="/verify" class="checkform">
     <label for="code">Check code</label>
     <div class="row-in">

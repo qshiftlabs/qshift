@@ -4,6 +4,7 @@ import { teamPrice } from "../lib/billing";
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { gradePill, page, type H } from "./layout";
+import { pageIntro } from "./parts";
 
 interface Faq {
   id: string;
@@ -95,10 +96,11 @@ export function faqPage(): H {
     "Questions about qshift and post-quantum readiness grades - QShift Labs",
     html`${publicBar()}
 <main class="wrap os faq">
-  <h1>Questions</h1>
-  <p class="lead">What qshift checks, what the grades mean and what they do not.</p>
-  <nav class="panel faq-toc" aria-label="Questions"><ul>${list.map((f) => html`<li><a href="#${f.id}">${f.q}</a></li>`)}</ul></nav>
-  ${list.map((f) => html`<section class="panel faq-item" id="${f.id}"><h2>${f.q}</h2>${f.a}</section>`)}
+  ${pageIntro({ ctx: `${list.length} questions`, links: [{ href: "/contact", label: "Ask another" }], title: "Questions", lead: "What qshift checks, what the grades mean and what they do not." })}
+  <div class="faq-layout">
+    <nav class="faq-toc" aria-label="Questions"><ol>${list.map((f) => html`<li><a href="#${f.id}">${f.q}</a></li>`)}</ol></nav>
+    <div class="faq-list">${list.map((f) => html`<section class="faq-item" id="${f.id}"><h2>${f.q}</h2>${f.a}</section>`)}</div>
+  </div>
   <p class="muted">Something else? Write to <a href="mailto:${contactEmail}">${contactEmail}</a>.</p>
 </main>
 ${footer()}`,
