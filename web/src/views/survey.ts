@@ -4,7 +4,7 @@ import { paceOf, surveyList, topBand, type BandStats, type SurveyRun, type Surve
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { fmtDate, page, type H } from "./layout";
-import { pageIntro } from "./parts";
+import { methodBlock, pageIntro, panelHead, progress } from "./parts";
 
 const pct = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : 0);
 const pctText = (n: number, of: number) => `${pct(n, of)} %`;
@@ -69,9 +69,15 @@ function paceLine(v: SurveyView): H | string {
   return html`<p class="sv-pace">Since ${monthName(p.from)}: ${pts}. ${p.fullBy ? `At this pace every site that answers would offer it by ${p.fullBy}.` : "At this pace the share does not grow."} <span class="muted small">Shares of the sites that answered each month.</span></p>`;
 }
 
-function running(r: SurveyRun | null): H | string {
+function running(r: SurveyRun | null, first: boolean, now = Date.now()): H | string {
   if (!r) return "";
-  return html`<p class="muted small">The ${monthName(r.month)} run is going: ${r.next_index} of ${r.total} sites checked so far.</p>`;
+  const perHour = r.next_index / Math.max(1, (now - r.started_at) / 3600000);
+  const left = perHour > 0 ? Math.ceil((r.total - r.next_index) / perHour / 24) : 0;
+  return html`<section class="panel sv-run">
+  ${panelHead(first ? `The first run is going: ${monthName(r.month)}` : `The ${monthName(r.month)} run is going`, `started ${fmtDate(r.started_at)}`)}
+  ${progress(r.next_index, r.total, html`${r.next_index} of ${r.total} sites checked${left ? `, about ${left} ${left === 1 ? "day" : "days"} to go at this pace` : ""}`)}
+  ${first ? html`<p class="muted small">The totals appear here when every site has been checked. Single results are never shown.</p>` : ""}
+</section>`;
 }
 
 function surveyDescription(v: SurveyView): string {
@@ -104,18 +110,18 @@ ${v.history.length > 1
       (h) => html`<tr><td>${monthName(h.month)}</td><td class="num">${pctText(h.s.all.pq, h.s.all.checked)}</td><td class="num">${pctText(h.s.all.tls13, h.s.all.checked)}</td><td class="num">${pctText(h.s.all.oldTls, h.s.all.checked)}</td><td class="num">${h.s.all.checked}</td></tr>`,
     )}</tbody></table></section>`
   : ""}`
-    : html`<section class="panel"><p>The first run is still going. The totals appear here when every site has been checked.</p></section>`}
-  ${running(v.running)}
-  <section class="panel os-note">
-    <h2>How it is done</h2>
-    <ul>
-      <li>One check per site and month, one site at a time, port 443 only: the same TLS handshakes a browser would make, plus one HEAD request. Names that do not answer are tried once more with www in front.</li>
-      <li>The list is Tranco ${surveyList.listId} (top ${l?.total ?? 1000}, taken ${fmtDate(Date.parse(surveyList.retrieved))}). Some listed names are networks or CDNs without a website; they count as not answering and are left out of the shares.</li>
-      <li>Only the totals are published and kept. The result of a single site is deleted when the month's run is done. To check one site, use the <a href="/check">free server check</a>.</li>
-      <li>Owners who do not want their servers checked can write to <a href="mailto:${contactEmail}">${contactEmail}</a>; listed servers are skipped${s?.optedOut ? `, ${s.optedOut} this month` : ""}.</li>
-    </ul>
-  </section>
-  <p class="muted small">The data is also at <a href="/top-sites.json">/top-sites.json</a>. See also the <a href="/open-source">open-source tracker</a>.</p>
+    : v.running ? "" : html`<section class="panel"><p>The first run starts soon. The totals appear here when every site has been checked.</p></section>`}
+  ${running(v.running, !l)}
+  ${methodBlock({
+    title: "How it is done",
+    defs: [
+      { term: "Check", text: "One check per site and month, one site at a time, port 443 only: the same TLS handshakes a browser would make, plus one HEAD request. Names that do not answer are tried once more with www in front." },
+      { term: "List", text: `Tranco ${surveyList.listId}, top ${l?.total ?? 1000}, taken ${fmtDate(Date.parse(surveyList.retrieved))}. Some listed names are networks or CDNs without a website; they count as not answering and are left out of the shares.` },
+      { term: "Kept", text: html`Only the totals. The result of a single site is deleted when the month's run is done. To check one site, use the <a href="/check">free server check</a>.` },
+      { term: "Opt out", text: html`Owners who do not want their servers checked can write to <a href="mailto:${contactEmail}">${contactEmail}</a>; listed servers are skipped${s?.optedOut ? `, ${s.optedOut} this month` : ""}.` },
+    ],
+    cta: { title: "Check your own site", text: "The same check for any public server, with what to change and a grade against CNSA 2.0. Free, no sign-up.", buttons: [{ href: "/check", label: "Check a server" }, { href: "/top-sites.json", label: "Data as JSON" }] },
+  })}
 </main>
 ${footer()}`,
     { bodyClass: "site", meta: { path: "/top-sites", description: surveyDescription(v) } },

@@ -822,3 +822,28 @@ table.compare td .tag{margin-left:6px;font-size:10.5px}
 .trend.none{font:11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--muted)}
 .figs dd.dd-trend{font-size:inherit;padding-top:6px}
 .figs dd.dd-trend svg{width:84px;height:26px}
+.os-method.solo{grid-template-columns:minmax(0,1fr)}
+.os-method.solo .defs{grid-template-columns:170px minmax(0,1fr)}
+.progress{margin:0}
+.progress-bar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden}
+.progress-bar i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.progress p{margin:8px 0 0;font:12px "JetBrains Mono",ui-monospace,monospace;color:var(--muted)}
+/* findings grouped by rule */
+.fgroup{border-top:1px solid var(--line)}
+.fgroup>summary{display:grid;grid-template-columns:140px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 4px;cursor:pointer;list-style:none}
+.fgroup>summary::-webkit-details-marker{display:none}
+.fgroup>summary:hover,.finding summary:hover{background:var(--panel2)}
+.fgroup .lv{font-size:12px;font-weight:600}
+.fgroup>summary .what b{display:block;font-weight:600}
+.fgroup>summary .what code{font-size:12px;color:var(--code);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fgroup>summary .more{font-size:12.5px;font-weight:600;color:var(--link)}
+.fgroup[open]>summary .more{visibility:hidden}
+.fcount{font:500 11.5px "JetBrains Mono",ui-monospace,monospace;color:var(--muted);margin-left:6px}
+.fgroup-body{margin:0 0 10px 18px;padding-left:14px;border-left:2px solid var(--line)}
+.fgroup-body>.to{margin:4px 0 8px;color:var(--ok);font-size:13.5px}
+.fgroup-body .finding summary{grid-template-columns:0 minmax(0,1fr) auto}
+.fgroup-body .finding .lv{visibility:hidden}
+.fgroup-body .finding .what b{display:none}
+.fgroup-body .finding .what code{font-size:12.5px}
+.fgroup-body .finding .body{padding-left:4px}
+@media (max-width:760px){.fgroup>summary,.finding summary{grid-template-columns:minmax(0,1fr) auto}.fgroup>summary .lv,.finding summary .lv{grid-column:1/-1}.finding .body{padding-left:4px}}

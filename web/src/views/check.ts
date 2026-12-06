@@ -3,7 +3,7 @@ import { perIpPerHour, type CheckFinding, type CheckView } from "../lib/check";
 import { countFindings, gradeOf, gradeReason, nextStep, plural, profileNames } from "../lib/grade";
 import { bucketOf, bucketText, plainFor, setupFor, type Bucket, type Plain, type Setup, type Step } from "../lib/guide";
 import { ago, keepEnd, levelLabel, page, type H } from "./layout";
-import { pageIntro } from "./parts";
+import { methodBlock, pageIntro } from "./parts";
 import { footer, publicBar } from "./public";
 import { contactEmail } from "./legal";
 
@@ -27,16 +27,18 @@ export function checkPage(opts: { value?: string; error?: string } = {}): H {
 <main class="wrap checkpage">
   ${pageIntro({ ctx: "free tool, TLS and SSH", links: [{ href: "/tools/handshake-size", label: "Handshake size" }, { href: "/top-sites", label: "Top websites" }], title: "Check a server for post-quantum readiness", lead: "Which TLS versions and key exchange groups does your server offer, does it use ML-KEM yet, and what is its certificate signed with? One grade against CNSA 2.0, with what to change." })}
   ${checkForm(opts.value, opts.error)}
-  <section class="panel sec about">
-    <h2>What this checks, and what it does not</h2>
-    <ul>
-      <li>TLS: every version from SSLv3 to TLS 1.3, every key exchange group (ML-KEM, hybrid and classic), the certificate key and signature.</li>
-      <li>SSH: key exchange methods, host keys, ciphers and MACs.</li>
-      <li>It sees only what the server offers to anyone. Your code, keys and internal servers need the free <a href="https://github.com/qshiftlabs/qshift">qshift scanner</a>, which runs on your own computer.</li>
-      <li>Only public addresses are checked, web ports 443 and 8443, SSH on 22 and mail on 25, 587, 465, 143, 993, 110 and 995, up to ${perIpPerHour} checks an hour. A result is kept and reused for an hour; anyone with its link can open it.</li>
-      <li>Own a server and do not want it checked here? Write to <a href="mailto:${contactEmail}">${contactEmail}</a> with the names or addresses, and the checker refuses them from then on.</li>
-    </ul>
-  </section>
+  ${methodBlock({
+    title: "What this checks, and what it does not",
+    defs: [
+      { term: "TLS", text: "Every version from SSLv3 to TLS 1.3, every key exchange group (ML-KEM, hybrid and classic), the certificate key and its signature." },
+      { term: "SSH", text: "Key exchange methods, host keys, ciphers and MACs." },
+      { term: "Grade", text: html`F when the server accepts something weak today, C when it is only quantum-vulnerable, A or B once it uses post-quantum key exchange. <a href="/faq#grades">Every grade</a>.` },
+      { term: "Ports", text: `Public addresses only: web on 443 and 8443, SSH on 22, mail on 25, 587, 465, 143, 993, 110 and 995. Up to ${perIpPerHour} checks an hour; a result is kept for an hour and anyone with its link can open it.` },
+      { term: "Not covered", text: html`Only what the server offers to anyone. Your code, keys and internal servers need the free <a href="https://github.com/qshiftlabs/qshift">qshift scanner</a>, which runs on your own computer.` },
+      { term: "Opt out", text: html`Own a server and do not want it checked here? Write to <a href="mailto:${contactEmail}">${contactEmail}</a> with the names or addresses, and the checker refuses them from then on.` },
+    ],
+    cta: { title: "Your code, not only your servers", text: "Servers are half of it. The free scanner finds RSA, elliptic curves and weak hashes in your code and dependencies, and names the replacement for each.", buttons: [{ href: "/#how", label: "Scan your code" }, { href: "/top-sites", label: "See the top websites" }] },
+  })}
 </main>
 ${footer()}`,
     { bodyClass: "site", meta: { path: "/check", description: "Free check of a server: TLS versions, post-quantum key exchange (ML-KEM), certificate keys and SSH, graded against CNSA 2.0 with what to change. No sign-up." } },

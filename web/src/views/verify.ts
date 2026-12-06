@@ -3,7 +3,7 @@ import { badgeDays, dayMs } from "../lib/admin";
 import { asAssurance, assuranceText, scopeFor, type Statement } from "../lib/attest";
 import { profileNames } from "../lib/grade";
 import { fmtDate, page, type H } from "./layout";
-import { pageIntro } from "./parts";
+import { methodBlock, pageIntro } from "./parts";
 import { footer, publicBar } from "./public";
 
 export interface VerifyScan {
@@ -187,10 +187,16 @@ export function codePage(opts: { value?: string; error?: string; scan?: CodeScan
     <p class="muted small">Ask the owner for it. The owner finds the code in the job summary of a GitHub scan, in the dashboard under Signed statements, and in the signed statement file.</p>
   </form>
   ${result}
-  <section class="panel sec about">
-    <h2>What a valid code tells you</h2>
-    <p class="muted">That QShift Labs signed this grade for this repository and commit, on that date, and that the owner has not cancelled it. A verified grade comes from the QShift Labs workflow running on GitHub; a self-reported one is what the owner uploaded. Either way it is the result of an automated scan, not an audit by a third party.</p>
-  </section>
+  ${methodBlock({
+    title: "What a valid code tells you",
+    defs: [
+      { term: "Signed", text: "QShift Labs signed this grade for this repository and commit, on that date, and the owner has not cancelled it." },
+      { term: "Verified", text: "The scan ran in the QShift Labs workflow on GitHub's own machines, and GitHub confirmed which repository and commit it was." },
+      { term: "Self-reported", text: "The owner ran the scan and uploaded the result. The signature shows it was not changed after the upload." },
+      { term: "Not an audit", text: "Either way it is the result of an automated scan, not a review by a third party." },
+    ],
+    cta: { title: "Get a grade like this", text: "Scan your repositories in CI, keep the history and hand customers a check code they can look up here.", buttons: [{ href: "/pricing", label: "See the plans" }, { href: "/faq#verified", label: "What a verified grade is" }] },
+  })}
 </main>
 ${footer()}`,
     { bodyClass: "site", meta: { path: "/verify", description: "Type the check code of a QShift Labs readiness grade to see what was scanned, when, and whether the grade is still valid." } },

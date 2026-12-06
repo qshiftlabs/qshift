@@ -72,3 +72,25 @@ export function trend(values: number[], what: string): H {
   const word = tone === "up" ? "better" : tone === "down" ? "worse" : "no change";
   return html`<span class="trend ${tone}"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${what}: ${values.map((v) => `${Math.round(v)}%`).join(", ")}"><polyline fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" points="${pts}"/><circle cx="${w}" cy="${y(values[values.length - 1]!)}" r="2.4" fill="currentColor"/></svg><span><b>${d > 0 ? "+" : ""}${d.toFixed(1)} pts</b><small>${word}, ${values.length} weeks</small></span></span>`;
 }
+
+export interface Def {
+  term: string;
+  text: H | string;
+}
+
+/** "how it is measured" block: terms on the left, a call to action on the right */
+export function methodBlock(o: { title: string; id?: string; defs: Def[]; cta?: { title: string; text: string; buttons: { href: string; label: string }[] } }): H {
+  return html`<section class="os-method${o.cta ? "" : " solo"}"${o.id ? html` id="${o.id}"` : ""}>
+  <div>
+    <h2>${o.title}</h2>
+    <dl class="defs">${o.defs.map((d) => html`<dt>${d.term}</dt><dd>${d.text}</dd>`)}</dl>
+  </div>
+  ${o.cta ? ctaPanel(o.cta.title, o.cta.text, o.cta.buttons) : ""}
+</section>`;
+}
+
+/** a progress bar with a label */
+export function progress(n: number, total: number, label: H | string): H {
+  const pct = total ? Math.min(100, Math.round((n / total) * 100)) : 0;
+  return html`<div class="progress"><div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}"><i style="width:${pct}%"></i></div><p>${label}</p></div>`;
+}

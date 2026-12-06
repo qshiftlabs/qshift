@@ -280,7 +280,7 @@ ${d.last ? html`<div class="repo-grade">${gradePill(d.last.grade)}<span>${keepEn
     ${suppressedCount ? html`<a href="?level=suppressed" class="${opts.level === "suppressed" ? "on" : ""}">Ignored <span class="num">${suppressedCount}</span></a>` : ""}
   </div>
   ${opts.rule ? html`<p class="muted small">Showing rule ${opts.rule}. <a href="?">Show all</a></p>` : ""}
-  ${list.length ? list.map((f) => findingItem(f, !!opts.rule)) : html`<p class="empty">No findings here.</p>`}
+  ${list.length ? (opts.rule ? list.map((f) => findingItem(f, true)) : findingGroups(list)) : html`<p class="empty">No findings here.</p>`}
 </section>
 <div class="side">
 <section class="panel sec">
@@ -325,6 +325,30 @@ function assuranceLine(s: ScanRow): H {
     return html`<div class="assure"><span class="tag good">verified</span><span>Scanned on GitHub by our workflow${s.source_url ? html`, from <code>${s.source_url}</code>` : ""}. GitHub's signed token proved the repository and commit.</span></div>`;
   }
   return html`<div class="assure"><span class="tag">self-reported</span><span>You ran this scan and uploaded it. <a href="/app/scan">Scan it on GitHub with our workflow</a> to make the badge say verified.</span></div>`;
+}
+
+/** findings of the same rule and algorithm under one line, places inside */
+function findingGroups(list: FindingRow[]): H[] {
+  const groups = new Map<string, FindingRow[]>();
+  for (const f of list) {
+    const k = `${f.suppressed ? 1 : 0}|${f.level}|${waits({ level: f.level as Level, waitingOn: f.waiting_on }) ? 1 : 0}|${findingTitle(f)}`;
+    groups.set(k, [...(groups.get(k) ?? []), f]);
+  }
+  //keep the level order, biggest group first inside a level
+  const order = [...groups.values()].map((g, i) => ({ g, i, lv: levelOrder.indexOf(g[0]!.level as Level) + (g[0]!.suppressed ? 100 : 0) }));
+  order.sort((a, b) => a.lv - b.lv || b.g.length - a.g.length || a.i - b.i);
+  return order.map(({ g }) => {
+    if (g.length === 1) return findingItem(g[0]!, false);
+    const f = g[0]!;
+    const waiting = waits({ level: f.level as Level, waitingOn: f.waiting_on });
+    return html`<details class="fgroup lv-${waiting ? "waiting" : f.level}">
+  <summary><span class="lv">${f.suppressed ? "Ignored" : levelLabel[waiting ? "waiting" : f.level]}</span><span class="what"><b>${findingTitle(f)} <span class="fcount">${g.length} places</span></b><code>${f.endpoint || `${f.path}:${f.line}`} and ${g.length - 1} more</code></span><span class="more">Show all</span></summary>
+  <div class="fgroup-body">
+    ${f.fix && !f.suppressed && g.every((x) => x.fix === f.fix) ? html`<p class="to"><b>${waiting ? "What to do" : "Fix"}:</b> ${f.fix}</p>` : ""}
+    ${g.map((x) => findingItem(x, false))}
+  </div>
+</details>`;
+  });
 }
 
 function findingItem(f: FindingRow, open: boolean): H {

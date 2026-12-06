@@ -5,31 +5,26 @@ import { categoryPages, improveSteps, noCryptoFound, weeklyShare, trackerCategor
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { badgeBlock } from "./badges";
-import { figs, meter, pageIntro, panelHead, tabs, trend, type Tab } from "./parts";
+import { figs, meter, methodBlock, pageIntro, panelHead, tabs, trend, type Tab } from "./parts";
 import { fmtDate, gradePill, gradeSpark, levelLabel, page, siteUrl, type H } from "./layout";
 
 const projectUrl = (repo: string) => `/open-source/${repo}`;
 
 function readingNote(): H {
-  return html`<section class="os-method" id="method">
-  <div>
-    <h2>What we measure</h2>
-    <dl class="defs">
-      <dt>Finding</dt><dd>A place where the code uses cryptography that a future quantum computer could break, or that is weak today. It is not a security hole by itself.</dd>
-      <dt>Grade</dt><dd>Against CNSA 2.0, the strictest public timeline, weak-today first: D or F when something can be attacked now, C when only quantum-vulnerable cryptography is left, A when nothing of either is left. <a href="/faq#grades">Every grade</a>.</dd>
-      <dt>Scope</dt><dd>The default branch, scanned every week on GitHub's machines with the latest qshift release. Test folders and bundled third-party code are left out. Each project page links every finding to its line on GitHub.</dd>
-      <dt>Blockchains</dt><dd>Chains sign every transaction with ECDSA or Ed25519 because their protocol says so; one team cannot switch alone. So nearly every chain is quantum-vulnerable today, and the grade says where the code stands, not how careful the team is.</dd>
-      <dt>Private keys</dt><dd>Keys committed to a public repository are test or example keys in almost every case. They are listed but do not count toward the grade.</dd>
-      <dt>A ?</dt><dd>qshift found no cryptography it knows. That is not a top grade: the project may use a library qshift does not read yet.</dd>
-      <dt>Not covered</dt><dd>How a project is deployed, protocol defences such as one-time keys, and cryptography qshift has no rule for. A grade is not an audit.</dd>
-    </dl>
-  </div>
-  <aside class="cta-panel">
-    <h2>Your own code, the same way</h2>
-    <p>The scanner behind these grades is open source and runs on your machine or in CI. Your code never leaves it.</p>
-    <div class="btns"><a class="btn light" href="/#how">Scan your code</a><a class="btn ghost" href="/check">Check a server</a></div>
-  </aside>
-</section>`;
+  return methodBlock({
+    title: "What we measure",
+    id: "method",
+    defs: [
+      { term: "Finding", text: "A place where the code uses cryptography that a future quantum computer could break, or that is weak today. It is not a security hole by itself." },
+      { term: "Grade", text: html`Against CNSA 2.0, the strictest public timeline, weak-today first: D or F when something can be attacked now, C when only quantum-vulnerable cryptography is left, A when nothing of either is left. <a href="/faq#grades">Every grade</a>.` },
+      { term: "Scope", text: "The default branch, scanned every week on GitHub's machines with the latest qshift release. Test folders and bundled third-party code are left out. Each project page links every finding to its line on GitHub." },
+      { term: "Blockchains", text: "Chains sign every transaction with ECDSA or Ed25519 because their protocol says so; one team cannot switch alone. So nearly every chain is quantum-vulnerable today, and the grade says where the code stands, not how careful the team is." },
+      { term: "Private keys", text: "Keys committed to a public repository are test or example keys in almost every case. They are listed but do not count toward the grade." },
+      { term: "A ?", text: "qshift found no cryptography it knows. That is not a top grade: the project may use a library qshift does not read yet." },
+      { term: "Not covered", text: "How a project is deployed, protocol defences such as one-time keys, and cryptography qshift has no rule for. A grade is not an audit." },
+    ],
+    cta: { title: "Your own code, the same way", text: "The scanner behind these grades is open source and runs on your machine or in CI. Your code never leaves it.", buttons: [{ href: "/#how", label: "Scan your code" }, { href: "/check", label: "Check a server" }] },
+  });
 }
 
 const gradeOrderAll: Grade[] = ["A+", "A", "B", "C", "D", "F"];

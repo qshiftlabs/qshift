@@ -73,8 +73,8 @@ describe("top sites statistics", () => {
     expect(asked).not.toContain("tls://c.example:443");
     expect(asked).toContain("tls://www.b.example:443");
     const mid = await (await req("/top-sites")).text();
-    expect(mid).toContain("The first run is still going");
-    expect(mid).toContain("3 of 6 sites checked so far");
+    expect(mid).toContain("The first run is going");
+    expect(mid).toContain("3 of 6 sites checked");
 
     busy = false;
     expect(await survey(env, now + 3600000, 60000, sites)).toEqual({ checked: 3, finished: true });
