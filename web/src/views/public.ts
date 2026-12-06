@@ -7,7 +7,7 @@ import { linkMinutes } from "../lib/session";
 import { contactEmail } from "./legal";
 import { checkForm } from "./check";
 import { brand, page, siteUrl, themeToggle, type H } from "./layout";
-import { pageIntro } from "./parts";
+import { figs, pageIntro, type Fig } from "./parts";
 import { aiPrompts } from "../lib/llms";
 
 const githubIcon =
@@ -59,7 +59,30 @@ export function toolTiles(): { href: string; title: string; text: string; fig: s
 
 const prompt = (text: string) => text.replace("{url}", `${siteUrl}/llms.txt`);
 
-export function homePage(): H {
+export interface HomeLive {
+  projects: { total: number; graded: number; ready: number; weak: number };
+  sites: { month: string; checked: number; pq: number; done: boolean } | null;
+  next: { when: string; place: string; days: number } | null;
+}
+
+/** what the research pages show right now, in one row */
+function liveRow(l: HomeLive): H {
+  const list: Fig[] = [];
+  if (l.projects.graded) {
+    list.push({ label: "open-source projects post-quantum ready", value: html`${l.projects.ready}<span class="of"> of ${l.projects.graded}</span>`, tone: l.projects.ready ? "good" : "warn" });
+    list.push({ label: "use crypto that is weak already today", value: html`${l.projects.weak}<span class="of"> of ${l.projects.graded}</span>`, tone: "bad" });
+  }
+  if (l.sites?.done) list.push({ label: `top websites with post-quantum key exchange, ${l.sites.month}`, value: html`${l.sites.pq}<span class="of"> of ${l.sites.checked}</span>`, tone: "good" });
+  else if (l.sites) list.push({ label: `top websites checked so far in the ${l.sites.month} run`, value: html`${l.sites.checked}<span class="of"> of 1000</span>` });
+  if (l.next) list.push({ label: `days until the next deadline: ${l.next.place}, ${l.next.when}`, value: l.next.days, tone: "warn" });
+  if (!list.length) return html``;
+  return html`<section class="wrap live-home" aria-labelledby="live-h">
+  <div class="live-head"><h2 id="live-h">What the scanner sees right now</h2><span class="muted small">from the <a href="/open-source">tracker</a>, <a href="/top-sites">top websites</a> and <a href="/deadlines">deadlines</a></span></div>
+  ${figs(list, list.length >= 4 ? 4 : list.length === 3 ? 3 : 2)}
+</section>`;
+}
+
+export function homePage(live?: HomeLive): H {
   return page(
     "QShift Labs - post-quantum readiness for your code and servers",
     html`${publicBar()}
@@ -102,6 +125,7 @@ export function homePage(): H {
     ${aiPrompts.slice(1).map((p) => html`<div class="prompt-alt"><span><b>${p.label}</b>${prompt(p.text)}</span><button type="button" class="btn mini" data-copy="${prompt(p.text)}">Copy</button></div>`)}
   </div>
 </section>
+${live ? liveRow(live) : ""}
 <section class="wrap tools-home" aria-labelledby="tools-h">
   <h2 id="tools-h">Free tools and research</h2>
   <p class="muted">No sign-in needed. The research pages are made with the same scanner you run on your own code.</p>

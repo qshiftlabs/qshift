@@ -16,10 +16,10 @@ class FakeCache {
 
 describe("edge cache", () => {
   it("covers the weekly public pages and nothing personal", () => {
-    for (const p of ["/open-source", "/open-source.json", "/open-source/findings", "/open-source/databases", "/open-source/card.png", "/open-source/databases/card.png", "/open-source/curl/curl", "/open-source/curl/curl/card.png", "/open-source/curl/curl/badge.svg", "/api/v1/projects", "/api/v1/projects/curl/curl", "/api", "/faq", "/deadlines", "/tools/handshake-size", "/api/v1/coins", "/api/v1/coins/BTC", "/coins/BTC/badge.svg", "/top-sites", "/top-sites.json"]) {
+    for (const p of ["/", "/api/v1/deadlines", "/api/v1/top-sites", "/open-source", "/open-source.json", "/open-source/findings", "/open-source/databases", "/open-source/card.png", "/open-source/databases/card.png", "/open-source/curl/curl", "/open-source/curl/curl/card.png", "/open-source/curl/curl/badge.svg", "/api/v1/projects", "/api/v1/projects/curl/curl", "/api", "/faq", "/deadlines", "/tools/handshake-size", "/api/v1/coins", "/api/v1/coins/BTC", "/coins/BTC/badge.svg", "/top-sites", "/top-sites.json"]) {
       expect(cacheable(p), p).toBe(true);
     }
-    for (const p of ["/", "/check", "/app", "/open-source/follow/abc", "/open-source/follow/abc/stop", "/open-source/follow/abc/weekly", "/open-source/curl/curl/follow", "/api/v1/tracker"]) {
+    for (const p of ["/check", "/app", "/open-source/follow/abc", "/open-source/follow/abc/stop", "/open-source/follow/abc/weekly", "/open-source/curl/curl/follow", "/api/v1/tracker"]) {
       expect(cacheable(p), p).toBe(false);
     }
   });

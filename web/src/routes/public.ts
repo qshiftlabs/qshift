@@ -11,16 +11,16 @@ import { checkoutConfig } from "../lib/billing";
 import { CheckError, loadCheck, runCheck } from "../lib/check";
 import { parseCheckCode } from "../lib/crypto";
 import { checkPage, checkResultPage } from "../views/check";
-import { followActionPage, homePage, messagePage, pricingPage } from "../views/public";
+import { followActionPage, homePage, messagePage, pricingPage, type HomeLive } from "../views/public";
 import { emailRe } from "./auth";
 import { contactPage, privacyPage, refundsPage, termsPage } from "../views/legal";
 import { confirmFollow, followOf, setWeekly, startFollow, stopFollow } from "../lib/follow";
 import { categoryBySlug, categoryPages, hasCategoryCard, loadCategoryCard, loadCategorySummary, loadTrackedProject, loadTracker, loadTrackerCard, projectOf, trackedProjects } from "../lib/tracker";
-import { projectJson, trackedProjectPage, trackerCategoryPage, trackerFindingsPage, trackerJson, trackerPage } from "../views/tracker";
+import { gradeCounts, projectJson, trackedProjectPage, trackerCategoryPage, trackerFindingsPage, trackerJson, trackerPage } from "../views/tracker";
 import { apiPage } from "../views/badges";
 import { faqPage } from "../views/faq";
 import { handshakePage } from "../views/handshake";
-import { deadlinesPage } from "../views/deadlines";
+import { daysLeft, deadlines, deadlinesPage, whenText } from "../views/deadlines";
 import { coinJson, coinOf, coins, maxCoinsPerCall } from "../lib/coins";
 import { badgeSvg, gradeColor, greyBadge, iconSvg, trackerBadge } from "../lib/badge";
 import { edgeCacheSeconds } from "../lib/edgecache";
@@ -28,10 +28,31 @@ import { loadSurvey } from "../lib/survey";
 import { surveyJson, surveyPage } from "../views/survey";
 import { checkJson, deadlinesJson } from "../lib/api";
 
+const monthText = (m: string) => whenText(m);
+
+/** live figures for the home page */
+export function homeLive(entries: Awaited<ReturnType<typeof loadTracker>>, survey: Awaited<ReturnType<typeof loadSurvey>>, now = Date.now()): HomeLive {
+  const g = gradeCounts(entries);
+  const today = new Date(now).toISOString().slice(0, 10);
+  const next = deadlines.find((d) => d.date.length === 10 && d.date > today && d.kind !== "vendor goal");
+  return {
+    projects: { total: entries.length, graded: g.graded, ready: g.ready, weak: g.weak },
+    sites: survey.latest
+      ? { month: monthText(survey.latest.month), checked: survey.latest.s.all.checked, pq: survey.latest.s.all.pq, done: true }
+      : survey.running
+        ? { month: monthText(survey.running.month), checked: survey.running.next_index, pq: 0, done: false }
+        : null,
+    next: next ? { when: whenText(next.date), place: next.jurisdiction, days: daysLeft(next.date, now) } : null,
+  };
+}
+
 export const publicRoutes = new Hono<AppEnv>();
 
 
-publicRoutes.get("/", (c) => c.html(homePage()));
+publicRoutes.get("/", async (c) => {
+  const [entries, survey] = await Promise.all([loadTracker(c.env), loadSurvey(c.env)]);
+  return c.html(homePage(homeLive(entries, survey)));
+});
 publicRoutes.get("/pricing", (c) => c.html(pricingPage(!!checkoutConfig(c.env))));
 publicRoutes.get("/contact", (c) => c.html(contactPage()));
 publicRoutes.get("/imprint", (c) => c.redirect("/contact", 301));

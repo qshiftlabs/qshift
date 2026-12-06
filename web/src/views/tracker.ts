@@ -56,7 +56,7 @@ function algoBars(list: { algorithm: string; projects: number }[], total: number
 
 const gradeOf = (e: TrackerEntry) => (e.row && !noCryptoFound(e.row) ? e.row.grade : null);
 
-function gradeCounts(list: TrackerEntry[]): { grades: Partial<Record<Grade, number>>; graded: number; weak: number; vulnOnly: number; ready: number } {
+export function gradeCounts(list: TrackerEntry[]): { grades: Partial<Record<Grade, number>>; graded: number; weak: number; vulnOnly: number; ready: number } {
   const grades: Partial<Record<Grade, number>> = {};
   let weak = 0;
   for (const e of list) {

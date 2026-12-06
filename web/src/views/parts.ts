@@ -17,7 +17,7 @@ ${o.lead ? html`<p class="dash-sub">${o.lead}</p>` : ""}`;
 
 export interface Fig {
   label: string;
-  value: string | number;
+  value: H | string | number;
   note?: string;
   tone?: "bad" | "warn" | "good";
 }

@@ -881,3 +881,9 @@ td.tcell{white-space:nowrap;min-width:96px}
 @media (max-width:900px){.feat.uses{grid-template-columns:minmax(0,1fr)}}
 @media (min-width:721px){.pack-defs{grid-template-columns:200px minmax(0,1fr)}}
 section.panel:has(>.pack-defs){margin-bottom:16px}
+/* home live row */
+.live-home{margin-top:56px}
+.live-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.live-head h2{font-size:22px}
+.live-home .figs dd{font-size:34px}
+.live-home .figs .of{font-size:15px;color:var(--muted);font-weight:400;margin-left:2px}
