@@ -316,9 +316,9 @@ const pageNames: Record<string, string> = {
   "/tools/handshake-size": "Handshake size calculator",
 };
 
-function countTable(rows: { key: string; n: number }[], head: string, name: (k: string) => string, empty: string): H {
+function countTable(rows: { key: string; n: number }[], head: string, name: (k: string) => string, empty: string, countHead = "Last 7 days"): H {
   if (!rows.length) return html`<p class="empty">${empty}</p>`;
-  return html`<table class="compact"><thead><tr><th scope="col">${head}</th><th scope="col" class="num">Last 7 days</th></tr></thead><tbody>${rows.map((r) => html`<tr><td>${name(r.key)}</td><td class="num">${r.n}</td></tr>`)}</tbody></table>`;
+  return html`<table class="compact"><thead><tr><th scope="col">${head}</th><th scope="col" class="num">${countHead}</th></tr></thead><tbody>${rows.map((r) => html`<tr><td>${name(r.key)}</td><td class="num">${r.n}</td></tr>`)}</tbody></table>`;
 }
 
 export function visitorsView(c: Ctx, s: StatsSummary): H {
@@ -346,6 +346,10 @@ export function visitorsView(c: Ctx, s: StatsSummary): H {
 <div class="cols even">
   <section class="panel sec"><div class="head"><h2>Pages</h2></div>${countTable(s.pages, "Page", (k) => pageNames[k] ?? k, "No page views yet.")}</section>
   <section class="panel sec"><div class="head"><h2>Came from</h2></div>${countTable(s.refs, "Site", (k) => k, "No visits from other sites yet.")}</section>
+</div>
+<div class="cols even">
+  <section class="panel sec"><div class="head"><h2>Servers checked most</h2><a href="/admin/scans">All checks</a></div>${countTable(s.servers, "Server", serverName, "No server checks in the last 7 days.", "Checks, 7 days")}</section>
+  <section class="panel sec"><div class="head"><h2>API calls by address</h2><a href="/api">API page</a></div>${countTable(s.api, "Address", (k) => k, "No API calls counted by address yet.")}</section>
 </div>`,
   );
 }

@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
-import { countRequest, eventOf, isBot, pageKey, statsSummary } from "../src/lib/stats";
+import { apiKey, countRequest, eventOf, isBot, pageKey, statsSummary } from "../src/lib/stats";
 
 const e = env as unknown as Env;
 const base = "http://localhost:8787";
@@ -76,5 +76,11 @@ describe("visitor counts", () => {
     expect(text).toContain("Visitors per day");
     expect(text).toContain("Server checks");
     expect(text).toContain("Came from");
+  });
+  it("counts API calls by address without ids", () => {
+    expect(apiKey("/api/v1/projects/openssl/openssl")).toBe("/api/v1/projects/ID");
+    expect(apiKey("/api/v1/projects")).toBe("/api/v1/projects");
+    expect(apiKey("/api/v1/top-sites")).toBe("/api/v1/top-sites");
+    expect(apiKey("/api/v2/x")).toBe("/api/other");
   });
 });

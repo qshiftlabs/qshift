@@ -29,6 +29,12 @@ export function eventOf(method: string, path: string, query: URLSearchParams, st
   return "";
 }
 
+/** API calls are counted per address family, ids left out: /api/v1/projects/a/b counts as /api/v1/projects/ID */
+export function apiKey(path: string): string {
+  const m = /^\/api\/v1\/([a-z-]+)(\/.+)?$/.exec(path);
+  return m ? `/api/v1/${m[1]}${m[2] ? "/ID" : ""}` : "/api/other";
+}
+
 const bump = (env: Env, day: number, name: string, key = "") =>
   env.DB.prepare("INSERT INTO stat_counts (day, name, key, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, name, key) DO UPDATE SET n = n + 1").bind(day, name, key);
 
@@ -42,7 +48,7 @@ export async function countRequest(env: Env, req: Request, status: number, conte
   const page = req.method === "GET" && status === 200 && contentType.startsWith("text/html") ? pageKey(url.pathname) : "";
   const isPage = page !== "" || (req.method === "GET" && status === 200 && contentType.startsWith("text/html") && url.pathname.startsWith("/app"));
   const writes: D1PreparedStatement[] = [];
-  if (event) writes.push(bump(env, day, event));
+  if (event) writes.push(bump(env, day, event, event === "api" ? apiKey(url.pathname) : ""));
   if (page) {
     writes.push(bump(env, day, "views", page));
     const ref = req.headers.get("Referer");
@@ -76,12 +82,14 @@ export interface StatsSummary {
   visitorDays: { day: number; n: number }[];
   pages: { key: string; n: number }[];
   refs: { key: string; n: number }[];
+  api: { key: string; n: number }[];
+  servers: { key: string; n: number }[];
 }
 
 export async function statsSummary(env: Env, now = Date.now(), days = 28): Promise<StatsSummary> {
   const today = Math.floor(now / dayMs) * dayMs;
   const first = today - (days - 1) * dayMs;
-  const [sums, daily, pages, refs] = await env.DB.batch<{ name?: string; key?: string; day?: number; t?: number; w?: number; m?: number; n?: number }>([
+  const [sums, daily, pages, refs, api, servers] = await env.DB.batch<{ name?: string; key?: string; day?: number; t?: number; w?: number; m?: number; n?: number }>([
     env.DB.prepare(
       `SELECT name, SUM(CASE WHEN day = ? THEN n ELSE 0 END) AS t, SUM(CASE WHEN day > ? THEN n ELSE 0 END) AS w, SUM(n) AS m
        FROM stat_counts WHERE day > ? AND name != 'ref' GROUP BY name`,
@@ -89,6 +97,8 @@ export async function statsSummary(env: Env, now = Date.now(), days = 28): Promi
     env.DB.prepare("SELECT day, n FROM stat_counts WHERE name = 'visitors' AND day >= ?").bind(first),
     env.DB.prepare("SELECT key, SUM(n) AS n FROM stat_counts WHERE name = 'views' AND day > ? GROUP BY key ORDER BY n DESC LIMIT 10").bind(today - 7 * dayMs),
     env.DB.prepare("SELECT key, SUM(n) AS n FROM stat_counts WHERE name = 'ref' AND day > ? GROUP BY key ORDER BY n DESC LIMIT 10").bind(today - 7 * dayMs),
+    env.DB.prepare("SELECT key, SUM(n) AS n FROM stat_counts WHERE name = 'api' AND key != '' AND day > ? GROUP BY key ORDER BY n DESC LIMIT 10").bind(today - 7 * dayMs),
+    env.DB.prepare("SELECT target AS key, COUNT(*) AS n FROM checks WHERE created_at > ? GROUP BY target ORDER BY n DESC, MAX(created_at) DESC LIMIT 10").bind(now - 7 * dayMs),
   ]);
   const zero = (): Totals => ({ today: 0, week: 0, month: 0 });
   const totals = { views: zero(), visitors: zero(), check: zero(), report: zero(), verify: zero(), statement: zero(), badge: zero(), api: zero() };
@@ -101,6 +111,8 @@ export async function statsSummary(env: Env, now = Date.now(), days = 28): Promi
     visitorDays: Array.from({ length: days }, (_, i) => ({ day: first + i * dayMs, n: byDay.get(first + i * dayMs) ?? 0 })),
     pages: (pages?.results ?? []).map((r) => ({ key: r.key ?? "", n: r.n ?? 0 })),
     refs: (refs?.results ?? []).map((r) => ({ key: r.key ?? "", n: r.n ?? 0 })),
+    api: (api?.results ?? []).map((r) => ({ key: r.key ?? "", n: r.n ?? 0 })),
+    servers: (servers?.results ?? []).map((r) => ({ key: r.key ?? "", n: r.n ?? 0 })),
   };
 }
 
