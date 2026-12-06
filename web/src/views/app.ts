@@ -38,6 +38,7 @@ const tlEnd = Date.UTC(2036, 0, 1);
 const milestones = deadlines.milestones
   .filter((m) => m.timeline)
   .map((m) => ({ at: Date.parse(m.date + "T00:00:00Z"), date: m.label, text: m.short, low: m.low }));
+const years = Array.from({ length: 10 }, (_, i) => 2026 + i).filter((y) => y > 2026);
 const pct = (t: number) => Math.min(100, Math.max(0, ((t - tlStart) / (tlEnd - tlStart)) * 100)).toFixed(1);
 
 /** where the Today marker goes: its own place, or moved off a milestone dot it would cover */
@@ -55,10 +56,11 @@ export function timeline(now: number): H {
   <h2>CNSA 2.0 timeline</h2>
   <p class="muted">${next ? `${days} ${plural(days, "day", "days")} until ${next.date}` : "All CNSA 2.0 dates have passed"}</p>
   <div class="ruler" role="img" aria-label="CNSA 2.0 dates: ${milestones.map((m) => `${m.date} ${m.text}`).join("; ")}">
-    <div class="axis"></div><div class="done" style="width:${pct(now)}%"></div>
+    <div class="track"><i class="track-done" style="width:${pct(now)}%"></i>${next ? html`<i class="track-next" style="left:${pct(now)}%;width:${(Number(pct(next.at)) - Number(pct(now))).toFixed(1)}%"></i>` : ""}</div>
+    ${years.filter((y) => !milestones.some((m) => Math.abs(Number(pct(m.at)) - Number(pct(Date.UTC(y, 0, 1)))) < 2.5)).map((y) => html`<span class="yt${y % 5 === 0 ? " major" : ""}" style="left:${pct(Date.UTC(y, 0, 1))}%">${y}</span>`)}
     <div class="today" style="left:${todayLeft(now)}"><span>Today</span></div>
     ${milestones.map(
-      (m) => html`<div class="ms${m.low ? " low" : ""}${m === next ? "" : m.at < now ? " past" : " far"}" style="left:${pct(m.at)}%"><div class="lb"><b>${m.date}</b>${m.text}</div></div>`,
+      (m) => html`<div class="ms${m.low ? " low" : ""}${Number(pct(m.at)) > 70 ? " end" : ""}${m === next ? " next" : m.at < now ? " past" : " far"}" style="left:${pct(m.at)}%"><i class="stem"></i><i class="dot"></i><div class="lb"><b>${m.date}</b>${m.text}${m === next ? html`<em>in ${days} ${plural(days, "day", "days")}</em>` : ""}</div></div>`,
     )}
   </div>
   <ul class="tl-list">${milestones.map((m) => html`<li class="${m === next ? "next" : ""}"><b>${m.date}</b>${m.text}</li>`)}</ul>

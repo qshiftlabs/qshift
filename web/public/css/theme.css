@@ -156,22 +156,36 @@ svg.spark{display:block;color:var(--muted)}
 .emptystate{display:flex;flex-direction:column;gap:10px}
 .vcode{margin-top:14px;font-size:13px;color:var(--muted)}
 .tl h2{margin-bottom:2px}
-.ruler{position:relative;height:130px;margin:30px 160px 0 8px}
-.axis,.done{position:absolute;left:0;top:54px;height:4px;border-radius:2px}
-.axis{right:0;background:var(--line2)}
-.done{background:linear-gradient(90deg,var(--accent),var(--teal))}
-.ms{position:absolute;top:0;bottom:0;width:160px;font-size:12px;line-height:1.3}
-.ms:before{content:"";position:absolute;left:-7px;top:49px;width:14px;height:14px;border-radius:50%;background:var(--panel);border:3px solid var(--teal)}
-.ms.far:before{border-color:var(--line2)}
-.ms.past:before{background:var(--teal)}
-.ms .lb{position:absolute;left:-7px;bottom:86px}
-.ms.low .lb{bottom:auto;top:74px}
-.ms b{display:block;font-size:12.5px}
+.ruler{position:relative;height:222px;margin:18px 10px 0 10px}
+.track{position:absolute;left:0;right:0;top:118px;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.track i{position:absolute;top:0;bottom:0}
+.track-done{left:0;background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 35%,transparent),var(--accent))}
+.track-next{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--teal) 55%,transparent) 0 5px,transparent 5px 10px)}
+.yt{position:absolute;top:134px;transform:translateX(-50%);font:10.5px "JetBrains Mono",ui-monospace,monospace;color:var(--muted);opacity:.55}
+.yt:before{content:"";position:absolute;left:50%;top:-10px;width:1px;height:6px;background:var(--line2)}
+.yt.major{opacity:.9}
+.ms{position:absolute;top:0;bottom:0;width:0;font-size:12px;line-height:1.35}
+.ms .dot{position:absolute;left:-8px;top:114px;width:16px;height:16px;border-radius:50%;background:var(--panel);border:3px solid var(--line2);box-sizing:border-box}
+.ms.past .dot{background:var(--accent);border-color:var(--accent)}
+.ms.next .dot{border-color:var(--teal);background:var(--teal);box-shadow:0 0 0 5px color-mix(in srgb,var(--teal) 22%,transparent);animation:msring 2.4s ease-out infinite}
+@keyframes msring{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--teal) 45%,transparent)}70%,100%{box-shadow:0 0 0 12px transparent}}
+.ms .stem{position:absolute;left:-.5px;width:1px;top:76px;height:38px;background:var(--line2)}
+.ms.low .stem{top:130px;height:30px}
+.ms .lb{position:absolute;left:-8px;width:178px;padding:0 0 0 8px;border-left:2px solid var(--line2);color:var(--muted)}
+
+.ms.end .lb{left:auto;right:-8px;padding:0 8px 0 0;border-left:0;border-right:2px solid var(--line2);text-align:right}
+.ms .lb{bottom:146px}
+.ms.low .lb{top:160px;bottom:auto}
+.ms b{display:block;font:600 12.5px "JetBrains Mono",ui-monospace,monospace;color:var(--text);margin-bottom:2px}
+.ms.next .lb{border-color:var(--teal);color:var(--text)}
+.ms.next b{color:var(--teal)}
+.ms .lb em{display:inline-block;margin-top:5px;font:600 10.5px "JetBrains Mono",ui-monospace,monospace;font-style:normal;color:var(--teal);border:1px solid color-mix(in srgb,var(--teal) 45%,transparent);border-radius:999px;padding:1px 7px}
+.today{position:absolute;top:102px;width:2px;height:40px;margin-left:-1px;background:var(--crit);border-radius:1px}
+.today span{position:absolute;top:-20px;left:50%;transform:translateX(-50%);font:700 10.5px "JetBrains Mono",ui-monospace,monospace;color:#fff;background:var(--crit);border-radius:999px;padding:1px 7px;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.ms.next .dot{animation:none}}
 .tl-list{display:none;list-style:none;margin-top:14px;flex-direction:column;gap:10px}
 .tl-list b{display:block}
 .tl-list li.next b{color:var(--teal)}
-.today{position:absolute;top:44px;width:2px;height:24px;background:var(--crit)}
-.today span{position:absolute;top:28px;left:-14px;font-size:11px;font-weight:700;color:var(--crit);white-space:nowrap}
 .fix{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
 .fix b{display:block;font-weight:600;font-size:13.5px}
 .fix code{font-size:12px;color:var(--code);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
