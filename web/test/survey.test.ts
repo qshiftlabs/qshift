@@ -1,7 +1,7 @@
 import { env as rawEnv, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { certKeyOf, survey, surveySites } from "../src/lib/survey";
+import { certKeyOf, paceOf, survey, surveySites, type SurveyStats } from "../src/lib/survey";
 
 const env = rawEnv as unknown as Env;
 
@@ -33,6 +33,14 @@ describe("top sites statistics", () => {
   it("has a clean list of 1000 names", () => {
     expect(surveySites.length).toBe(1000);
     expect(new Set(surveySites).size).toBe(1000);
+  });
+
+  it("projects the pace from two or more months", () => {
+    const run = (month: string, pq: number) => ({ month, s: { total: 1000, noAnswer: 0, optedOut: 0, all: { checked: 800, pq }, top: { checked: 90, pq: 0 } } as unknown as SurveyStats });
+    expect(paceOf([run("2026-12", 400)])).toBeNull();
+    const p = paceOf([run("2027-02", 480), run("2027-01", 440), run("2026-12", 400)]);
+    expect(p).toEqual({ from: "2026-12", to: "2027-02", perMonth: 5, fullBy: 2027 });
+    expect(paceOf([run("2027-01", 400), run("2026-12", 400)])?.fullBy).toBeNull();
   });
 
   it("names certificate keys", () => {

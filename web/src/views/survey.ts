@@ -1,6 +1,6 @@
 import { html } from "hono/html";
 import { grades } from "../lib/grade";
-import { surveyList, topBand, type BandStats, type SurveyRun, type SurveyStats, type SurveyView } from "../lib/survey";
+import { paceOf, surveyList, topBand, type BandStats, type SurveyRun, type SurveyStats, type SurveyView } from "../lib/survey";
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { fmtDate, page, type H } from "./layout";
@@ -61,6 +61,13 @@ function gradeTable(b: BandStats): H {
   )}</tbody></table>`;
 }
 
+function paceLine(v: SurveyView): H | string {
+  const p = paceOf(v.history);
+  if (!p) return "";
+  const pts = `${p.perMonth > 0 ? "+" : ""}${p.perMonth.toLocaleString("en-US")} ${Math.abs(p.perMonth) === 1 ? "point" : "points"} a month`;
+  return html`<p class="sv-pace">Since ${monthName(p.from)}: ${pts}. ${p.fullBy ? `At this pace every site that answers would offer it by ${p.fullBy}.` : "At this pace the share does not grow."} <span class="muted small">Shares of the sites that answered each month.</span></p>`;
+}
+
 function running(r: SurveyRun | null): H | string {
   if (!r) return "";
   return html`<p class="muted small">The ${monthName(r.month)} run is going: ${r.next_index} of ${r.total} sites checked so far.</p>`;
@@ -86,6 +93,7 @@ export function surveyPage(v: SurveyView): H {
   <p class="sv-big">${pctText(s.all.pq, s.all.checked)}</p>
   <p>of the top websites that answered offer post-quantum key exchange in ${monthName(l.month)}.<br><span class="muted">Top ${topBand}: ${pctText(s.top.pq, s.top.checked)}. ${s.all.checked} of ${s.total} sites answered on port 443.</span></p>
 </section>
+${paceLine(v)}
 <section class="panel"><h2>${monthName(l.month)}</h2>${measureTable(s)}</section>
 <div class="sv-two">
   <section class="panel"><h2>Certificate keys</h2><p class="muted small">Every one of them can be broken by a quantum computer. Post-quantum certificates wait on the certificate authorities and browsers.</p>${certTable(s.all)}</section>
@@ -118,6 +126,7 @@ export function surveyJson(v: SurveyView, appUrl: string) {
   return {
     source: `${appUrl.replace(/\/$/, "")}/top-sites`,
     list: surveyList,
+    pace: paceOf(v.history),
     months: v.history.map((h) => ({ month: h.month, finishedAt: new Date(h.finished_at!).toISOString(), ...h.s })),
     running: v.running ? { month: v.running.month, checked: v.running.next_index, total: v.running.total } : null,
   };

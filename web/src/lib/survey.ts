@@ -190,3 +190,28 @@ export async function loadSurvey(env: Env): Promise<SurveyView> {
     .map((r) => ({ ...r, s: JSON.parse(r.stats!) as SurveyStats }));
   return { latest: done[0] ?? null, history: done, running: rows.results.find((r) => !r.finished_at) ?? null };
 }
+
+export interface Pace {
+  from: string;
+  to: string;
+  /** change of the post-quantum share in percentage points per month */
+  perMonth: number;
+  /** year the share would reach 100% at this pace; null when it does not grow */
+  fullBy: number | null;
+}
+
+const monthIndex = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+
+/** pace of post-quantum key exchange between the oldest and newest finished run; history is newest first */
+export function paceOf(history: { month: string; s: SurveyStats }[]): Pace | null {
+  const newest = history[0];
+  const oldest = history[history.length - 1];
+  if (!newest || !oldest || newest === oldest) return null;
+  const months = monthIndex(newest.month) - monthIndex(oldest.month);
+  if (months <= 0 || !newest.s.all.checked || !oldest.s.all.checked) return null;
+  const share = (s: SurveyStats) => (100 * s.all.pq) / s.all.checked;
+  const now = share(newest.s);
+  const perMonth = (now - share(oldest.s)) / months;
+  const fullBy = perMonth > 0.05 ? Math.floor((monthIndex(newest.month) + Math.ceil((100 - now) / perMonth)) / 12) : null;
+  return { from: oldest.month, to: newest.month, perMonth: Math.round(perMonth * 10) / 10, fullBy };
+}
