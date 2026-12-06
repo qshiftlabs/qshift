@@ -94,3 +94,10 @@ export function progress(n: number, total: number, label: H | string): H {
   const pct = total ? Math.min(100, Math.round((n / total) * 100)) : 0;
   return html`<div class="progress"><div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}"><i style="width:${pct}%"></i></div><p>${label}</p></div>`;
 }
+
+export interface Endpoint { method?: string; path: string; text: H | string }
+
+/** API addresses: method chip, path in mono, what it gives */
+export function endpoints(base: string, list: Endpoint[]): H {
+  return html`<div class="eps"><p class="eps-base">Base <code>${base}</code></p><ul>${list.map((e) => html`<li><span class="ep-m">${e.method ?? "SVG"}</span><code>${e.path}</code><span class="ep-t">${e.text}</span></li>`)}</ul></div>`;
+}

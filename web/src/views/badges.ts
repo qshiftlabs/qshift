@@ -4,7 +4,7 @@ import { noCryptoFound, type TrackerEntry } from "../lib/tracker";
 import { contactEmail } from "./legal";
 import { footer, publicBar } from "./public";
 import { gradePill, page, siteUrl, type H } from "./layout";
-import { pageIntro } from "./parts";
+import { endpoints, pageIntro } from "./parts";
 import { projectJson } from "./tracker";
 
 /** markdown, html and icon snippets for one badge; path is open-source/OWNER/REPO or coins/SYMBOL */
@@ -45,12 +45,12 @@ export function apiPage(entries: TrackerEntry[]): H {
   <section class="panel" id="coins">
     <h2>Coins</h2>
     <p>Ask by ticker symbol or CoinGecko id. A coin's grade is the grade of its main node software; every client we scan is listed with its own grade.</p>
-    <ul>
-      <li><code>GET ${siteUrl}/api/v1/coins</code>: every coin we cover</li>
-      <li><code>GET ${siteUrl}/api/v1/coins?ids=BTC,ETH,solana</code>: up to ${maxCoinsPerCall} at once; ids we do not cover come back in <code>notTracked</code></li>
-      <li><code>GET ${siteUrl}/api/v1/coins/BTC</code>: one coin</li>
-      <li><code>${siteUrl}/coins/BTC/badge.svg</code>, add <code>?style=icon</code> for the 20 pixel icon</li>
-    </ul>
+    ${endpoints(siteUrl, [
+      { method: "GET", path: "/api/v1/coins", text: html`Every coin we cover` },
+      { method: "GET", path: "/api/v1/coins?ids=BTC,ETH,solana", text: html`Up to ${maxCoinsPerCall} at once; ids we do not cover come back in <code>notTracked</code>` },
+      { method: "GET", path: "/api/v1/coins/BTC", text: html`One coin` },
+      { path: "/coins/BTC/badge.svg", text: html`Add <code>?style=icon</code> for the 20 pixel icon` },
+    ])}
     ${codebox(fetchJs)}
     <table class="compact badge-list"><thead><tr><th></th><th>Coin</th><th>Main client</th><th>Clients</th></tr></thead><tbody>${coins.map((c) => {
       const main = byRepo.get(c.clients[0] ?? "");
@@ -66,25 +66,26 @@ export function apiPage(entries: TrackerEntry[]): H {
   <section class="panel" id="projects">
     <h2>Open-source projects</h2>
     <p>Every project on the <a href="/open-source">open-source tracker</a>, by its GitHub name.</p>
-    <ul>
-      <li><code>GET ${siteUrl}/api/v1/projects</code>: all tracked projects</li>
-      <li><code>GET ${siteUrl}/api/v1/projects/OWNER/REPO</code>: one project, with its recent grades, oldest first</li>
-      <li><code>${siteUrl}/open-source/OWNER/REPO/badge.svg</code>, add <code>?style=icon</code> for the icon</li>
-    </ul>
+    ${endpoints(siteUrl, [
+      { method: "GET", path: "/api/v1/projects", text: html`All tracked projects` },
+      { method: "GET", path: "/api/v1/projects/OWNER/REPO", text: html`One project, with its recent grades, oldest first` },
+      { path: "/open-source/OWNER/REPO/badge.svg", text: html`Add <code>?style=icon</code> for the icon` },
+    ])}
     ${badgeBlock(repo)}
     ${projectSample ? html`<p class="small muted">Answer for ${example!.name} today</p><div class="codebox"><pre>${projectSample}</pre></div>` : ""}
   </section>
 
   <section class="panel" id="fields">
     <h2>Fields</h2>
-    <ul>
-      <li><b>grade</b>: A+ to F against CNSA 2.0, null when no cryptography was found or the project is not scanned yet. <a href="/faq#grades">What each grade means</a></li>
-      <li><b>weakToday</b>: places that are weak without any quantum computer (MD5, SHA-1, old TLS, short keys)</li>
-      <li><b>quantumVulnerable</b>: places with RSA, elliptic curves or Diffie-Hellman</li>
-      <li><b>belowProfile</b>: post-quantum already, but below the profile; <b>ready</b>: already strong enough</li>
-      <li><b>sinceLastWeek</b>: only when the grade moved; <b>newScannerRules</b> says the scanner changed in between</li>
-      <li><b>page</b>, <b>badge</b>, <b>icon</b>: ready addresses, so you do not have to build them</li>
-    </ul>
+    <dl class="defs">
+      <dt>grade</dt><dd>A+ to F against CNSA 2.0, null when no cryptography was found or the project is not scanned yet. <a href="/faq#grades">What each grade means</a></dd>
+      <dt>weakToday</dt><dd>Places that are weak without any quantum computer (MD5, SHA-1, old TLS, short keys)</dd>
+      <dt>quantumVulnerable</dt><dd>Places with RSA, elliptic curves or Diffie-Hellman</dd>
+      <dt>belowProfile</dt><dd>Post-quantum already, but below the profile</dd>
+      <dt>ready</dt><dd>Already strong enough</dd>
+      <dt>sinceLastWeek</dt><dd>Only when the grade moved; <b>newScannerRules</b> says the scanner changed in between</dd>
+      <dt>page, badge, icon</dt><dd>Ready addresses, so you do not have to build them</dd>
+    </dl>
     <p class="small muted">Grey badges mean no grade, or a scan older than three weeks. A project or coin we do not cover answers 404 with JSON.</p>
   </section>
 
