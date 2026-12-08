@@ -1,0 +1,107 @@
+id: k8s-cert-manager-key
+language: k8s
+description: cert-manager certificate key with RSA, ECDSA or Ed25519 (spec.privateKey.algorithm)
+match:
+  requires_import: ["cert-manager.io"]
+  patterns:
+    - '^\s*algorithm:\s*["'']?(RSA|ECDSA|Ed25519)["'']?\s*(#.*)?$'
+finding:
+  algorithm: RSA/ECDSA/Ed25519
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable certificate key. CNSA 2.0 wants ML-DSA-87 for certificate signatures."
+  fix: "cert-manager has no post-quantum key algorithm yet. Until it and your issuer support ML-DSA, use ECDSA with size: 384 and rotationPolicy: Always, so keys can be replaced quickly when they do."
+  key_size_capture: '(?m)^\s*size:\s*["'']?(\d+)'
+---
+id: k8s-tls-old
+language: k8s
+description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed in Kubernetes ingress settings (ingress-nginx, Traefik, Istio)
+match:
+  patterns:
+    - '^\s*["'']?(nginx\.ingress\.kubernetes\.io/)?ssl-protocols["'']?:\s*["'']?([^#]*\s)?(SSLv2|SSLv3|TLSv1|TLSv1\.1)(\s|["'']|$)'
+    - '^\s*minVersion:\s*["'']?VersionTLS1[01]\b'
+    - '^\s*minProtocolVersion:\s*["'']?TLSV1_[01]\b'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Allow TLS 1.2 and 1.3 only: ingress-nginx ssl-protocols: \"TLSv1.2 TLSv1.3\"; Traefik TLSOption minVersion: VersionTLS12; Istio minProtocolVersion: TLSV1_2."
+---
+id: k8s-tls-weak-cipher
+language: k8s
+description: RC4, DES, 3DES, NULL, export or MD5 cipher suites in ingress-nginx settings (ssl-ciphers)
+match:
+  patterns:
+    - '^\s*["'']?(nginx\.ingress\.kubernetes\.io/)?ssl-ciphers["'']?:.*?[\s:''"]\+?([A-Za-z0-9][A-Za-z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Remove the weak suites, or exclude them with !RC4:!DES:!3DES:!aNULL:!eNULL:!EXPORT:!MD5; prefer AES-256-GCM suites."
+---
+id: k8s-groups-no-pq
+language: k8s
+description: TLS group list without an ML-KEM group in ingress-nginx settings (ssl-ecdh-curve)
+match:
+  patterns:
+    - '^\s*["'']?(nginx\.ingress\.kubernetes\.io/)?ssl-ecdh-curve["'']?:\s*["'']?[A-Za-z0-9]'
+  not_patterns:
+    - '(?i)mlkem'
+    - 'ssl-ecdh-curve["'']?:\s*["'']?auto["'']?\s*(#.*)?$'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Put X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0) first, e.g. ssl-ecdh-curve: \"X25519MLKEM768:X25519:prime256v1\", or remove the key to keep the default. Needs a controller image built with OpenSSL 3.5+ (or AWS-LC)."
+---
+id: k8s-groups-pq-below-cnsa2
+language: k8s
+description: TLS group list with a hybrid group below CNSA 2.0 in ingress-nginx settings (ssl-ecdh-curve)
+match:
+  patterns:
+    - '(?i)ssl-ecdh-curve["'']?:[^#]*(X25519MLKEM768|SecP256r1MLKEM768)'
+  not_patterns:
+    - '(?i)MLKEM1024'
+finding:
+  algorithm: X25519MLKEM768
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024 (SecP384r1MLKEM1024 or MLKEM1024)."
+  fix: "For National Security Systems put SecP384r1MLKEM1024 first; keep X25519MLKEM768 after it for other clients."
+---
+id: k8s-groups-pq-cnsa2
+language: k8s
+description: TLS group list with an ML-KEM-1024 group in ingress-nginx settings (ssl-ecdh-curve)
+match:
+  patterns:
+    - '(?i)ssl-ecdh-curve["'']?:[^#]*(SecP384r1MLKEM1024|MLKEM1024)'
+finding:
+  algorithm: SecP384r1MLKEM1024
+  primitive: key-agreement
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment."
+  fix: "None needed."
+---
+id: k8s-encryption-aescbc
+language: k8s
+description: Kubernetes encrypts stored Secrets with the aescbc provider (EncryptionConfiguration)
+match:
+  requires_import: ["EncryptionConfiguration"]
+  patterns:
+    - '^\s*-?\s*aescbc:'
+finding:
+  algorithm: AES-CBC
+  primitive: block-cipher
+  level: info
+  confidence: high
+  cnsa2: "AES-256 is fine for CNSA 2.0; the Kubernetes docs advise against aescbc because of CBC padding oracle attacks."
+  fix: "Use the kms v2 provider (or secretbox), then rewrite all Secrets: kubectl get secrets -A -o json | kubectl replace -f -"

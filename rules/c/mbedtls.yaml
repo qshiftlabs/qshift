@@ -1,0 +1,59 @@
+id: c-mbedtls-rsa
+language: c
+description: RSA from Mbed TLS or PSA Crypto
+match:
+  requires_import:
+    - "mbedtls/"
+    - "psa/crypto.h"
+  patterns:
+    - '\b(mbedtls_rsa_gen_key|mbedtls_rsa_pkcs1_sign|mbedtls_rsa_pkcs1_encrypt|mbedtls_rsa_rsassa_pss_sign)\s*\('
+    - '\bMBEDTLS_PK_RSA\b'
+    - '\bPSA_KEY_TYPE_RSA_KEY_PAIR\b'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Mbed TLS has no ML-KEM yet and ML-DSA only experimentally (TF-PSA-Crypto 1.3); plan the move, or use a library with ML-KEM/ML-DSA (OpenSSL 3.5+, wolfSSL 5.7.4+) for these keys."
+  key_size_capture: '(?:mbedtls_rsa_gen_key\s*\([^,]+,[^,]+,[^,]+,|psa_set_key_bits\s*\([^,]+,)\s*(\d+)'
+---
+id: c-mbedtls-ecc
+language: c
+description: ECDSA, ECDH or Curve25519 from Mbed TLS or PSA Crypto
+match:
+  requires_import:
+    - "mbedtls/"
+    - "psa/crypto.h"
+  patterns:
+    - '\b(mbedtls_ecdsa_genkey|mbedtls_ecdsa_write_signature|mbedtls_ecdsa_sign|mbedtls_ecdh_gen_public|mbedtls_ecdh_calc_secret|mbedtls_ecp_gen_key)\s*\('
+    - '\bMBEDTLS_PK_(ECKEY|ECKEY_DH|ECDSA)\b'
+    - '\bPSA_KEY_TYPE_ECC_KEY_PAIR\s*\('
+    - '\bPSA_ALG_(ECDSA|DETERMINISTIC_ECDSA|ECDH|PURE_EDDSA)\b'
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key agreement) or ML-DSA-87 (signatures)."
+  fix: "Mbed TLS has no ML-KEM yet: plan the move to ML-KEM-1024 / ML-DSA-87, keep keys and algorithms configurable."
+---
+id: c-mbedtls-weak
+language: c
+description: MD5, SHA-1, DES or 3DES from Mbed TLS or PSA Crypto
+match:
+  requires_import:
+    - "mbedtls/"
+    - "psa/crypto.h"
+  patterns:
+    - '\b(mbedtls_md5|mbedtls_md5_starts|mbedtls_sha1|mbedtls_sha1_starts|mbedtls_des_setkey_enc|mbedtls_des3_set3key_enc|mbedtls_des3_set2key_enc)\s*\('
+    - '\bMBEDTLS_MD_(MD5|SHA1)\b'
+    - '\bPSA_ALG_(MD5|SHA_1)\b'
+    - '\bPSA_KEY_TYPE_DES\b'
+finding:
+  algorithm: MD5/SHA-1/DES
+  primitive: hash-or-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger and AES-256."
+  fix: "Use MBEDTLS_MD_SHA384 / PSA_ALG_SHA_384 and AES-256-GCM."

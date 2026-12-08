@@ -1,0 +1,695 @@
+// Package cbom writes a CycloneDX 1.6 or 1.7 Cryptography Bill of Materials (CBOM).
+//
+// Every distinct algorithm, protocol and certificate is one cryptographic-asset component;
+// where it was found (file and line, or server address) goes into evidence.occurrences.
+// Crypto libraries from dependency manifests are library components with a package URL.
+package cbom
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/probe/sshprobe"
+	"github.com/qshiftlabs/qshift/internal/probe/tlsprobe"
+)
+
+// Versions are the CycloneDX spec versions this writer emits.
+var Versions = []string{"1.6", "1.7"}
+
+const infoURI = "https://qshiftlabs.com"
+
+type bom struct {
+	BOMFormat    string      `json:"bomFormat"`
+	SpecVersion  string      `json:"specVersion"`
+	SerialNumber string      `json:"serialNumber"`
+	Version      int         `json:"version"`
+	Metadata     metadata    `json:"metadata"`
+	Components   []component `json:"components"`
+}
+
+type metadata struct {
+	Timestamp string     `json:"timestamp"`
+	Tools     tools      `json:"tools"`
+	Component *component `json:"component,omitempty"`
+}
+
+type tools struct {
+	Components []component `json:"components"`
+}
+
+type component struct {
+	Type       string      `json:"type"`
+	BOMRef     string      `json:"bom-ref,omitempty"`
+	Group      string      `json:"group,omitempty"`
+	Name       string      `json:"name"`
+	Version    string      `json:"version,omitempty"`
+	PURL       string      `json:"purl,omitempty"`
+	Crypto     *cryptoProp `json:"cryptoProperties,omitempty"`
+	Evidence   *evidence   `json:"evidence,omitempty"`
+	Properties []property  `json:"properties,omitempty"`
+	ExtRefs    []extRef    `json:"externalReferences,omitempty"`
+}
+
+type extRef struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+type property struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type cryptoProp struct {
+	AssetType string     `json:"assetType"`
+	Algorithm *algProp   `json:"algorithmProperties,omitempty"`
+	Cert      *certProp  `json:"certificateProperties,omitempty"`
+	Protocol  *protoProp `json:"protocolProperties,omitempty"`
+}
+
+type algProp struct {
+	Primitive    string `json:"primitive"`
+	ParameterSet string `json:"parameterSetIdentifier,omitempty"`
+	Curve        string `json:"curve,omitempty"`
+	// Family and EllipticCurve are CycloneDX 1.7 fields; 1.7 deprecates curve for ellipticCurve
+	Family        string `json:"algorithmFamily,omitempty"`
+	EllipticCurve string `json:"ellipticCurve,omitempty"`
+	NISTLevel     *int   `json:"nistQuantumSecurityLevel,omitempty"`
+}
+
+type certProp struct {
+	SubjectName  string `json:"subjectName"`
+	IssuerName   string `json:"issuerName"`
+	NotBefore    string `json:"notValidBefore"`
+	NotAfter     string `json:"notValidAfter"`
+	SignatureRef string `json:"signatureAlgorithmRef,omitempty"`
+	PublicKeyRef string `json:"subjectPublicKeyRef,omitempty"`
+	Format       string `json:"certificateFormat"`
+}
+
+type protoProp struct {
+	Type         string        `json:"type"`
+	Version      string        `json:"version,omitempty"`
+	CipherSuites []cipherSuite `json:"cipherSuites,omitempty"`
+	CryptoRef    []string      `json:"cryptoRefArray,omitempty"`
+}
+
+type cipherSuite struct {
+	Name string `json:"name"`
+}
+
+type evidence struct {
+	Occurrences []occurrence `json:"occurrences"`
+}
+
+type occurrence struct {
+	Location string `json:"location"`
+	Line     int    `json:"line,omitempty"`
+	Context  string `json:"additionalContext,omitempty"`
+}
+
+// builder collects components by bom-ref so each asset appears once.
+type builder struct {
+	order []string
+	comps map[string]*component
+	level map[string]model.Level
+	rules map[string]map[string]bool
+	seen  map[string]bool // ref + location, so one place is listed once per asset
+	//byName finds a component by its display name
+	byName map[string]string
+}
+
+func newBuilder() *builder {
+	return &builder{comps: map[string]*component{}, level: map[string]model.Level{}, rules: map[string]map[string]bool{}, seen: map[string]bool{}, byName: map[string]string{}}
+}
+
+func (b *builder) add(c component) *component {
+	if have, ok := b.comps[c.BOMRef]; ok {
+		return have
+	}
+	cc := c
+	b.comps[c.BOMRef] = &cc
+	b.byName[c.Name] = c.BOMRef
+	b.order = append(b.order, c.BOMRef)
+	return &cc
+}
+
+func (b *builder) occur(ref string, o occurrence) {
+	key := ref + "\x00" + o.Location + "\x00" + strconv.Itoa(o.Line)
+	if b.seen[key] {
+		return
+	}
+	b.seen[key] = true
+	c := b.comps[ref]
+	if c.Evidence == nil {
+		c.Evidence = &evidence{}
+	}
+	c.Evidence.Occurrences = append(c.Evidence.Occurrences, o)
+}
+
+func (b *builder) grade(ref string, lvl model.Level, ruleID string) {
+	if lvl.Rank() > b.level[ref].Rank() || b.level[ref] == "" {
+		b.level[ref] = lvl
+	}
+	if ruleID == "" {
+		return
+	}
+	if b.rules[ref] == nil {
+		b.rules[ref] = map[string]bool{}
+	}
+	b.rules[ref][ruleID] = true
+}
+
+var refUnsafe = regexp.MustCompile(`[^a-z0-9.\-]+`)
+
+func slug(s string) string {
+	return strings.Trim(refUnsafe.ReplaceAllString(strings.ToLower(s), "-"), "-")
+}
+
+// algorithm adds (or finds) an algorithm component and returns its bom-ref
+func (b *builder) algorithm(name, primitive string, bits int) string {
+	display := name
+	if bits > 0 && !strings.Contains(name, strconv.Itoa(bits)) {
+		display = fmt.Sprintf("%s-%d", name, bits)
+	}
+	ref := "crypto/algorithm/" + slug(display)
+	ap := &algProp{Primitive: cdxPrimitive(primitive, display), NISTLevel: nistLevel(display)}
+	if bits > 0 {
+		ap.ParameterSet = strconv.Itoa(bits)
+	}
+	if c := curveOf(display); c != "" {
+		ap.Curve = c
+	}
+	b.add(component{Type: "cryptographic-asset", BOMRef: ref, Name: display, Crypto: &cryptoProp{AssetType: "algorithm", Algorithm: ap}})
+	return ref
+}
+
+// Write emits the CBOM. version is "1.6" or "1.7".
+func Write(w io.Writer, res *model.ScanResult, version string) error {
+	if version == "" {
+		version = "1.6"
+	}
+	if version != "1.6" && version != "1.7" {
+		return fmt.Errorf("unknown CycloneDX version %q (want 1.6 or 1.7)", version)
+	}
+	b := newBuilder()
+	//endpoints first, so server findings can grade the components they name
+	for _, e := range res.Endpoints {
+		switch r := e.(type) {
+		case *tlsprobe.Result:
+			b.tls(r)
+		case *sshprobe.Result:
+			b.ssh(r)
+		}
+	}
+	for _, f := range res.Findings {
+		b.finding(f)
+	}
+
+	out := bom{
+		BOMFormat:    "CycloneDX",
+		SpecVersion:  version,
+		SerialNumber: "urn:uuid:" + uuid4(),
+		Version:      1,
+		Metadata: metadata{
+			Timestamp: stamp(res.FinishedAt),
+			Tools: tools{Components: []component{{Type: "application", Name: res.Tool, Version: res.Version,
+				ExtRefs: []extRef{{Type: "website", URL: infoURI}}}}},
+		},
+		Components: []component{},
+	}
+	if res.Root != "" && res.FilesScanned > 0 {
+		out.Metadata.Component = &component{Type: "application", Name: filepath.Base(res.Root)}
+	}
+	for _, ref := range b.order {
+		c := *b.comps[ref]
+		if version != "1.6" && c.Crypto != nil && c.Crypto.Algorithm != nil {
+			cp, ap := *c.Crypto, *c.Crypto.Algorithm
+			ap.Family, ap.EllipticCurve, ap.Curve = familyOf(c.Name, ap.Primitive), ellipticCurveOf(c.Name), ""
+			cp.Algorithm = &ap
+			c.Crypto = &cp
+		}
+		if lvl := b.level[ref]; lvl != "" {
+			c.Properties = append(c.Properties, property{"qshift:level", string(lvl)})
+		}
+		if len(b.rules[ref]) > 0 {
+			var ids []string
+			for id := range b.rules[ref] {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			c.Properties = append(c.Properties, property{"qshift:rules", strings.Join(ids, ",")})
+		}
+		out.Components = append(out.Components, c)
+	}
+	sort.SliceStable(out.Components, func(i, j int) bool {
+		a, c := assetKind(out.Components[i]), assetKind(out.Components[j])
+		if a != c {
+			return assetOrder[a] < assetOrder[c]
+		}
+		return out.Components[i].Name < out.Components[j].Name
+	})
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
+
+var assetOrder = map[string]int{"protocol": 0, "certificate": 1, "algorithm": 2, "library": 3}
+
+func assetKind(c component) string {
+	if c.Crypto == nil {
+		return c.Type
+	}
+	return c.Crypto.AssetType
+}
+
+// Findings about storage or dates, not about an algorithm in use.
+var notAlgorithm = map[string]bool{
+	"key-private-in-repo": true, "key-encrypted-in-repo": true, "keystore-in-repo": true,
+	"cert-expired": true, "cert-expires-soon": true,
+}
+
+func (b *builder) finding(f model.Finding) {
+	//servers are described from res.Endpoints, which has the full lists: their findings only grade what they name
+	if f.Kind == model.KindEndpoint {
+		for _, name := range strings.Split(f.Algorithm, ", ") {
+			if ref, ok := b.byName[name]; ok {
+				b.grade(ref, f.Level, f.RuleID)
+			}
+		}
+		return
+	}
+	if f.Kind == model.KindDependency {
+		if f.Package != nil {
+			ref := b.library(f.Package)
+			b.occur(ref, occurrence{Location: f.Location.Path, Line: f.Location.Line, Context: f.Description})
+			b.grade(ref, f.Level, f.RuleID)
+		}
+		return
+	}
+	if notAlgorithm[f.RuleID] || f.Algorithm == "" || f.Algorithm == "unknown" {
+		return
+	}
+	occ := occurrence{Location: f.Location.Path, Line: f.Location.Line, Context: f.Description}
+	if f.Location.Endpoint != "" {
+		occ = occurrence{Location: f.Location.Endpoint, Context: f.Description}
+	}
+	if f.Cert != nil {
+		ref := b.certificate(f.Cert)
+		b.occur(ref, occurrence{Location: occ.Location, Line: occ.Line})
+		b.grade(ref, f.Level, f.RuleID)
+		key := b.algorithm(f.Cert.KeyAlg, "signature", keyBits(f.Cert))
+		b.occur(key, occurrence{Location: occ.Location, Line: occ.Line, Context: "certificate public key"})
+		if strings.HasPrefix(f.RuleID, "cert-key-") {
+			b.grade(key, f.Level, f.RuleID)
+		}
+		sig := b.algorithm(f.Cert.SigAlg, "signature", 0)
+		b.occur(sig, occurrence{Location: occ.Location, Line: occ.Line, Context: "certificate signature"})
+		if f.RuleID != "cert-sig-weak-hash" {
+			return
+		}
+	}
+	if f.Primitive == "protocol" {
+		ref := b.protocol(f.Algorithm, protoType(f.Algorithm), "")
+		b.occur(ref, occ)
+		b.grade(ref, f.Level, f.RuleID)
+		return
+	}
+	ref := b.algorithm(f.Algorithm, f.Primitive, f.KeySize)
+	b.occur(ref, occ)
+	b.grade(ref, f.Level, f.RuleID)
+	if suiteRules[f.RuleID] {
+		b.suites(f, occ)
+	}
+}
+
+// rules whose line is a TLS cipher suite list: the suites named there also go into a TLS protocol component
+var suiteRules = map[string]bool{"conf-tls-weak-cipher": true, "go-tls-weak-suite": true, "c-openssl-weak-cipher-list": true}
+
+var (
+	ianaSuite    = regexp.MustCompile(`\bTLS_[A-Z0-9]+(_[A-Z0-9]+)*_WITH_[A-Z0-9_]+\b`)
+	opensslSuite = regexp.MustCompile(`^[A-Z0-9]+(-[A-Z0-9]+)+$`)
+	suiteSplit   = regexp.MustCompile(`[\s:,"';]+`)
+)
+
+// suiteNames lists the cipher suites a line enables: IANA names (Go) or OpenSSL names, skipping
+// keywords (HIGH, aNULL) and suites switched off with ! or -
+func suiteNames(line string) []string {
+	//a long line is cut with "...": its last name may be cut too
+	if cut, ok := strings.CutSuffix(line, "..."); ok {
+		if i := strings.LastIndexAny(cut, " :,\"'"); i >= 0 {
+			line = cut[:i]
+		} else {
+			return nil
+		}
+	}
+	if m := ianaSuite.FindAllString(line, -1); len(m) > 0 {
+		return m
+	}
+	var out []string
+	for _, tok := range suiteSplit.Split(line, -1) {
+		tok = strings.TrimPrefix(tok, "+")
+		if opensslSuite.MatchString(tok) && !containsStr(out, tok) {
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+// suites adds one TLS protocol component per place, listing the suites that line enables
+func (b *builder) suites(f model.Finding, occ occurrence) {
+	names := suiteNames(f.Snippet)
+	if len(names) == 0 {
+		return
+	}
+	ref := "crypto/protocol/tls-cipher-suites/" + slug(occ.Location+"-"+strconv.Itoa(occ.Line))
+	b.add(component{Type: "cryptographic-asset", BOMRef: ref, Name: "TLS cipher suites", Crypto: &cryptoProp{AssetType: "protocol", Protocol: &protoProp{Type: "tls"}}})
+	p := b.comps[ref].Crypto.Protocol
+	for _, n := range names {
+		if !containsSuite(p.CipherSuites, n) {
+			p.CipherSuites = append(p.CipherSuites, cipherSuite{Name: n})
+		}
+	}
+	b.occur(ref, occ)
+	b.grade(ref, f.Level, f.RuleID)
+}
+
+func containsSuite(xs []cipherSuite, n string) bool {
+	for _, x := range xs {
+		if x.Name == n {
+			return true
+		}
+	}
+	return false
+}
+
+// library adds (or finds) a library component; a range instead of an exact version goes into a property
+func (b *builder) library(p *model.PackageInfo) string {
+	ref := "library/" + p.Ecosystem + "/" + p.Name + "@" + p.Version
+	c := component{Type: "library", BOMRef: ref, Name: p.Name, PURL: p.PURL,
+		Properties: []property{{"qshift:ecosystem", p.Ecosystem}}}
+	if p.Ecosystem == "maven" {
+		if g, a, ok := strings.Cut(p.Name, ":"); ok {
+			c.Group, c.Name = g, a
+		}
+	}
+	switch {
+	case p.Exact:
+		c.Version = p.Version
+	case p.Version != "":
+		c.Properties = append(c.Properties, property{"qshift:version-range", p.Version})
+	}
+	b.add(c)
+	return ref
+}
+
+func (b *builder) certificate(in *model.CertInfo) string {
+	ref := "crypto/certificate/" + in.Fingerprint[:min(16, len(in.Fingerprint))]
+	sig := b.algorithm(in.SigAlg, "signature", 0)
+	key := b.algorithm(in.KeyAlg, "signature", keyBits(in))
+	b.add(component{Type: "cryptographic-asset", BOMRef: ref, Name: in.Subject, Crypto: &cryptoProp{
+		AssetType: "certificate",
+		Cert: &certProp{SubjectName: in.Subject, IssuerName: in.Issuer, NotBefore: stamp(in.NotBefore), NotAfter: stamp(in.NotAfter),
+			SignatureRef: sig, PublicKeyRef: key, Format: "X.509"},
+	}})
+	return ref
+}
+
+func keyBits(in *model.CertInfo) int {
+	if in.KeyAlg == "RSA" {
+		return in.KeyBits
+	}
+	return 0
+}
+
+func (b *builder) protocol(name, typ, version string) string {
+	ref := "crypto/protocol/" + slug(name)
+	pp := &protoProp{Type: typ, Version: version}
+	b.add(component{Type: "cryptographic-asset", BOMRef: ref, Name: name, Crypto: &cryptoProp{AssetType: "protocol", Protocol: pp}})
+	return ref
+}
+
+func (b *builder) tls(r *tlsprobe.Result) {
+	loc := "tls://" + r.Address
+	var groupRefs []string
+	for _, g := range r.Groups {
+		prim := "key-agree"
+		if g.Kind != tlsprobe.KindClassic {
+			prim = "kem"
+		}
+		ref := b.algorithm(g.Name, prim, 0)
+		b.occur(ref, occurrence{Location: loc, Context: "TLS 1.3 key exchange group"})
+		groupRefs = append(groupRefs, ref)
+	}
+	for _, v := range r.Versions {
+		ref := b.protocol(v, "tls", strings.TrimPrefix(strings.TrimPrefix(v, "TLS "), "SSLv"))
+		b.occur(ref, occurrence{Location: loc})
+		if v == "TLS 1.3" {
+			p := b.comps[ref].Crypto.Protocol
+			for _, g := range groupRefs {
+				if !containsStr(p.CryptoRef, g) {
+					p.CryptoRef = append(p.CryptoRef, g)
+				}
+			}
+		}
+	}
+}
+
+func (b *builder) ssh(r *sshprobe.Result) {
+	loc := "ssh://" + r.Address
+	var refs []string
+	lists := []struct {
+		names     []string
+		primitive string
+		context   string
+	}{
+		{r.Kex, "key-agree", "SSH key exchange"},
+		{r.HostKeys, "signature", "SSH host key"},
+		{r.Ciphers, "ae", "SSH cipher"},
+		{r.MACs, "mac", "SSH MAC"},
+	}
+	for _, l := range lists {
+		for _, n := range l.names {
+			if strings.HasPrefix(n, "ext-info-") || strings.HasPrefix(n, "kex-strict-") {
+				continue
+			}
+			prim := l.primitive
+			if prim == "key-agree" && (strings.HasPrefix(n, "mlkem") || strings.HasPrefix(n, "sntrup")) {
+				prim = "kem"
+			}
+			if prim == "ae" && !strings.Contains(n, "gcm") && !strings.Contains(n, "poly1305") {
+				prim = "block-cipher"
+			}
+			ref := b.algorithm(n, prim, 0)
+			b.occur(ref, occurrence{Location: loc, Context: l.context})
+			refs = append(refs, ref)
+		}
+	}
+	ref := b.protocol("SSH 2.0", "ssh", "2.0")
+	b.occur(ref, occurrence{Location: loc, Context: r.Banner})
+	p := b.comps[ref].Crypto.Protocol
+	for _, x := range refs {
+		if !containsStr(p.CryptoRef, x) {
+			p.CryptoRef = append(p.CryptoRef, x)
+		}
+	}
+}
+
+func containsStr(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func protoType(name string) string {
+	l := strings.ToLower(name)
+	switch {
+	case strings.Contains(l, "tls"), strings.Contains(l, "ssl"):
+		return "tls"
+	case strings.Contains(l, "ssh"):
+		return "ssh"
+	}
+	return "other"
+}
+
+// cdxPrimitive maps a qshift primitive to the CycloneDX enum (the 1.6 list, which 1.7 keeps)
+func cdxPrimitive(p, name string) string {
+	switch p {
+	case "signature", "hash", "kem", "mac", "ae", "block-cipher", "stream-cipher", "kdf", "drbg", "pke":
+		return p
+	case "key-agreement", "key-agree":
+		return "key-agree"
+	case "cipher":
+		l := strings.ToLower(name)
+		if l == "rc4" || strings.Contains(l, "arcfour") || strings.Contains(l, "chacha") {
+			return "stream-cipher"
+		}
+		if strings.Contains(l, "/") {
+			return "other"
+		}
+		return "block-cipher"
+	}
+	return "other"
+}
+
+// NIST PQC security categories (FIPS 203/204/205); classic public key and broken hashes are 0.
+var pqLevels = []struct {
+	match string
+	level int
+}{
+	{"mlkem1024", 5}, {"ml-kem-1024", 5}, {"secp384r1mlkem1024", 5}, {"mlkem1024nistp384", 5},
+	{"ml-dsa-87", 5}, {"mldsa87", 5},
+	{"ml-dsa-65", 3}, {"mldsa65", 3}, {"ml-kem-768", 3}, {"mlkem768", 3},
+	{"ml-dsa-44", 2}, {"mldsa44", 2},
+	{"ml-kem-512", 1}, {"mlkem512", 1},
+}
+
+var classicPublic = []string{"rsa", "ecdsa", "ecdh", "ed25519", "ed448", "x25519", "x448", "curve25519", "secp", "ffdhe", "diffie-hellman", "dsa", "dh", "eddsa", "xdh", "nistp", "md5", "sha1", "sha-1"}
+
+func nistLevel(name string) *int {
+	l := strings.ToLower(strings.ReplaceAll(name, " ", ""))
+	for _, p := range pqLevels {
+		if strings.Contains(l, p.match) {
+			v := p.level
+			return &v
+		}
+	}
+	//a name mixing post-quantum and classic parts ("ML-KEM-1024 or ML-DSA-87") is matched above; anything else classic is 0
+	if strings.Contains(l, "ml-") || strings.Contains(l, "mlkem") || strings.Contains(l, "mldsa") || strings.Contains(l, "slh") || strings.Contains(l, "sntrup") {
+		return nil
+	}
+	for _, c := range classicPublic {
+		if strings.Contains(l, c) {
+			zero := 0
+			return &zero
+		}
+	}
+	return nil
+}
+
+func curveOf(name string) string {
+	l := strings.ToLower(name)
+	for _, c := range []struct{ match, curve string }{
+		{"p-256", "secp256r1"}, {"p-384", "secp384r1"}, {"p-521", "secp521r1"},
+		{"nistp256", "secp256r1"}, {"nistp384", "secp384r1"}, {"nistp521", "secp521r1"},
+	} {
+		if strings.Contains(l, c.match) {
+			return c.curve
+		}
+	}
+	return ""
+}
+
+// CycloneDX 1.7 algorithm families by name, first match wins; hybrids (X25519MLKEM768) get none
+var families = []struct {
+	re     *regexp.Regexp
+	family string
+}{
+	{regexp.MustCompile(`ml-?kem|kyber`), "ML-KEM"},
+	{regexp.MustCompile(`slh-?dsa|sphincs`), "SLH-DSA"},
+	{regexp.MustCompile(`ml-?dsa|dilithium`), "ML-DSA"},
+	{regexp.MustCompile(`xmss`), "XMSS"},
+	{regexp.MustCompile(`\b(lms|hss)\b`), "LMS"},
+	{regexp.MustCompile(`\bbls`), "BLS"},
+	{regexp.MustCompile(`ecdsa`), "ECDSA"},
+	{regexp.MustCompile(`ed25519|ed448|eddsa`), "EdDSA"},
+	{regexp.MustCompile(`ecdh|x25519|x448|curve25519`), "ECDH"},
+	{regexp.MustCompile(`ffdhe|diffie|\bdhe?\b|\bdh-`), "FFDH"},
+	{regexp.MustCompile(`rsa.*pss|pss`), "RSASSA-PSS"},
+	{regexp.MustCompile(`rsa.*oaep|oaep`), "RSAES-OAEP"},
+	{regexp.MustCompile(`\bdsa`), "DSA"},
+	{regexp.MustCompile(`3des|desede|tripledes|triple-des`), "3DES"},
+	{regexp.MustCompile(`\bdes\b|^des-`), "DES"},
+	{regexp.MustCompile(`\baes`), "AES"},
+	{regexp.MustCompile(`chacha20`), "ChaCha20"},
+	{regexp.MustCompile(`rc4|arcfour`), "RC4"},
+	{regexp.MustCompile(`\brc2`), "RC2"},
+	{regexp.MustCompile(`blowfish`), "Blowfish"},
+	{regexp.MustCompile(`camellia`), "CAMELLIA"},
+	{regexp.MustCompile(`hmac`), "HMAC"},
+	{regexp.MustCompile(`pbkdf2`), "PBKDF2"},
+	{regexp.MustCompile(`hkdf`), "HKDF"},
+	{regexp.MustCompile(`bcrypt`), "bcrypt"},
+	{regexp.MustCompile(`scrypt`), "scrypt"},
+	{regexp.MustCompile(`argon2`), "Argon2"},
+	{regexp.MustCompile(`sha-?1\b|^sha$`), "SHA-1"},
+	{regexp.MustCompile(`sha-?3[-_]?(224|256|384|512)?\b|shake`), "SHA-3"},
+	{regexp.MustCompile(`sha-?(224|256|384|512)|sha2`), "SHA-2"},
+	{regexp.MustCompile(`md5`), "MD5"},
+	{regexp.MustCompile(`md4`), "MD4"},
+	{regexp.MustCompile(`md2`), "MD2"},
+}
+
+var hybridName = regexp.MustCompile(`(x25519|x448|secp|p-?256|p-?384).*ml-?kem|ml-?kem.*(x25519|nistp|secp)`)
+
+// familyOf is the CycloneDX 1.7 algorithmFamily of an algorithm name; RSA without a padding is a
+// signature family only when the primitive says so
+func familyOf(name, primitive string) string {
+	l := strings.ToLower(name)
+	if hybridName.MatchString(l) {
+		return ""
+	}
+	for _, f := range families {
+		if f.re.MatchString(l) {
+			return f.family
+		}
+	}
+	if strings.Contains(l, "rsa") {
+		switch primitive {
+		case "signature":
+			return "RSASSA-PKCS1"
+		case "pke":
+			return "RSAES-PKCS1"
+		}
+	}
+	return ""
+}
+
+// ellipticCurveOf is the CycloneDX 1.7 ellipticCurve of an algorithm name
+func ellipticCurveOf(name string) string {
+	l := strings.ToLower(name)
+	if hybridName.MatchString(l) {
+		return ""
+	}
+	for _, c := range []struct{ match, curve string }{
+		{"secp256k1", "secg/secp256k1"},
+		{"p-256", "secg/secp256r1"}, {"p256", "secg/secp256r1"}, {"secp256r1", "secg/secp256r1"}, {"prime256v1", "secg/secp256r1"},
+		{"p-384", "secg/secp384r1"}, {"p384", "secg/secp384r1"}, {"secp384r1", "secg/secp384r1"},
+		{"p-521", "secg/secp521r1"}, {"p521", "secg/secp521r1"}, {"secp521r1", "secg/secp521r1"},
+		{"brainpoolp256r1", "brainpool/brainpoolP256r1"}, {"brainpoolp384r1", "brainpool/brainpoolP384r1"}, {"brainpoolp512r1", "brainpool/brainpoolP512r1"},
+		{"x25519", "other/Curve25519"}, {"curve25519", "other/Curve25519"}, {"ed25519", "other/Ed25519"},
+		{"x448", "other/Curve448"}, {"ed448", "other/Ed448"},
+	} {
+		if strings.Contains(l, c.match) {
+			return c.curve
+		}
+	}
+	return ""
+}
+
+func stamp(t time.Time) string {
+	if t.IsZero() {
+		t = time.Now()
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func uuid4() string {
+	var u [16]byte
+	_, _ = rand.Read(u[:])
+	u[6] = u[6]&0x0f | 0x40
+	u[8] = u[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16])
+}

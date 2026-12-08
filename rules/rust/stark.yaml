@@ -1,0 +1,25 @@
+id: rust-stark-ecdsa
+language: rust
+description: "ECDSA on the Stark curve (Starknet accounts and nodes: starknet-crypto, starknet-rs signers, pathfinder-crypto)"
+match:
+  requires_import:
+    - "starknet_crypto"
+    - "starknet_signers"
+    - "starknet::signers"
+    - "starknet_core"
+    - "pathfinder_crypto"
+    - "Felt"
+  patterns:
+    - '\bstarknet_crypto::(sign|verify|get_public_key|recover)\s*\('
+    - '\becdsa_(sign|sign_k|verify|verify_partial)\s*\('
+    - '\bSigningKey::(from_secret_scalar|from_random)\s*\('
+  not_patterns:
+    - '^\s*use\s'
+    - '^\s*//'
+finding:
+  algorithm: ECDSA (Stark curve)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the Starknet protocol for the default account; Starknet accounts are contracts, so an account can verify another signature scheme. ML-DSA-87 for signatures outside the chain."

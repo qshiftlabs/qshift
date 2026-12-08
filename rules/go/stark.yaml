@@ -1,0 +1,19 @@
+id: go-stark-ecdsa
+language: go
+description: "ECDSA on the Stark curve (gnark-crypto stark-curve, starknet.go curve)"
+match:
+  requires_import:
+    - 'github.com/consensys/gnark-crypto/ecc/stark-curve'
+    - 'github.com/NethermindEth/starknet.go/curve'
+  patterns:
+    - '\becdsa\.GenerateKey\s*\('
+    - '\.PublicKey\.Verify\s*\('
+    - '\b(privKey|privateKey|priv|sk)\.Sign\s*\('
+    - '\bcurve\.(Curve\.)?(Sign|Verify|SignFelts|VerifyFelts|GetRandomKeys|PrivateKeyToPoint)\s*\('
+finding:
+  algorithm: ECDSA (Stark curve)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the Starknet protocol for the default account; Starknet accounts are contracts, so an account can verify another signature scheme. Go 1.27 crypto/mldsa (ML-DSA-87) for signatures outside the chain."

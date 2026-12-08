@@ -1,0 +1,20 @@
+{
+  "comment": "CNSA 2.0 and NIST dates. Read by the scanner (deadlines/embed.go) and the website. Wording checked against CNSSP 15, CNSA 2.0 FAQ 2.2 and NIST IR 8547 final.",
+  "milestones": [
+    {"date": "2027-01-01", "label": "1 Jan 2027", "short": "New systems: CNSA 2.0 required unless waived",
+     "text": "CNSA 2.0 algorithms required in all new products and services that protect national security systems, unless excepted or waived.",
+     "source": "CNSSP 15", "timeline": true, "low": false},
+    {"date": "2030-12-31", "label": "31 Dec 2030", "short": "Replace gear that cannot be updated",
+     "text": "Equipment and services that cannot be updated to CNSA 2.0 must be phased out and replaced.",
+     "source": "CNSSP 15", "timeline": true, "low": true},
+    {"date": "2030-12-31", "label": "After 2030", "short": "NIST: classic public-key crypto deprecated",
+     "text": "NIST deprecates quantum-vulnerable public-key cryptography (RSA, ECC, Diffie-Hellman) at all strengths.",
+     "source": "NIST IR 8547", "timeline": false, "low": false},
+    {"date": "2031-12-31", "label": "31 Dec 2031", "short": "CNSA 2.0 for all protocols",
+     "text": "CNSA 2.0 mandated for all protocol use, unless excepted or waived.",
+     "source": "CNSSP 15", "timeline": true, "low": false},
+    {"date": "2035-12-31", "label": "After 2035", "short": "NIST: classic public-key crypto disallowed",
+     "text": "Quantum-vulnerable public-key cryptography disallowed under NIST standards and guidelines.",
+     "source": "NIST IR 8547", "timeline": true, "low": true}
+  ]
+}

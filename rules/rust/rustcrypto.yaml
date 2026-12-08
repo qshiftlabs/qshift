@@ -1,0 +1,146 @@
+id: rust-rsa
+language: rust
+description: RSA from the rsa crate (RustCrypto)
+match:
+  requires_import:
+    - "rsa::"
+  patterns:
+    - '\bRsa(Private|Public)Key::(new|new_with_exp|from_components|from_pkcs1_\w+|from_pkcs8_\w+|from_public_key_\w+)\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Use the ml-dsa crate (MlDsa87) or aws-lc-rs (ML_DSA_87) for signatures and ml-kem (MlKem1024) or aws-lc-rs (ML_KEM_1024) for key establishment."
+  key_size_capture: 'RsaPrivateKey::new(?:_with_exp)?\s*\([^,]+,\s*(\d+)'
+---
+id: rust-ecc
+language: rust
+description: ECDSA or ECDH from the p256, p384, p521, p224 or k256 crates (RustCrypto)
+match:
+  requires_import:
+    - "p224"
+    - "p256"
+    - "p384"
+    - "p521"
+    - "k256"
+  patterns:
+    - '\b(p224|p256|p384|p521|k256)::(ecdsa|ecdh)\b'
+    - '\b(p224|p256|p384|p521|k256)::\{[^}]*\b(ecdsa|ecdh)\b'
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "Use the ml-dsa crate (MlDsa87) or ml-kem (MlKem1024), or aws-lc-rs."
+---
+id: rust-ed25519-x25519
+language: rust
+description: Ed25519, Ed448 or X25519 from ed25519-dalek, ed25519-compact, ed448-goldilocks or x25519-dalek
+match:
+  requires_import:
+    - "ed25519"
+    - "ed448"
+    - "x25519"
+  patterns:
+    - '\b(ed25519_dalek|ed25519_compact|ed448_goldilocks|x25519_dalek)::'
+finding:
+  algorithm: Ed25519/X25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "Use the ml-dsa crate (MlDsa87) or ml-kem (MlKem1024), or aws-lc-rs."
+---
+id: rust-dsa
+language: rust
+description: DSA from the dsa crate (RustCrypto)
+match:
+  requires_import:
+    - "dsa::"
+  patterns:
+    - '\bdsa::(SigningKey|VerifyingKey|Components|KeySize)\b'
+finding:
+  algorithm: DSA
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Quantum-vulnerable and deprecated. Replace with ML-DSA-87."
+  fix: "Use the ml-dsa crate (MlDsa87) or aws-lc-rs (ML_DSA_87)."
+---
+id: rust-weak-hash
+language: rust
+description: MD4, MD5 or SHA-1 from the md4, md-5, md5, sha1 or sha1_smol crates
+match:
+  requires_import:
+    - "md4"
+    - "md5"
+    - "sha1"
+  patterns:
+    - '\b(Md4|Md5|Sha1)::(new|digest|new_with_prefix|from)\s*\('
+    - '\bmd5::compute\s*\('
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use the sha2 crate (Sha384 or Sha512)."
+---
+id: rust-weak-cipher
+language: rust
+description: DES, 3DES or RC4 from the des or rc4 crates
+match:
+  requires_import:
+    - "des::"
+    - "rc4::"
+  patterns:
+    - '\bdes::(Des|TdesEde2|TdesEde3|TdesEee2|TdesEee3|\{)'
+    - '\brc4::(Rc4|\{)'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use aes-gcm with Aes256Gcm."
+---
+id: rust-rustcrypto-pq-below-cnsa2
+language: rust
+description: ML-KEM-512/768 or ML-DSA-44/65 from the ml-kem or ml-dsa crates
+match:
+  requires_import:
+    - "ml_kem::"
+    - "ml_dsa::"
+  patterns:
+    - '\b(MlKem512|MlKem768|MlDsa44|MlDsa65)\b'
+  not_patterns:
+    - 'Algorithm::Ml'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87). NIST IR 8547 accepts them."
+  fix: "Use MlKem1024 / MlDsa87 for National Security Systems."
+---
+id: rust-rustcrypto-pq-cnsa2
+language: rust
+description: ML-KEM-1024 or ML-DSA-87 from the ml-kem or ml-dsa crates
+match:
+  requires_import:
+    - "ml_kem::"
+    - "ml_dsa::"
+  patterns:
+    - '\b(MlKem1024|MlDsa87)\b'
+  not_patterns:
+    - 'Algorithm::Ml'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

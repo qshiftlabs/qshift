@@ -1,0 +1,33 @@
+id: php-weak-password-hash
+language: php
+description: Password or secret hashed with MD5 or SHA-1
+match:
+  patterns:
+    - '(?i)(^|[^\w>:$\\])(md5|sha1)\s*\(\s*\$\w*(pass|pwd|secret)'
+    - '(?i)\bhash\s*\(\s*[''"](md4|md5|sha1)[''"]\s*,\s*\$\w*(pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash for a secret. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Store passwords with password_hash() (Argon2id or bcrypt) and check them with password_verify()."
+---
+id: php-weak-hash
+language: php
+description: MD5, MD4, MD2 or SHA-1 from md5(), sha1(), hash() and friends
+match:
+  patterns:
+    - '(^|[^\w>:$\\])(md5|sha1|md5_file|sha1_file)\s*\('
+    - '\bhash(_file|_init)?\s*\(\s*[''"](md2|md4|md5|sha1)[''"]'
+  not_patterns:
+    - '\bfunction\s+&?\s*(md5|sha1|md5_file|sha1_file)\s*\('
+    - '(?i)(md5|sha1)\s*\(\s*\$\w*(pass|pwd|secret)'
+    - '(?i)\bhash\s*\(\s*[''"](md4|md5|sha1)[''"]\s*,\s*\$\w*(pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use hash('sha384', ...) or hash('sha512', ...); for passwords use password_hash(). If it is only a cache key or ID, suppress it with a reason (// qshift:ignore php-weak-hash cache key)."

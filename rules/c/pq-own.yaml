@@ -1,0 +1,86 @@
+# Post-quantum code a project carries itself, in the SUPERCOP / PQClean naming that OpenSSH, libssh and
+# others use (crypto_kem_NAME_keypair, crypto_sign_NAME_verify), and SSH key exchange method names.
+# The names are specific enough to need no import gate.
+id: c-own-mlkem-below-cnsa2
+language: c
+description: ML-KEM-512 or ML-KEM-768 implemented or vendored in the project
+match:
+  patterns:
+    - '\bcrypto_kem_(mlkem|ml_kem_?)(512|768)_(keypair|enc|dec|keypair_derand|enc_derand)\b'
+finding:
+  algorithm: ML-KEM-512/768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-512/768)."
+  fix: "Offer an ML-KEM-1024 method next to it for National Security Systems."
+---
+id: c-own-mlkem-1024
+language: c
+description: ML-KEM-1024 implemented or vendored in the project
+match:
+  patterns:
+    - '\bcrypto_kem_(mlkem|ml_kem_?)1024_(keypair|enc|dec|keypair_derand|enc_derand)\b'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment algorithm."
+  fix: "None needed."
+---
+id: c-own-sntrup761
+language: c
+description: Streamlined NTRU Prime (sntrup761) implemented or vendored in the project
+match:
+  patterns:
+    - '\bcrypto_kem_sntrup761_(keypair|enc|dec)\b'
+finding:
+  algorithm: sntrup761
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not a NIST standard and not in CNSA 2.0."
+  fix: "Prefer ML-KEM (mlkem768x25519-sha256 in SSH, ML-KEM-1024 for National Security Systems)."
+---
+id: c-own-mldsa-below-cnsa2
+language: c
+description: ML-DSA-44 or ML-DSA-65 implemented or vendored in the project
+match:
+  patterns:
+    - '\bcrypto_sign_(mldsa|ml_dsa_?)(44|65)_(keypair|signature|sign|verify|seeded|keypair_derand)\b'
+finding:
+  algorithm: ML-DSA-44/65
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-DSA-87."
+  fix: "Offer ML-DSA-87 for National Security Systems."
+---
+id: c-own-mldsa-87
+language: c
+description: ML-DSA-87 implemented or vendored in the project
+match:
+  patterns:
+    - '\bcrypto_sign_(mldsa|ml_dsa_?)87_(keypair|signature|sign|verify|seeded|keypair_derand)\b'
+finding:
+  algorithm: ML-DSA-87
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 signature algorithm."
+  fix: "None needed."
+---
+id: c-ssh-kex-pq-method
+language: c
+description: Post-quantum hybrid SSH key exchange method named in code (mlkem768x25519, mlkem768nistp256, sntrup761x25519)
+match:
+  patterns:
+    - '"(mlkem768x25519-sha256|mlkem768nistp256-sha256|sntrup761x25519-sha512(@openssh\.com)?)"'
+finding:
+  algorithm: mlkem768x25519
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but not the CNSA 2.0 parameter set (ML-KEM-1024)."
+  fix: "Keep it as the default; add an ML-KEM-1024 method once the SSH specification has one."

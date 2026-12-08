@@ -1,0 +1,9 @@
+lockfileVersion: '9.0'
+
+packages:
+
+  node-rsa@1.1.1:
+    resolution: {integrity: sha512-00}
+
+  lodash@4.17.21:
+    resolution: {integrity: sha512-00}

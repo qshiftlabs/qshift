@@ -1,0 +1,189 @@
+package keyfiles
+
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/mldsa"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+)
+
+func certPEM(t *testing.T, key crypto.Signer) []byte {
+	t.Helper()
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "k.test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(400 * 24 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func pkcs8PEM(t *testing.T, key any) []byte {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+}
+
+// oidKeyPEM builds a PKCS#8 key Go cannot parse, with only its algorithm OID meaningful
+func oidKeyPEM(t *testing.T, oid string) []byte {
+	t.Helper()
+	var o asn1.ObjectIdentifier
+	for _, part := range strings.Split(oid, ".") {
+		n, _ := strconv.Atoi(part)
+		o = append(o, n)
+	}
+	der, err := asn1.Marshal(struct {
+		Version int
+		Algo    pkix.AlgorithmIdentifier
+		Key     []byte
+	}{0, pkix.AlgorithmIdentifier{Algorithm: o}, []byte{1, 2, 3}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+}
+
+func sshStr(b []byte) []byte { return append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...) }
+
+func sshRSABlob(k *rsa.PublicKey) []byte {
+	b := sshStr([]byte("ssh-rsa"))
+	b = append(b, sshStr(big.NewInt(int64(k.E)).Bytes())...)
+	return append(b, sshStr(append([]byte{0}, k.N.Bytes()...))...)
+}
+
+func opensshPEM(blob []byte, cipher string) []byte {
+	b := []byte("openssh-key-v1\x00")
+	b = append(b, sshStr([]byte(cipher))...)
+	b = append(b, sshStr([]byte("none"))...)
+	b = append(b, sshStr(nil)...)
+	b = binary.BigEndian.AppendUint32(b, 1)
+	b = append(b, sshStr(blob)...)
+	b = append(b, sshStr([]byte("private part not read"))...)
+	return pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: b})
+}
+
+func ids(fs []model.Finding) []string {
+	var out []string
+	for _, f := range fs {
+		out = append(out, f.RuleID)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestFile(t *testing.T) {
+	now := time.Now()
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	ecKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	_, edKey, _ := ed25519.GenerateKey(rand.Reader)
+	ml87, _ := mldsa.GenerateKey(mldsa.MLDSA87())
+	pubDER, _ := x509.MarshalPKIXPublicKey(&ecKey.PublicKey)
+	certDER, _ := pem.Decode(certPEM(t, ecKey))
+	edBlob := append(sshStr([]byte("ssh-ed25519")), sshStr(edKey.Public().(ed25519.PublicKey))...)
+
+	cases := []struct {
+		name    string
+		file    string
+		content []byte
+		want    []string
+	}{
+		{"rsa cert", "server.crt", certPEM(t, rsaKey), []string{"cert-key-rsa"}},
+		{"mldsa cert", "pq.pem", certPEM(t, ml87), []string{"cert-key-mldsa-cnsa2"}},
+		{"der cert", "ca.der", certDER.Bytes, []string{"cert-key-ecc"}},
+		{"chain", "chain.pem", append(certPEM(t, rsaKey), certPEM(t, ecKey)...), []string{"cert-key-ecc", "cert-key-rsa"}},
+		{"pkcs8 rsa", "app.key", pkcs8PEM(t, rsaKey), []string{"key-private-in-repo", "key-rsa"}},
+		{"pkcs1 rsa", "old.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaKey)}), []string{"key-private-in-repo", "key-rsa"}},
+		{"pkcs8 mldsa", "pq.key", pkcs8PEM(t, ml87), []string{"key-mldsa-cnsa2", "key-private-in-repo"}},
+		{"encrypted", "enc.key", pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte{1}}), []string{"key-encrypted-in-repo"}},
+		{"public key", "jwt.pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), []string{"key-ecc"}},
+		{"ssh public", "deploy.pub", []byte("ssh-rsa " + base64.StdEncoding.EncodeToString(sshRSABlob(&rsaKey.PublicKey)) + " ci@host\n"), []string{"key-rsa"}},
+		{"openssh private", "id_ed25519", opensshPEM(edBlob, "none"), []string{"key-ecc", "key-private-in-repo"}},
+		{"openssh encrypted", "id_rsa", opensshPEM(sshRSABlob(&rsaKey.PublicKey), "aes256-ctr"), []string{"key-encrypted-in-repo", "key-rsa"}},
+		{"pkcs8 by oid", "kem.key", oidKeyPEM(t, "2.16.840.1.101.3.4.4.3"), []string{"key-mlkem-cnsa2", "key-private-in-repo"}},
+		{"pkcs8 slh-dsa", "slh.key", oidKeyPEM(t, "2.16.840.1.101.3.4.3.21"), []string{"key-private-in-repo", "key-slhdsa"}},
+		{"pkcs8 dsa", "dsa.key", oidKeyPEM(t, "1.2.840.10040.4.1"), []string{"key-dsa", "key-private-in-repo"}},
+		{"pkcs8 unknown", "odd.key", oidKeyPEM(t, "1.2.3.4"), []string{"key-private-in-repo"}},
+		{"keystore", "release.jks", []byte{0xfe, 0xed}, []string{"keystore-in-repo"}},
+		{"k8s secret", "deploy/tls-secret.yaml", []byte("apiVersion: v1\nkind: Secret\ntype: kubernetes.io/tls\ndata:\n  tls.crt: " + base64.StdEncoding.EncodeToString(certPEM(t, rsaKey)) + "\n  tls.key: \"\"\n"), []string{"cert-key-rsa"}},
+		{"plain yaml", "values.yml", []byte("image: nginx\ntls:\n  enabled: true\n"), nil},
+		{"garbage", "notes.pem", []byte("-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n"), nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if !Wanted(c.file) {
+				t.Fatalf("Wanted(%q) is false", c.file)
+			}
+			got := File(c.file, c.content, now)
+			if g := ids(got); !slices.Equal(g, c.want) {
+				t.Errorf("findings %v, want %v", g, c.want)
+			}
+			if c.name == "k8s secret" && len(got) > 0 && got[0].Location.Line != 5 {
+				t.Errorf("line %d, want 5", got[0].Location.Line)
+			}
+		})
+	}
+}
+
+func TestSSHKeySizeAndLines(t *testing.T) {
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 3072)
+	line := "ssh-rsa " + base64.StdEncoding.EncodeToString(sshRSABlob(&rsaKey.PublicKey))
+	fs := File("authorized_keys", []byte("# deploy keys\n"+line+"\n\n"+line+"\n"), time.Now())
+	if len(fs) != 2 || fs[0].KeySize != 3072 || fs[0].Location.Line != 2 || fs[1].Location.Line != 4 {
+		t.Errorf("got %+v", fs)
+	}
+}
+
+func TestScanSkipsIgnoredDirs(t *testing.T) {
+	dir := t.TempDir()
+	ecKey, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	for _, p := range []string{"certs/a.pem", "testdata/b.pem", "README.md"} {
+		full := filepath.Join(dir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, certPEM(t, ecKey), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, n, err := Scan(dir, Options{IgnoreDirs: []string{"testdata"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || len(fs) != 1 || fs[0].Location.Path != "certs/a.pem" || fs[0].Location.Line != 1 {
+		t.Errorf("files %d, findings %+v", n, fs)
+	}
+}
+
+func TestWanted(t *testing.T) {
+	for _, n := range []string{"ssh_host_ed25519_key", "id_ecdsa", "Server.CRT", "bundle.pfx", "authorized_keys", "authorized_keys2"} {
+		if !Wanted(n) {
+			t.Errorf("Wanted(%q) false", n)
+		}
+	}
+	for _, n := range []string{"main.go", "keys.txt", "monkey", "id_rsa.bak"} {
+		if Wanted(n) {
+			t.Errorf("Wanted(%q) true", n)
+		}
+	}
+}

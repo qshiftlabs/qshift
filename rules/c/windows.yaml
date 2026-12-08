@@ -1,0 +1,99 @@
+id: c-cng-classic
+language: c
+description: RSA, ECDSA, ECDH, DH or DSA from Windows CNG (BCrypt / NCrypt)
+match:
+  requires_import:
+    - "bcrypt.h"
+    - "ncrypt.h"
+  patterns:
+    - '\b(BCRYPT|NCRYPT)_(RSA|RSA_SIGN|ECDSA|ECDSA_P256|ECDSA_P384|ECDSA_P521|ECDH|ECDH_P256|ECDH_P384|ECDH_P521|DH|DSA)_ALGORITHM\b'
+finding:
+  algorithm: RSA/ECC/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 or ML-DSA-87."
+  fix: "Windows 11 24H2+ / Server 2025 CNG has BCRYPT_MLKEM_ALGORITHM (BCRYPT_MLKEM_PARAMETER_SET_1024) and BCRYPT_MLDSA_ALGORITHM (BCRYPT_MLDSA_PARAMETER_SET_87)."
+---
+id: c-cng-weak
+language: c
+description: MD4, MD5, SHA-1, DES, 3DES, RC2 or RC4 from Windows CNG
+match:
+  requires_import:
+    - "bcrypt.h"
+    - "ncrypt.h"
+  patterns:
+    - '\bBCRYPT_(MD2|MD4|MD5|SHA1|DES|DESX|3DES|3DES_112|RC2|RC4)_ALGORITHM\b'
+finding:
+  algorithm: MD5/SHA-1/DES
+  primitive: hash-or-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger and AES-256."
+  fix: "Use BCRYPT_SHA384_ALGORITHM / BCRYPT_SHA512_ALGORITHM and BCRYPT_AES_ALGORITHM with BCRYPT_CHAIN_MODE_GCM and a 256-bit key."
+---
+id: c-cng-pq-below-cnsa2
+language: c
+description: ML-KEM-512/768 or ML-DSA-44/65 parameter set in Windows CNG
+match:
+  requires_import:
+    - "bcrypt.h"
+    - "ncrypt.h"
+  patterns:
+    - '\bBCRYPT_(MLKEM_PARAMETER_SET_512|MLKEM_PARAMETER_SET_768|MLDSA_PARAMETER_SET_44|MLDSA_PARAMETER_SET_65)\b'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87)."
+  fix: "Use BCRYPT_MLKEM_PARAMETER_SET_1024 and BCRYPT_MLDSA_PARAMETER_SET_87 for National Security Systems."
+---
+id: c-cng-pq-cnsa2
+language: c
+description: ML-KEM-1024 or ML-DSA-87 parameter set in Windows CNG
+match:
+  requires_import:
+    - "bcrypt.h"
+    - "ncrypt.h"
+  patterns:
+    - '\bBCRYPT_(MLKEM_PARAMETER_SET_1024|MLDSA_PARAMETER_SET_87)\b'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."
+---
+id: c-capi-classic
+language: c
+description: RSA, DH or DSA from the old Windows CryptoAPI (wincrypt.h)
+match:
+  requires_import:
+    - "wincrypt.h"
+  patterns:
+    - '\bCALG_(RSA_SIGN|RSA_KEYX|DH_SF|DH_EPHEM|DSS_SIGN|ECDSA|ECDH|ECDH_EPHEM)\b'
+finding:
+  algorithm: RSA/ECC/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable, and CryptoAPI is deprecated. Replace with ML-KEM-1024 or ML-DSA-87."
+  fix: "Move to CNG (bcrypt.h): BCRYPT_MLKEM_ALGORITHM and BCRYPT_MLDSA_ALGORITHM on Windows 11 24H2+ / Server 2025."
+---
+id: c-capi-weak
+language: c
+description: MD5, SHA-1, DES, 3DES, RC2 or RC4 from the old Windows CryptoAPI
+match:
+  requires_import:
+    - "wincrypt.h"
+  patterns:
+    - '\bCALG_(MD2|MD4|MD5|SHA|SHA1|DES|3DES|3DES_112|RC2|RC4)\b'
+finding:
+  algorithm: MD5/SHA-1/DES
+  primitive: hash-or-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger and AES-256."
+  fix: "Move to CNG with BCRYPT_SHA384_ALGORITHM and AES-256-GCM."

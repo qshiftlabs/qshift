@@ -1,0 +1,51 @@
+# Library and API coverage cross-checked against cipherscope patterns.toml (MIT, Copyright 2025 Isaac Elbaz,
+# github.com/script3r/cipherscope); patterns and texts are written for qshift.
+id: c-gcrypt-pk
+language: c
+description: RSA, ECC, DSA or ElGamal keys with Libgcrypt
+match:
+  requires_import:
+    - "gcrypt.h"
+  patterns:
+    - '(?i)\(\s*genkey\s*\(\s*(rsa|ecc|ecdsa|ecdh|dsa|elg)\b'
+    - '\bGCRY_PK_(RSA|RSA_E|RSA_S|ECC|ECDSA|ECDH|EDDSA|DSA|ELG|ELG_E)\b'
+finding:
+  algorithm: RSA/ECC/DSA (Libgcrypt)
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Libgcrypt 1.11+ has ML-KEM (gcry_kem_keypair); plan ML-KEM-1024, and ML-DSA-87 where your other software supports it."
+  key_size_capture: '(?i)nbits\s+\d+:(\d+)'
+---
+id: c-gcrypt-weak-cipher
+language: c
+description: DES, 3DES, RC4, RC2, Blowfish, CAST5 or IDEA with Libgcrypt
+match:
+  requires_import:
+    - "gcrypt.h"
+  patterns:
+    - '\bGCRY_CIPHER_(DES|3DES|DES_SK|ARCFOUR|RFC2268_40|RFC2268_128|BLOWFISH|CAST5|IDEA)\b'
+finding:
+  algorithm: DES/3DES/RC4/Blowfish
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 symmetric encryption: AES-256."
+  fix: "Use GCRY_CIPHER_AES256 in GCM mode (GCRY_CIPHER_MODE_GCM)."
+---
+id: c-gcrypt-weak-hash
+language: c
+description: MD5, MD4, SHA-1 or RIPEMD-160 with Libgcrypt
+match:
+  requires_import:
+    - "gcrypt.h"
+  patterns:
+    - '\bGCRY_MD_(MD5|MD4|SHA1|RMD160)\b'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or weak hash, not allowed. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use GCRY_MD_SHA384 or GCRY_MD_SHA512. If it is only a non-security checksum, mark the line with qshift:ignore and the reason."

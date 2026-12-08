@@ -1,0 +1,822 @@
+package source
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/rules"
+	rulefiles "github.com/qshiftlabs/qshift/rules"
+)
+
+var corpus = filepath.Join("..", "..", "..", "testdata", "source")
+
+func builtinSet(t *testing.T) *rules.Set {
+	t.Helper()
+	rs, err := rules.Load(rulefiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := rules.NewSet(rs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+// key returns "path:line rule [keysize] [suppressed]" so expectations stay readable
+func key(f model.Finding) string {
+	s := fmt.Sprintf("%s:%d %s", f.Location.Path, f.Location.Line, f.RuleID)
+	if f.KeySize > 0 {
+		s += fmt.Sprintf(" %d", f.KeySize)
+	}
+	if f.Suppressed {
+		s += " suppressed"
+	}
+	return s
+}
+
+func TestCorpus(t *testing.T) {
+	findings, files, err := Scan(corpus, builtinSet(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files != 54 {
+		t.Errorf("files scanned = %d, want 54", files)
+	}
+	var got []string
+	for _, f := range findings {
+		got = append(got, key(f))
+	}
+	want := []string{
+		"c/firmware.cpp:8 c-wolfssl-rsa 2048",
+		"c/firmware.cpp:9 c-wolfssl-weak",
+		"c/firmware.cpp:10 c-wolfssl-pq-below-cnsa2",
+		"c/firmware.cpp:11 c-wolfssl-pq-cnsa2",
+		"c/firmware.cpp:12 c-mbedtls-ecc",
+		"c/firmware.cpp:13 c-sodium-x25519-ed25519",
+		"c/openssl_sample.c:8 c-openssl-rsa 3072",
+		"c/openssl_sample.c:9 c-openssl-ec",
+		"c/openssl_sample.c:10 c-openssl-ecx",
+		"c/openssl_sample.c:11 c-openssl-dh-dsa",
+		"c/openssl_sample.c:12 c-openssl-weak-hash",
+		"c/openssl_sample.c:13 c-openssl-weak-cipher",
+		"c/openssl_sample.c:14 c-openssl-tls-old",
+		"c/openssl_sample.c:15 c-openssl-groups-no-pq",
+		"c/openssl_sample.c:16 c-openssl-pq-below-cnsa2",
+		"c/openssl_sample.c:17 c-openssl-pq-cnsa2",
+		"c/openssl_sample.c:18 c-openssl-pq-below-cnsa2",
+		"c/win_crypto.c:7 c-cng-classic",
+		"c/win_crypto.c:8 c-cng-weak",
+		"c/win_crypto.c:9 c-cng-pq-cnsa2",
+		"c/win_crypto.c:10 c-capi-weak",
+		"c/win_crypto.c:11 c-cng-weak suppressed",
+		"conf/Caddyfile:4 conf-groups-pq-below-cnsa2",
+		"conf/apache/ssl.conf:3 conf-tls-old",
+		"conf/apache/ssl.conf:4 conf-groups-pq-cnsa2",
+		"conf/apache/ssl.conf:5 conf-groups-no-pq",
+		"conf/haproxy.cfg:2 conf-tls-old",
+		"conf/haproxy.cfg:4 conf-groups-no-pq",
+		"conf/nginx/legacy.conf:2 conf-tls-weak-cipher",
+		"conf/nginx/nginx.conf:3 conf-groups-pq-below-cnsa2",
+		"conf/nginx/nginx.conf:4 conf-tls-weak-cipher",
+		"conf/nginx/sites-available/default:4 conf-tls-old",
+		"conf/nginx/sites-available/default:6 conf-groups-no-pq",
+		"conf/openssl.cnf:2 conf-openssl-min-protocol-old",
+		"conf/openssl.cnf:3 conf-openssl-seclevel-0",
+		"conf/openssl.cnf:4 conf-groups-no-pq",
+		"conf/openssl.cnf:7 conf-openssl-weak-digest",
+		"conf/openssl.cnf:10 conf-openssl-small-rsa 1024",
+		"conf/postfix/main.cf:1 conf-tls-old",
+		"conf/ssh/ssh_config.d/pq.conf:2 conf-ssh-kex-mlkem768",
+		"conf/ssh/sshd_config:2 conf-ssh-kex-no-pq",
+		"conf/ssh/sshd_config:2 conf-ssh-weak-kex",
+		"conf/ssh/sshd_config:3 conf-ssh-weak-cipher",
+		"conf/ssh/sshd_config:5 conf-ssh-legacy-mac",
+		"conf/ssh/sshd_config:6 conf-ssh-weak-hostkey-alg",
+		"conf/ssh/sshd_config.d/old.conf:1 conf-ssh-weak-cipher",
+		"conf/ssh/sshd_config.d/old.conf:2 conf-ssh-weak-hostkey-alg",
+		"conf/ssh/sshd_config.d/old.conf:3 conf-ssh-legacy-mac",
+		"conf/ssh/sshd_config.d/old.conf:4 conf-ssh-weak-kex",
+		"csharp/Wallet.cs:8 cs-secp256k1",
+		"csharp/Wallet.cs:9 cs-secp256k1",
+		"csharp/Wallet.cs:10 cs-secp256k1",
+		"csharp/Wallet.cs:11 cs-secp256k1",
+		"csharp/Vulnerable.cs:8 cs-rsa 2048",
+		"csharp/Vulnerable.cs:9 cs-ecdsa",
+		"csharp/Vulnerable.cs:10 cs-ecdh",
+		"csharp/Vulnerable.cs:11 cs-weak-hash",
+		"csharp/Vulnerable.cs:12 cs-weak-hash",
+		"csharp/Vulnerable.cs:13 cs-weak-cipher",
+		"csharp/Vulnerable.cs:14 cs-ssl-old-protocol",
+		"csharp/Vulnerable.cs:15 cs-rsa 1024",
+		"csharp/Vulnerable.cs:17 cs-mlkem-below-1024",
+		"csharp/Vulnerable.cs:18 cs-mlkem-1024",
+		"go/vulnerable.go:1 go-godebug-pq-off",
+		"go/vulnerable.go:16 go-rsa 2048",
+		"go/vulnerable.go:17 go-ecdsa",
+		"go/vulnerable.go:18 go-weak-hash",
+		"go/vulnerable.go:19 go-tls-curves-no-pq",
+		"go/vulnerable.go:19 go-tls-old-version",
+		"go/vulnerable.go:21 go-mlkem-1024",
+		"java/Wallet.java:7 java-secp256k1",
+		"java/Wallet.java:8 java-secp256k1",
+		"java/Wallet.java:13 java-secp256k1",
+		"java/Wallet.java:14 java-secp256k1",
+		"java/Vulnerable.java:12 java-keypair-classic 3072",
+		"java/Vulnerable.java:14 java-signature-classic",
+		"java/Vulnerable.java:15 java-keyagreement-classic",
+		"java/Vulnerable.java:16 java-cipher-rsa",
+		"java/Vulnerable.java:17 java-weak-hash",
+		"java/Vulnerable.java:18 java-weak-cipher",
+		"java/Vulnerable.java:19 java-tls-old",
+		"java/Vulnerable.java:20 java-pq-below-cnsa2",
+		"java/Vulnerable.java:21 java-pq-cnsa2",
+		"javascript/pq.mjs:4 js-noble-pq-below-cnsa2",
+		"javascript/pq.mjs:5 js-noble-pq-cnsa2",
+		"javascript/pq.mjs:6 js-noble-pq-cnsa2",
+		"javascript/stark.ts:3 js-stark-ecdsa",
+		"javascript/stark.ts:4 js-stark-ecdsa",
+		"javascript/stark.ts:5 js-stark-ecdsa",
+		"javascript/vulnerable.js:5 js-node-keypair-classic 2048",
+		"javascript/vulnerable.js:6 js-node-ecdh-dh",
+		"javascript/vulnerable.js:7 js-node-weak-hash",
+		"javascript/vulnerable.js:8 js-node-weak-cipher",
+		"javascript/vulnerable.js:9 js-node-tls-old",
+		"javascript/vulnerable.js:10 js-jwt-classic-alg",
+		"javascript/webcrypto.ts:2 js-webcrypto-classic",
+		"javascript/webcrypto.ts:4 js-webcrypto-classic 4096",
+		"php/vulnerable.php:9 php-openssl-rsa 2048",
+		"php/vulnerable.php:10 php-openssl-ec-ecx",
+		"php/vulnerable.php:11 php-openssl-weak-digest",
+		"php/vulnerable.php:12 php-openssl-weak-cipher",
+		"php/vulnerable.php:13 php-weak-hash",
+		"php/vulnerable.php:14 php-weak-hash",
+		"php/vulnerable.php:16 php-weak-password-hash",
+		"php/vulnerable.php:17 php-tls-old",
+		"php/vulnerable.php:18 php-tls12-cap",
+		"php/vulnerable.php:19 php-phpseclib-rsa 3072",
+		"php/vulnerable.php:20 php-phpseclib-ec-dh-dsa",
+		"php/vulnerable.php:21 php-sodium-x25519-ed25519",
+		"php/vulnerable.php:22 php-jwt-classic-alg",
+		"python/pycryptodome_sample.py:4 py-pycryptodome-rsa 1024",
+		"python/pycryptodome_sample.py:5 py-pycryptodome-ecc",
+		"python/pycryptodome_sample.py:6 py-pycryptodome-weak-cipher",
+		"python/pycryptodome_sample.py:7 py-pycryptodome-weak-cipher",
+		"python/stark.py:4 py-stark-ecdsa",
+		"python/stark.py:5 py-stark-ecdsa",
+		"python/vulnerable.py:7 py-cryptography-rsa-keygen 2048",
+		"python/vulnerable.py:8 py-cryptography-ec-keygen",
+		"python/vulnerable.py:9 py-cryptography-ed-x25519",
+		"python/vulnerable.py:10 py-cryptography-dh 3072",
+		"python/vulnerable.py:14 py-hashlib-md5",
+		"python/vulnerable.py:15 py-hashlib-sha1",
+		"python/vulnerable.py:16 py-ssl-old-protocol",
+		"python/vulnerable.py:17 py-jwt-classic-alg",
+		"python/vulnerable.py:19 py-hashlib-md5 suppressed",
+		"ruby/vulnerable.rb:7 ruby-openssl-rsa 2048",
+		"ruby/vulnerable.rb:8 ruby-openssl-ec-ecx",
+		"ruby/vulnerable.rb:9 ruby-openssl-ec-ecx",
+		"ruby/vulnerable.rb:10 ruby-openssl-weak-cipher",
+		"ruby/vulnerable.rb:11 ruby-weak-hash",
+		"ruby/vulnerable.rb:12 ruby-weak-password-hash",
+		"ruby/vulnerable.rb:14 ruby-tls-old",
+		"ruby/vulnerable.rb:15 ruby-tls12-cap",
+		"ruby/vulnerable.rb:16 ruby-groups-no-pq",
+		"ruby/vulnerable.rb:18 ruby-openssl-pq-cnsa2",
+		"ruby/vulnerable.rb:19 ruby-openssl-pq-below-cnsa2",
+		"ruby/vulnerable.rb:20 ruby-x25519-ed25519",
+		"ruby/vulnerable.rb:21 ruby-jwt-classic-alg",
+		"ruby/vulnerable.rb:22 ruby-tls-old",
+		"rust/pq.rs:1 rust-rustcrypto-pq-below-cnsa2",
+		"rust/pq.rs:1 rust-rustcrypto-pq-cnsa2",
+		"rust/pq.rs:2 rust-awslc-pq-cnsa2",
+		"rust/pq.rs:3 rust-awslc-pq-below-cnsa2",
+		"rust/pq.rs:9 rust-rustcrypto-pq-below-cnsa2",
+		"rust/pq.rs:10 rust-rustcrypto-pq-cnsa2",
+		"rust/pq.rs:11 rust-awslc-pq-cnsa2",
+		"rust/pq.rs:12 rust-oqs-cnsa2",
+		"rust/pq.rs:13 rust-pqcrypto-below-cnsa2",
+		"rust/pq.rs:14 rust-rustls-pq-cnsa2",
+		"rust/stark.rs:5 rust-stark-ecdsa",
+		"rust/stark.rs:6 rust-stark-ecdsa",
+		"rust/stark.rs:7 rust-stark-ecdsa",
+		"rust/vulnerable.rs:2 rust-ecc",
+		"rust/vulnerable.rs:3 rust-ed25519-x25519",
+		"rust/vulnerable.rs:9 rust-rustls-ring-provider",
+		"rust/vulnerable.rs:14 rust-rsa 2048",
+		"rust/vulnerable.rs:15 rust-weak-hash",
+		"rust/vulnerable.rs:16 rust-weak-hash",
+		"rust/vulnerable.rs:17 rust-openssl-rsa 3072",
+		"rust/vulnerable.rs:19 rust-openssl-tls-old",
+		"rust/vulnerable.rs:20 rust-openssl-groups-no-pq",
+		"rust/vulnerable.rs:21 rust-openssl-pq-cnsa2",
+		"rust/vulnerable.rs:22 rust-ring-agreement",
+		"rust/vulnerable.rs:23 rust-jwt-classic-alg",
+		"rust/vulnerable.rs:24 rust-rustls-kx-no-pq",
+		"c/botan_keys.cpp:8 c-botan-classic 2048",
+		"c/botan_keys.cpp:9 c-botan-classic",
+		"c/botan_keys.cpp:10 c-botan-classic",
+		"c/botan_keys.cpp:10 c-botan-dh-small 1024",
+		"c/botan_keys.cpp:11 c-botan-weak",
+		"c/botan_keys.cpp:13 c-botan-pq-below-cnsa2",
+		"c/botan_keys.cpp:14 c-botan-pq-cnsa2",
+		"go/chains.go:10 go-bls12-381",
+		"go/chains.go:11 go-bls12-381",
+		"go/chains.go:12 go-libp2p-classic-key",
+		"go/stark.go:10 go-stark-ecdsa",
+		"go/stark.go:11 go-stark-ecdsa",
+		"go/stark.go:12 go-stark-ecdsa",
+		"go/cosmos.go:10 go-cosmos-keys",
+		"go/cosmos.go:11 go-cosmos-keys",
+		"go/cosmos.go:13 go-cosmos-keys",
+		"go/multiversx.go:11 go-multiversx-crypto",
+		"go/multiversx.go:12 go-multiversx-crypto",
+		"go/multiversx.go:13 go-multiversx-crypto",
+		"go/sops.go:11 go-openpgp-classic",
+		"go/sops.go:13 go-age-x25519",
+		"go/sops.go:14 go-age-hybrid",
+		"go/k8scert.go:8 go-k8s-selfsigned-cert",
+		"go/pgpprofile.go:9 go-openpgp-key-algo-classic",
+		"go/pgpprofile.go:10 go-openpgp-key-algo-classic",
+		"go/pgpprofile.go:11 go-openpgp-key-algo-pq-below-cnsa2",
+		"go/pgpprofile.go:12 go-openpgp-key-algo-pq-cnsa2",
+		"go/pgpprofile.go:13 go-openpgp-classic",
+		"rust/bls.rs:4 rust-bls12-381",
+		"rust/bls.rs:6 rust-bls12-381",
+		"rust/aleo.rs:4 rust-snarkvm-account",
+		"rust/aleo.rs:6 rust-snarkvm-account",
+		"rust/zcash.rs:5 rust-secp256k1",
+		"rust/zcash.rs:6 rust-secp256k1",
+		"rust/zcash.rs:7 rust-zcash-reddsa",
+		"rust/zcash.rs:8 rust-zcash-reddsa",
+		"shell/.github/workflows/release.yml:7 shell-openssl-ec",
+		"shell/Dockerfile:2 shell-ssh-keygen-classic",
+		"shell/certs.sh:3 shell-openssl-rsa 4096",
+		"shell/certs.sh:4 shell-openssl-rsa 1024",
+		"shell/certs.sh:5 shell-openssl-ec",
+		"shell/certs.sh:6 shell-openssl-ec",
+		"shell/certs.sh:7 shell-openssl-dsa-dh 2048",
+		"shell/certs.sh:8 shell-openssl-pq-below-cnsa2",
+		"shell/certs.sh:9 shell-openssl-pq-cnsa2",
+		"shell/certs.sh:10 shell-ssh-keygen-classic 2048",
+		"shell/certs.sh:11 shell-ssh-keygen-dsa",
+		"shell/certs.sh:12 shell-gpg-keygen-classic 3072",
+		"go/geth.go:6 go-secp256k1",
+		"go/geth.go:7 go-secp256k1",
+		"rust/secp.rs:4 rust-secp256k1",
+		"rust/secp.rs:5 rust-secp256k1",
+		"rust/secp.rs:6 rust-secp256k1",
+		"javascript/btc.ts:4 js-secp256k1-libs",
+		"javascript/btc.ts:8 js-secp256k1-libs",
+		"python/vulnerable.py:21 py-hashlib-sha1 suppressed",
+		"swift/Crypto.swift:8 swift-cryptokit-ecc",
+		"swift/Crypto.swift:9 swift-cryptokit-curve25519",
+		"swift/Crypto.swift:10 swift-cryptokit-weak-hash",
+		"swift/Crypto.swift:11 swift-sec-rsa 2048",
+		"swift/Crypto.swift:14 swift-commoncrypto-weak-hash",
+		"swift/Crypto.swift:15 swift-commoncrypto-weak-cipher",
+		"swift/Crypto.swift:17 swift-tls-old",
+		"swift/Crypto.swift:18 swift-tls12-cap",
+		"swift/Crypto.swift:20 swift-pq-cnsa2",
+		"swift/Crypto.swift:21 swift-pq-below-cnsa2",
+		"swift/Crypto.swift:22 swift-pq-below-cnsa2",
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("findings differ\n--- got\n%s\n--- want\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestSuppressionReason(t *testing.T) {
+	findings, _, err := Scan(corpus, builtinSet(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := map[int]string{}
+	for _, f := range findings {
+		if f.Suppressed && f.Location.Path == "python/vulnerable.py" {
+			reasons[f.Location.Line] = f.SuppressReason
+		}
+	}
+	if reasons[19] != "cache key only, not security" || reasons[21] != "git object ids" {
+		t.Errorf("suppression reasons: %v", reasons)
+	}
+}
+
+func TestDefaultIgnores(t *testing.T) {
+	root := t.TempDir()
+	body := []byte("import hashlib\nh = hashlib.md5(b'x')\n")
+	for _, p := range []string{"src/a.py", "tests/b.py", "node_modules/pkg/c.py", "src/vendor/d.py", "extra/e.py", "src/test_f.py", "Tests/g.py", ".wrangler/tmp/h.py"} {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := builtinSet(t)
+	cases := []struct {
+		opts Options
+		want int
+	}{
+		{Options{}, 2},
+		{Options{IgnoreDirs: []string{"extra"}}, 1},
+		{Options{NoDefaultIgnores: true}, 8},
+	}
+	for _, c := range cases {
+		_, files, err := Scan(root, set, c.opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if files != c.want {
+			t.Errorf("%+v: scanned %d files, want %d", c.opts, files, c.want)
+		}
+	}
+}
+
+func TestIsTestFile(t *testing.T) {
+	yes := []string{"tls_test.go", "test_crypto.py", "crypto_test.py", "conftest.py", "auth.test.ts", "auth.spec.js", "KeyTest.java", "KeyTests.java", "KeyIT.java", "CryptoTests.cs", "rsa_test.c", "ssl_unittest.cc", "kem_tests.cpp",
+		"KeyTest.kt", "SigningTests.swift", "key_spec.rb", "test_key.rb", "gen-test-certs.sh", "test.sh", "run_tests.sh", "test-cmd.sh"}
+	no := []string{"tls.go", "testing.py", "attest.py", "latest.js", "Contest.cs", "protest.go", "latest.c", "attest.cpp",
+		"Init.java", "SecurityAudit.java", "Toolkit.java", "Latest.java", "Attest.kt", "Contests.cs", "Requests.swift",
+		"attest.sh", "latest.sh", "contest.bash", "gen-certs.sh"}
+	for _, n := range yes {
+		if !IsTestFile(n) {
+			t.Errorf("%s should be a test file", n)
+		}
+	}
+	for _, n := range no {
+		if IsTestFile(n) {
+			t.Errorf("%s should not be a test file", n)
+		}
+	}
+}
+
+func TestDowngradeAndDoctest(t *testing.T) {
+	set := builtinSet(t)
+	src := "import hashlib\nh = hashlib.md5(b'x', usedforsecurity=False)\n    >>> hashlib.sha1()\ns = hashlib.sha1(b'x')\n"
+	fs := ScanFile("a.py", "python", []byte(src), set.ForLanguage("python"))
+	if len(fs) != 2 {
+		t.Fatalf("got %d findings, want 2 (doctest line skipped): %+v", len(fs), fs)
+	}
+	if fs[0].Location.Line != 2 || fs[0].Level != model.LevelInfo || !strings.Contains(fs[0].Description, "usedforsecurity") {
+		t.Errorf("downgraded finding: %+v", fs[0])
+	}
+	if fs[1].Location.Line != 4 || fs[1].Level != model.LevelHigh {
+		t.Errorf("plain sha1: %+v", fs[1])
+	}
+}
+
+func TestColumnAndSnippet(t *testing.T) {
+	set := builtinSet(t)
+	src := "import hashlib\n\n    h = hashlib.md5(b'x')\r\n"
+	fs := ScanFile("a.py", "python", []byte(src), set.ForLanguage("python"))
+	if len(fs) != 1 {
+		t.Fatalf("got %d findings", len(fs))
+	}
+	f := fs[0]
+	if f.Location.Line != 3 || f.Location.Column != 9 || f.Snippet != "h = hashlib.md5(b'x')" {
+		t.Errorf("location/snippet: %+v", f)
+	}
+}
+
+func TestLanguageOf(t *testing.T) {
+	cases := map[string]string{
+		"etc/ssh/sshd_config":                ConfLanguage,
+		"roles/ssh/templates/sshd_config.j2": ConfLanguage,
+		"nginx/sites-enabled/default":        ConfLanguage,
+		"deploy/haproxy.cfg":                 ConfLanguage,
+		"Caddyfile":                          ConfLanguage,
+		"openssl.cnf":                        ConfLanguage,
+		"app/main.py":                        "python",
+		"README.md":                          "",
+		"nginx.conf.tmpl":                    ConfLanguage,
+		"nginx/snippets/ssl-params":          ConfLanguage,
+		"nginx/snippets/README.md":           "",
+		"nginx/sites-available/example.com":  ConfLanguage,
+		"src/App.vue":                        "javascript",
+		"Pages/Login.cshtml":                 "csharp",
+		"src/main/scala/Sign.scala":          "java",
+		"ios/Crypto.mm":                      "c",
+		"analysis/fit.m":                     "",
+		"deploy/ingress.yaml":                K8sLanguage,
+		"charts/app/templates/cert.yml":      K8sLanguage,
+		"nginx/conf.d/notes.yaml":            K8sLanguage,
+	}
+	for rel, want := range cases {
+		if got := LanguageOf(rel); got != want {
+			t.Errorf("LanguageOf(%q) = %q, want %q", rel, got, want)
+		}
+	}
+}
+
+func TestGodebugSettingNotProse(t *testing.T) {
+	set := builtinSet(t)
+	src := `//go:debug tlsmlkem=0
+package main
+
+import "os"
+
+func main() {
+	os.Setenv("GODEBUG", "tlsmlkem=0")
+	env := []string{"GODEBUG=x509sha1=1,tlssecpmlkem=0,tlsrsakex=1"}
+	fix := "Remove tlsmlkem=0 / tlssecpmlkem=0 from go.mod (GODEBUG default tlsmlkem=0)."
+	_, _ = env, fix
+}
+`
+	var lines []int
+	for _, f := range ScanFile("m.go", "go", []byte(src), set.ForLanguage("go")) {
+		if f.RuleID == "go-godebug-pq-off" {
+			lines = append(lines, f.Location.Line)
+		}
+	}
+	if fmt.Sprint(lines) != "[1 7 8]" {
+		t.Errorf("go-godebug-pq-off on lines %v, want [1 7 8] (not the prose on line 9)", lines)
+	}
+}
+
+func TestDanglingSymlink(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.py"), []byte("import hashlib\nhashlib.md5(b'x')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing/sw.js", filepath.Join(root, "sw.js")); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	findings, files, err := Scan(root, builtinSet(t), Options{})
+	if err != nil {
+		t.Fatalf("dangling link stopped the scan: %v", err)
+	}
+	if files != 1 || len(findings) != 1 {
+		t.Errorf("files %d, findings %d", files, len(findings))
+	}
+}
+
+func TestShebangScripts(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"bin/rotate":              "#!/usr/bin/env python3\nimport hashlib\nhashlib.md5(b'x')\n",
+		"bin/sign":                "#!/usr/bin/node\nconst crypto = require('crypto');\ncrypto.createHash('sha1');\n",
+		"bin/deploy":              "#!/bin/sh\n# python hashlib.md5 in a shell script\necho hashlib.md5\nopenssl genrsa -out k.pem 2048\n",
+		"bin/notes":               "import hashlib\nhashlib.md5(b'x')\n",
+		"bin/pythonic":            "#!/usr/bin/pythonic\nimport hashlib\nhashlib.md5(b'x')\n",
+		"utils/gen-test-certs.sh": "openssl genrsa -out ca.key 4096\n",
+	}
+	for rel, src := range files {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	findings, n, err := Scan(root, builtinSet(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range findings {
+		got = append(got, f.Location.Path+" "+f.RuleID)
+	}
+	if n != 3 || strings.Join(got, ",") != "bin/deploy shell-openssl-rsa,bin/rotate py-hashlib-md5,bin/sign js-node-weak-hash" {
+		t.Errorf("files %d, findings %v", n, got)
+	}
+}
+
+type ruleCase struct {
+	name, file, lang, src string
+	want                  []string
+	level                 model.Level
+}
+
+func TestRuleCases(t *testing.T) {
+	set := builtinSet(t)
+	for _, c := range ruleCases {
+		fs := ScanFile(c.file, c.lang, []byte(c.src), set.ForLanguage(c.lang))
+		var got []string
+		for _, f := range fs {
+			got = append(got, f.RuleID)
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s: rules %v, want %v", c.name, got, c.want)
+			continue
+		}
+		if c.level != "" && len(fs) > 0 && fs[0].Level != c.level {
+			t.Errorf("%s: level %s, want %s", c.name, fs[0].Level, c.level)
+		}
+	}
+}
+
+// every built-in rule needs a hit in the corpus or a positive rule case
+func TestEveryRuleHasACase(t *testing.T) {
+	set := builtinSet(t)
+	hit := map[string]bool{}
+	findings, _, err := Scan(corpus, set, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		hit[f.RuleID] = true
+	}
+	for _, c := range ruleCases {
+		for _, id := range c.want {
+			hit[id] = true
+		}
+	}
+	for _, r := range set.All() {
+		if !hit[r.ID] {
+			t.Errorf("rule %s has no corpus hit and no rule case", r.ID)
+		}
+	}
+}
+
+var ruleCases = []ruleCase{
+	{"cs disable old tls", "a.cs", "csharp", "using System.Net;\nServicePointManager.SecurityProtocol &= ~(SecurityProtocolType.Ssl3 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11);\n", nil, ""},
+	{"cs enable old tls", "a.cs", "csharp", "using System.Net;\nServicePointManager.SecurityProtocol = SecurityProtocolType.Tls;\n", []string{"cs-ssl-old-protocol"}, ""},
+	{"cs tls12 only", "a.cs", "csharp", "using System.Net;\nServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;\n", []string{"cs-tls12-cap"}, model.LevelCritical},
+	{"java generic SSL context", "A.java", "java", "import javax.net.ssl.*;\nSSLContext c = SSLContext.getInstance(\"SSL\");\n", nil, ""},
+	{"java tls12 context", "A.java", "java", "import javax.net.ssl.*;\nSSLContext c = SSLContext.getInstance(\"TLSv1.2\");\n", []string{"java-tls12-cap"}, model.LevelCritical},
+	{"java tls12 and 13", "A.java", "java", "import javax.net.ssl.*;\ns.setEnabledProtocols(new String[]{\"TLSv1.3\", \"TLSv1.2\"});\n", nil, ""},
+	{"go weak suite", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{\n\tCipherSuites: []uint16{\n\t\ttls.TLS_RSA_WITH_3DES_EDE_CBC_SHA,\n\t\ttls.TLS_ECDHE_RSA_WITH_RC4_128_SHA,\n\t},\n}\n", []string{"go-tls-weak-suite", "go-tls-weak-suite"}, ""},
+	{"go good suite", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}}\n", nil, ""},
+	{"c weak cipher list", "a.c", "c", "#include <openssl/ssl.h>\nSSL_CTX_set_cipher_list(ctx, \"DES-CBC3-SHA:AES128-SHA\");\n", []string{"c-openssl-weak-cipher-list"}, ""},
+	{"c cipher list exclusions", "a.c", "c", "#include <openssl/ssl.h>\nSSL_CTX_set_cipher_list(ctx, \"HIGH:!aNULL:!MD5:!RC4:-3DES:!DES\");\n", nil, ""},
+	{"c weak cipher list later", "a.c", "c", "#include <openssl/ssl.h>\nSSL_set_cipher_list(ssl, \"ECDHE-RSA-AES128-GCM-SHA256:RC4-SHA\");\n", []string{"c-openssl-weak-cipher-list"}, ""},
+	{"go min version assign", "a.go", "go", "import \"crypto/tls\"\ncfg.MinVersion = tls.VersionTLS10\n", []string{"go-tls-old-version"}, ""},
+	{"go max version", "a.go", "go", "import \"crypto/tls\"\ncfg := &tls.Config{MaxVersion: tls.VersionTLS12}\n", []string{"go-tls12-cap"}, model.LevelCritical},
+	{"go curves multi-line", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{\n\tCurvePreferences: []tls.CurveID{\n\t\ttls.X25519,\n\t\ttls.CurveP256,\n\t},\n}\n", []string{"go-tls-curves-no-pq"}, ""},
+	{"go curves multi-line pq", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{\n\tCurvePreferences: []tls.CurveID{\n\t\ttls.X25519MLKEM768,\n\t\ttls.X25519,\n\t},\n}\n", nil, ""},
+	{"py from import md5", "a.py", "python", "from hashlib import md5\nh = md5(b'x')\n", []string{"py-hashlib-md5"}, ""},
+	{"py def md5", "a.py", "python", "import hashlib\ndef md5(x):\n    return hashlib.sha256(x)\n", nil, ""},
+	{"js webcrypto sha1", "a.mjs", "javascript", "const { subtle } = globalThis.crypto;\nconst d = await subtle.digest(\"SHA-1\", data);\n", []string{"js-webcrypto-weak-hash"}, ""},
+	{"js webcrypto sha384", "a.mjs", "javascript", "const { subtle } = globalThis.crypto;\nconst d = await subtle.digest(\"SHA-384\", data);\n", nil, ""},
+	{"py decrepit TripleDES", "a.py", "python", "from cryptography.hazmat.decrepit.ciphers.algorithms import TripleDES\nc = Cipher(TripleDES(key), modes.CBC(iv))\n", []string{"py-cryptography-weak-cipher"}, ""},
+	{"c dh by name", "a.c", "c", "#include <openssl/evp.h>\nEVP_PKEY_CTX *c = EVP_PKEY_CTX_new_from_name(NULL, \"DH\", NULL);\n", []string{"c-openssl-dh-dsa"}, ""},
+	{"py new MD5", "a.py", "python", "import hashlib\nh = hashlib.new('MD5')\n", []string{"py-hashlib-md5"}, ""},
+	{"py cryptography sha1", "a.py", "python", "from cryptography.hazmat.primitives import hashes\nh = hashes.Hash(hashes.SHA1())\n", []string{"py-cryptography-weak-hash"}, ""},
+	{"py cryptography 3des", "a.py", "python", "from cryptography.hazmat.primitives.ciphers import algorithms\nc = algorithms.TripleDES(key)\n", []string{"py-cryptography-weak-cipher"}, ""},
+	{"py tls12 cap", "a.py", "python", "import ssl\nctx.maximum_version = ssl.TLSVersion.TLSv1_2\n", []string{"py-ssl-tls12-cap"}, model.LevelCritical},
+	{"py jwt list", "a.py", "python", "import jwt\njwt.decode(t, k, algorithms=[\"HS256\", \"RS256\"])\n", []string{"py-jwt-classic-alg"}, ""},
+	{"py rsa 1024 weak", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric import rsa\nk = rsa.generate_private_key(public_exponent=65537, key_size=1024)\n", []string{"py-cryptography-rsa-keygen"}, model.LevelHigh},
+	{"py rsa 3072", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric import rsa\nk = rsa.generate_private_key(public_exponent=65537, key_size=3072)\n", []string{"py-cryptography-rsa-keygen"}, model.LevelCritical},
+	{"c tls12 cap", "a.c", "c", "#include <openssl/ssl.h>\nSSL_CTX_set_max_proto_version(ctx, TLS1_2_VERSION);\n", []string{"c-openssl-tls12-cap"}, model.LevelCritical},
+	{"c slh-dsa", "a.c", "c", "#include <openssl/evp.h>\nEVP_PKEY_CTX_new_from_name(NULL, \"SLH-DSA-SHA2-256s\", NULL);\n", []string{"c-openssl-slh-dsa"}, model.LevelMedium},
+	{"c liboqs kyber", "a.c", "c", "#include <oqs/oqs.h>\nOQS_KEM_new(OQS_KEM_alg_kyber_1024);\n", []string{"c-liboqs-kyber"}, model.LevelMedium},
+	{"c wolfssl kyber1024", "a.c", "c", "#include <wolfssl/ssl.h>\nwolfSSL_UseKeyShare(ssl, KYBER1024);\n", []string{"c-wolfssl-kyber"}, model.LevelMedium},
+	{"rust oqs kyber", "a.rs", "rust", "use oqs::kem;\nlet k = kem::Kem::new(kem::Algorithm::Kyber1024)?;\n", []string{"rust-oqs-kyber"}, model.LevelMedium},
+	{"php md5", "a.php", "php", "<?php\n$etag = md5($body);\n", []string{"php-weak-hash"}, model.LevelHigh},
+	{"ruby md5", "a.rb", "ruby", "require 'digest'\netag = Digest::MD5.hexdigest(body)\n", []string{"ruby-weak-hash"}, model.LevelHigh},
+
+	//c
+	{"c capi rsa", "a.c", "c", "#include <wincrypt.h>\nCryptGenKey(h, CALG_RSA_KEYX, 0, &k);\n", []string{"c-capi-classic"}, model.LevelCritical},
+	{"c cng mlkem768", "a.c", "c", "#include <bcrypt.h>\nBCryptSetProperty(k, BCRYPT_PARAMETER_SET_NAME, (PUCHAR)BCRYPT_MLKEM_PARAMETER_SET_768, 0, 0);\n", []string{"c-cng-pq-below-cnsa2"}, model.LevelMedium},
+	{"c cryptopp rsa", "a.cpp", "c", "#include <cryptopp/rsa.h>\nCryptoPP::RSASS<CryptoPP::PSS, CryptoPP::SHA256>::Signer s(k);\n", []string{"c-cryptopp-classic"}, model.LevelCritical},
+	{"c cryptopp md5", "a.cpp", "c", "#include <cryptopp/md5.h>\nCryptoPP::Weak::MD5 h;\n", []string{"c-cryptopp-weak"}, model.LevelHigh},
+	{"c cryptopp sha256", "a.cpp", "c", "#include <cryptopp/sha.h>\nCryptoPP::SHA256 h;\n", nil, ""},
+	{"c liboqs mlkem768", "a.c", "c", "#include <oqs/oqs.h>\nOQS_KEM *k = OQS_KEM_new(OQS_KEM_alg_ml_kem_768);\n", []string{"c-liboqs-below-cnsa2"}, model.LevelMedium},
+	{"c liboqs mlkem1024", "a.c", "c", "#include <oqs/oqs.h>\nOQS_KEM *k = OQS_KEM_new(OQS_KEM_alg_ml_kem_1024);\n", []string{"c-liboqs-cnsa2"}, model.LevelInfo},
+	{"c mbedtls rsa", "a.c", "c", "#include \"mbedtls/rsa.h\"\nmbedtls_rsa_gen_key(&rsa, f_rng, p_rng, 3072, 65537);\n", []string{"c-mbedtls-rsa"}, model.LevelCritical},
+	{"c mbedtls md5", "a.c", "c", "#include \"mbedtls/md5.h\"\nmbedtls_md5(buf, len, out);\n", []string{"c-mbedtls-weak"}, model.LevelHigh},
+	{"java des on next line", "A.java", "java", "import javax.crypto.Cipher;\nCipher c =\n    Cipher.getInstance(\n        \"DES/CBC/PKCS5Padding\", \"SunJCE\");\n", []string{"java-weak-cipher"}, model.LevelHigh},
+	{"java aes on next line", "A.java", "java", "import javax.crypto.Cipher;\nCipher c = Cipher.getInstance(\n        \"AES/GCM/NoPadding\");\n", nil, ""},
+	{"properties des", "app.properties", "conf", "cryptoAlg1=DES/ECB/PKCS5Padding\n", []string{"conf-properties-weak-cipher"}, model.LevelHigh},
+	{"properties jasypt", "application.properties", "conf", "jasypt.encryptor.algorithm=PBEWithMD5AndDES\n", []string{"conf-properties-weak-cipher"}, model.LevelHigh},
+	{"properties md5", "app.properties", "conf", "hashAlg1=MD5\n", []string{"conf-properties-weak-hash"}, model.LevelHigh},
+	{"properties aes", "app.properties", "conf", "cryptoAlg2=AES/GCM/NoPadding\nhashAlg2=SHA-256\nlogin.message=Use DES carefully\n", nil, ""},
+	{"c gcrypt rsa", "a.c", "c", "#include <gcrypt.h>\ngcry_sexp_build(&p, NULL, \"(genkey (rsa (nbits 4:3072)))\");\n", []string{"c-gcrypt-pk"}, model.LevelCritical},
+	{"c gcrypt rsa 1024", "a.c", "c", "#include <gcrypt.h>\ngcry_sexp_build(&p, NULL, \"(genkey (rsa (nbits 4:1024)))\");\n", []string{"c-gcrypt-pk"}, model.LevelHigh},
+	{"c gcrypt 3des", "a.c", "c", "#include <gcrypt.h>\ngcry_cipher_open(&h, GCRY_CIPHER_3DES, GCRY_CIPHER_MODE_CBC, 0);\n", []string{"c-gcrypt-weak-cipher"}, model.LevelHigh},
+	{"c gcrypt sha1", "a.c", "c", "#include <gcrypt.h>\ngcry_md_hash_buffer(GCRY_MD_SHA1, out, buf, len);\n", []string{"c-gcrypt-weak-hash"}, model.LevelHigh},
+	{"c gcrypt sha512", "a.c", "c", "#include <gcrypt.h>\ngcry_md_hash_buffer(GCRY_MD_SHA512, out, buf, len);\n", nil, ""},
+	{"c glib md5", "a.c", "c", "#include <glib.h>\nGChecksum *c = g_checksum_new(G_CHECKSUM_MD5);\n", []string{"c-glib-weak-checksum"}, model.LevelHigh},
+	{"c mlkem-native 768", "a.c", "c", "#include \"mlkem_native.h\"\nuint8_t pk[MLKEM768_PUBLICKEYBYTES];\n", []string{"c-mlkem-native-below-cnsa2"}, model.LevelMedium},
+	{"c mlkem-native 1024", "a.c", "c", "#include <mlkem/mlkem_native.h>\nuint8_t pk[MLKEM1024_PUBLICKEYBYTES];\n", []string{"c-mlkem-native-1024"}, model.LevelOK},
+	{"c own mlkem768 openssh", "kexmlkem768x25519.c", "c", "if (crypto_kem_mlkem768_keypair(cp, kex->mlkem768_client_key) != 0) {\n", []string{"c-own-mlkem-below-cnsa2"}, model.LevelMedium},
+	{"c own mlkem1024", "a.c", "c", "crypto_kem_mlkem1024_enc(ct, ss, pk);\n", []string{"c-own-mlkem-1024"}, model.LevelOK},
+	{"c own sntrup761", "a.c", "c", "crypto_kem_sntrup761_keypair(cp, kex->sntrup761_client_key);\n", []string{"c-own-sntrup761"}, model.LevelMedium},
+	{"c own sntrup761 size only", "a.c", "c", "need = crypto_kem_sntrup761_PUBLICKEYBYTES + CURVE25519_SIZE;\n", nil, ""},
+	{"c own mldsa65", "a.c", "c", "if (crypto_sign_mldsa65_verify(sig, msg, len, pk) != 0)\n", []string{"c-own-mldsa-below-cnsa2"}, model.LevelMedium},
+	{"c own mldsa87", "a.c", "c", "crypto_sign_mldsa87_keypair(pk, sk);\n", []string{"c-own-mldsa-87"}, model.LevelOK},
+	{"c ssh kex method", "kex.h", "c", "#define\tKEX_MLKEM768X25519_SHA256\t\"mlkem768x25519-sha256\"\n", []string{"c-ssh-kex-pq-method"}, model.LevelMedium},
+	{"go hpke mlkem768x25519", "pq.go", "go", "import \"filippo.io/hpke\"\npk, err := hpke.MLKEM768X25519().NewPublicKey(b)\n", []string{"go-hpke-mlkem-below-cnsa2"}, model.LevelMedium},
+	{"go hpke mlkem1024", "a.go", "go", "import \"crypto/hpke\"\nk := hpke.MLKEM1024P384()\n", []string{"go-hpke-mlkem-1024"}, model.LevelOK},
+	{"k8s cert-manager rsa", "cert.yaml", "k8s", "apiVersion: cert-manager.io/v1\nkind: Certificate\nspec:\n  privateKey:\n    algorithm: RSA\n    size: 2048\n", []string{"k8s-cert-manager-key"}, model.LevelCritical},
+	{"k8s cert-manager rsa 1024", "cert.yaml", "k8s", "apiVersion: cert-manager.io/v1\nkind: Certificate\nspec:\n  privateKey:\n    algorithm: \"RSA\"\n    size: 1024\n", []string{"k8s-cert-manager-key"}, model.LevelHigh},
+	{"k8s other algorithm key", "job.yaml", "k8s", "apiVersion: batch/v1\nkind: Job\nenv:\n  algorithm: RSA\n", nil, ""},
+	{"k8s ingress-nginx old tls", "cm.yaml", "k8s", "apiVersion: v1\nkind: ConfigMap\ndata:\n  ssl-protocols: \"TLSv1 TLSv1.1 TLSv1.2\"\n", []string{"k8s-tls-old"}, model.LevelHigh},
+	{"k8s ingress-nginx tls12 tls13", "cm.yaml", "k8s", "apiVersion: v1\nkind: ConfigMap\ndata:\n  ssl-protocols: \"TLSv1.2 TLSv1.3\"\n", nil, ""},
+	{"k8s annotation old tls", "ing.yaml", "k8s", "metadata:\n  annotations:\n    nginx.ingress.kubernetes.io/ssl-protocols: TLSv1.1 TLSv1.2\n", []string{"k8s-tls-old"}, ""},
+	{"k8s traefik tls10", "tlsoption.yaml", "k8s", "apiVersion: traefik.io/v1alpha1\nkind: TLSOption\nspec:\n  minVersion: VersionTLS10\n", []string{"k8s-tls-old"}, ""},
+	{"k8s istio tls11", "gw.yaml", "k8s", "kind: Gateway\n      tls:\n        minProtocolVersion: TLSV1_1\n", []string{"k8s-tls-old"}, ""},
+	{"k8s weak ciphers", "cm.yaml", "k8s", "data:\n  ssl-ciphers: \"ECDHE-RSA-AES256-GCM-SHA384:DES-CBC3-SHA\"\n", []string{"k8s-tls-weak-cipher"}, ""},
+	{"k8s ciphers excluded", "cm.yaml", "k8s", "data:\n  ssl-ciphers: \"ECDHE-RSA-AES256-GCM-SHA384:!RC4:!3DES\"\n", nil, ""},
+	{"k8s curves classic", "cm.yaml", "k8s", "data:\n  ssl-ecdh-curve: \"X25519:prime256v1\"\n", []string{"k8s-groups-no-pq"}, model.LevelCritical},
+	{"k8s curves auto", "cm.yaml", "k8s", "data:\n  ssl-ecdh-curve: auto\n", nil, ""},
+	{"k8s curves hybrid", "cm.yaml", "k8s", "data:\n  ssl-ecdh-curve: \"X25519MLKEM768:X25519\"\n", []string{"k8s-groups-pq-below-cnsa2"}, model.LevelMedium},
+	{"k8s curves 1024", "cm.yaml", "k8s", "data:\n  ssl-ecdh-curve: \"SecP384r1MLKEM1024:X25519MLKEM768\"\n", []string{"k8s-groups-pq-cnsa2"}, model.LevelOK},
+	{"k8s aescbc", "enc.yaml", "k8s", "apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n  - providers:\n      - aescbc:\n          keys: []\n      - identity: {}\n", []string{"k8s-encryption-aescbc"}, model.LevelInfo},
+	{"go hpke classic only", "a.go", "go", "import \"crypto/hpke\"\nk := hpke.DHKEM(ecdh.X25519())\n", nil, ""},
+	{"go circl mlkem768", "a.go", "go", "import \"github.com/cloudflare/circl/kem/mlkem/mlkem768\"\npk, sk, _ := mlkem768.GenerateKeyPair(nil)\n", []string{"go-circl-pq-below-cnsa2"}, model.LevelMedium},
+	{"go circl mldsa87", "a.go", "go", "import \"github.com/cloudflare/circl/sign/mldsa/mldsa87\"\npk, sk, _ := mldsa87.GenerateKey(nil)\n", []string{"go-circl-pq-cnsa2"}, model.LevelOK},
+	{"go circl kyber", "a.go", "go", "import \"github.com/cloudflare/circl/kem/kyber/kyber768\"\npk, sk, _ := kyber768.GenerateKeyPair(nil)\n", []string{"go-circl-kyber-dilithium"}, model.LevelMedium},
+	{"go circl slh-dsa", "a.go", "go", "import \"github.com/cloudflare/circl/sign/slhdsa\"\nid := slhdsa.SHA2_128s\n", []string{"go-circl-slhdsa"}, model.LevelMedium},
+	{"go tink ecdsa", "a.go", "go", "import \"github.com/tink-crypto/tink-go/v2/signature\"\nh, _ := keyset.NewHandle(signature.ECDSAP256KeyTemplate())\n", []string{"go-tink-classic"}, model.LevelCritical},
+	{"java tink ecies", "A.java", "java", "import com.google.crypto.tink.hybrid.HybridKeyTemplates;\nKeysetHandle h = KeysetHandle.generateNew(HybridKeyTemplates.ECIES_P256_HKDF_HMAC_SHA256_AES128_GCM);\n", []string{"java-tink-classic"}, model.LevelCritical},
+	{"java tink aead", "A.java", "java", "import com.google.crypto.tink.aead.AeadKeyTemplates;\nKeysetHandle h = KeysetHandle.generateNew(AeadKeyTemplates.AES256_GCM);\n", nil, ""},
+	{"py pynacl", "a.py", "python", "from nacl.signing import SigningKey\nk = SigningKey.generate()\n", []string{"py-pynacl-classic"}, model.LevelCritical},
+	{"py pynacl secretbox", "a.py", "python", "import nacl.secret\nbox = nacl.secret.SecretBox(key)\n", nil, ""},
+	{"py tink", "a.py", "python", "import tink\nfrom tink import signature\nh = tink.new_keyset_handle(signature.signature_key_templates.ECDSA_P256)\n", []string{"py-tink-classic"}, model.LevelCritical},
+	{"js cryptojs des", "a.js", "javascript", "const CryptoJS = require('crypto-js');\nconst c = CryptoJS.TripleDES.encrypt(msg, key);\n", []string{"js-cryptojs-weak-cipher"}, model.LevelHigh},
+	{"js cryptojs md5", "a.js", "javascript", "import CryptoJS from 'crypto-js';\nconst h = CryptoJS.MD5(body).toString();\n", []string{"js-cryptojs-weak-hash"}, model.LevelHigh},
+	{"js cryptojs passphrase", "a.js", "javascript", "import CryptoJS from 'crypto-js';\nconst c = CryptoJS.AES.encrypt(msg, 'secret passphrase');\n", []string{"js-cryptojs-passphrase"}, model.LevelHigh},
+	{"js cryptojs sha256", "a.js", "javascript", "import CryptoJS from 'crypto-js';\nconst h = CryptoJS.SHA256(body);\n", nil, ""},
+	{"swift cryptoswift md5", "a.swift", "swift", "import CryptoSwift\nlet h = data.md5()\n", []string{"swift-cryptoswift-weak"}, model.LevelHigh},
+	{"swift cryptoswift rsa", "a.swift", "swift", "import CryptoSwift\nlet k = try RSA(keySize: 2048)\n", []string{"swift-cryptoswift-rsa"}, model.LevelCritical},
+	{"swift sodium", "a.swift", "swift", "import Sodium\nlet kp = sodium.box.keyPair()!\n", []string{"swift-sodium-classic"}, model.LevelCritical},
+	{"c wolfssl dh", "a.c", "c", "#include <wolfssl/wolfcrypt/dh.h>\nwc_DhAgree(&key, agree, &agreeSz, priv, privSz, pub, pubSz);\n", []string{"c-wolfssl-dh-dsa"}, model.LevelCritical},
+	{"c wolfssl ecc", "a.c", "c", "#include <wolfssl/wolfcrypt/ecc.h>\nwc_ecc_make_key(&rng, 32, &key);\n", []string{"c-wolfssl-ecc"}, model.LevelCritical},
+	{"c dereference line", "a.c", "c", "#include <openssl/evp.h>\n*md = EVP_md5();\n", []string{"c-openssl-weak-hash"}, ""},
+	{"c block comment", "a.c", "c", "#include <openssl/evp.h>\n/*\n md = EVP_md5();\n*/\nint x;\n", nil, ""},
+	{"c comment after code", "a.c", "c", "#include <openssl/evp.h>\nint x; /* old code:\n   md = EVP_md5();\n*/\n", nil, ""},
+
+	//conf
+	{"ssh sntrup", "sshd_config", "conf", "KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256\n", []string{"conf-ssh-kex-sntrup"}, model.LevelMedium},
+	{"ssh hmac-md5", "sshd_config", "conf", "MACs hmac-md5,hmac-sha2-256\n", []string{"conf-ssh-weak-mac"}, model.LevelHigh},
+	{"nginx plus rc4", "nginx.conf", "conf", "ssl_ciphers ALL:+RC4;\n", []string{"conf-tls-weak-cipher"}, ""},
+	{"nginx excluded rc4", "nginx.conf", "conf", "ssl_ciphers HIGH:!aNULL:!RC4:!MD5;\n", nil, ""},
+	{"postfix protocol list", "main.cf", "conf", "smtpd_tls_protocols = TLSv1, TLSv1.1, TLSv1.2\n", []string{"conf-tls-old"}, ""},
+	{"postfix excluded protocols", "main.cf", "conf", "smtpd_tls_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1\n", nil, ""},
+	{"postfix minimum", "main.cf", "conf", "smtpd_tls_mandatory_protocols = >=TLSv1.2\n", nil, ""},
+
+	//csharp
+	{"cs dsa", "a.cs", "csharp", "using System.Security.Cryptography;\nusing var d = DSA.Create(2048);\n", []string{"cs-dsa"}, model.LevelHigh},
+	{"cs mldsa65", "a.cs", "csharp", "using System.Security.Cryptography;\nusing var k = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);\n", []string{"cs-mldsa-below-87"}, model.LevelMedium},
+	{"cs mldsa87", "a.cs", "csharp", "using System.Security.Cryptography;\nusing var k = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa87);\n", []string{"cs-mldsa-87"}, model.LevelOK},
+
+	//go
+	{"go dsa", "a.go", "go", "import \"crypto/dsa\"\ndsa.GenerateParameters(&p, rand.Reader, dsa.L2048N256)\n", []string{"go-dsa"}, model.LevelHigh},
+	{"go ecdh", "a.go", "go", "import \"crypto/ecdh\"\nk, _ := ecdh.X25519().GenerateKey(rand.Reader)\n", []string{"go-ecdh"}, model.LevelCritical},
+	{"go ed25519", "a.go", "go", "import \"crypto/ed25519\"\npub, priv, _ := ed25519.GenerateKey(nil)\n", []string{"go-ed25519"}, model.LevelCritical},
+	{"go mlkem768", "a.go", "go", "import \"crypto/mlkem\"\ndk, _ := mlkem.GenerateKey768()\n", []string{"go-mlkem-768"}, model.LevelMedium},
+	{"go 3des", "a.go", "go", "import \"crypto/des\"\nb, _ := des.NewTripleDESCipher(key)\n", []string{"go-weak-cipher"}, model.LevelHigh},
+	{"go x curve25519", "a.go", "go", "import \"golang.org/x/crypto/curve25519\"\nout, _ := curve25519.X25519(priv, curve25519.Basepoint)\n", []string{"go-x-curve25519"}, model.LevelCritical},
+	{"go mldsa65", "a.go", "go", "import \"crypto/mldsa\"\nk, _ := mldsa.GenerateKey(mldsa.MLDSA65())\n", []string{"go-mldsa-below-87"}, model.LevelMedium},
+	{"go mldsa87", "a.go", "go", "import \"crypto/mldsa\"\nk, _ := mldsa.GenerateKey(mldsa.MLDSA87())\n", []string{"go-mldsa-87"}, model.LevelOK},
+	{"go dereference", "a.go", "go", "import \"crypto/sha1\"\n*h = sha1.New()\n", []string{"go-weak-hash"}, ""},
+	{"go doc block", "a.go", "go", "import \"crypto/md5\"\n/*\nmd5.Sum(b) was the old way\n*/\nvar x int\n", nil, ""},
+
+	//java
+	{"java javadoc", "A.java", "java", "import java.security.*;\n/**\n * Older releases used MessageDigest.getInstance(\"MD5\") here.\n */\nclass A {}\n", nil, ""},
+
+	//javascript
+	{"js elliptic", "a.js", "javascript", "const EC = require('elliptic').ec;\nconst ec = new EC('secp256k1');\n", []string{"js-elliptic"}, model.LevelCritical},
+	{"js forge rsa", "a.js", "javascript", "const forge = require('node-forge');\nconst kp = forge.pki.rsa.generateKeyPair({bits: 2048});\n", []string{"js-node-forge-rsa"}, model.LevelCritical},
+	{"js tweetnacl", "a.js", "javascript", "const nacl = require('tweetnacl');\nconst kp = nacl.box.keyPair();\n", []string{"js-tweetnacl"}, model.LevelCritical},
+	{"js glob string is not a comment", "a.js", "javascript", "const crypto = require('crypto');\nconst glob = \"src/**/*.js\";\nconst h = crypto.createHash('md5');\n", []string{"js-node-weak-hash"}, ""},
+
+	//php
+	{"php openssl dsa", "a.php", "php", "<?php\n$k = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_DSA]);\n", []string{"php-openssl-dh-dsa"}, model.LevelCritical},
+	{"php defined check", "a.php", "php", "<?php\nif (defined('OPENSSL_KEYTYPE_DSA')) { echo 1; }\n", nil, ""},
+	{"php phpseclib 3des", "a.php", "php", "<?php\nuse phpseclib3\\Crypt\\TripleDES;\n$c = new TripleDES('cbc');\n", []string{"php-phpseclib-weak"}, model.LevelHigh},
+
+	//python
+	{"py dsa", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric import dsa\nk = dsa.generate_private_key(key_size=2048)\n", []string{"py-cryptography-dsa"}, model.LevelHigh},
+	{"py paramiko rsa", "a.py", "python", "import paramiko\nk = paramiko.RSAKey.generate(bits=3072)\n", []string{"py-paramiko-classic-key"}, model.LevelCritical},
+
+	//ruby
+	{"ruby dh", "a.rb", "ruby", "require 'openssl'\ndh = OpenSSL::PKey::DH.new(2048)\n", []string{"ruby-openssl-dh-dsa"}, model.LevelCritical},
+
+	//rust
+	{"rust dsa", "a.rs", "rust", "use dsa::{Components, SigningKey};\nlet c = dsa::Components::generate(&mut rng, dsa::KeySize::DSA_2048_256);\n", []string{"rust-dsa"}, model.LevelHigh},
+	{"rust native-tls 1.0", "a.rs", "rust", "use native_tls::{Protocol, TlsConnector};\nlet c = TlsConnector::builder().min_protocol_version(Some(Protocol::Tlsv10)).build()?;\n", []string{"rust-native-tls-old"}, model.LevelHigh},
+	{"rust openssl dsa", "a.rs", "rust", "use openssl::dsa::Dsa;\nlet k = Dsa::generate(2048)?;\n", []string{"rust-openssl-dh-dsa"}, model.LevelCritical},
+	{"rust openssl ec", "a.rs", "rust", "use openssl::ec::EcKey;\nlet k = EcKey::generate(&group)?;\n", []string{"rust-openssl-ec"}, model.LevelCritical},
+	{"rust openssl ed25519", "a.rs", "rust", "use openssl::pkey::PKey;\nlet k = PKey::generate_ed25519()?;\n", []string{"rust-openssl-ecx"}, model.LevelCritical},
+	{"rust openssl mldsa65", "a.rs", "rust", "use openssl::pkey::PKey;\nlet k = PKey::from_name(\"ML-DSA-65\")?;\n", []string{"rust-openssl-pq-below-cnsa2"}, model.LevelMedium},
+	{"rust openssl 3des", "a.rs", "rust", "use openssl::symm::Cipher;\nlet c = Cipher::des_ede3_cbc();\n", []string{"rust-openssl-weak-cipher"}, model.LevelHigh},
+	{"rust openssl sha1", "a.rs", "rust", "use openssl::hash::MessageDigest;\nlet d = MessageDigest::sha1();\n", []string{"rust-openssl-weak-hash"}, model.LevelHigh},
+	{"rust oqs mlkem768", "a.rs", "rust", "use oqs::kem;\nlet k = kem::Kem::new(kem::Algorithm::MlKem768)?;\n", []string{"rust-oqs-below-cnsa2"}, model.LevelMedium},
+	{"rust pqcrypto mlkem1024", "a.rs", "rust", "use pqcrypto::kem::mlkem1024;\nlet (pk, sk) = mlkem1024::keypair();\n", []string{"rust-pqcrypto-cnsa2"}, model.LevelOK},
+	{"rust pqcrypto kyber", "a.rs", "rust", "use pqcrypto::kem::kyber768;\nlet (pk, sk) = kyber768::keypair();\n", []string{"rust-pqcrypto-kyber"}, model.LevelMedium},
+	{"rust ring ecdsa", "a.rs", "rust", "use ring::signature;\nlet kp = signature::EcdsaKeyPair::generate_pkcs8(&signature::ECDSA_P256_SHA256_ASN1_SIGNING, &rng)?;\n", []string{"rust-ring-ecdsa"}, model.LevelCritical},
+	{"rust ring ed25519", "a.rs", "rust", "use ring::signature;\nlet doc = signature::Ed25519KeyPair::generate_pkcs8(&rng)?;\n", []string{"rust-ring-ed25519"}, model.LevelCritical},
+	{"rust ring rsa", "a.rs", "rust", "use ring::signature;\nlet kp = signature::RsaKeyPair::from_pkcs8(&der)?;\n", []string{"rust-ring-rsa"}, model.LevelCritical},
+	{"rust ring sha1", "a.rs", "rust", "use ring::digest;\nlet d = digest::digest(&digest::SHA1_FOR_LEGACY_USE_ONLY, b);\n", []string{"rust-ring-weak-hash"}, model.LevelHigh},
+	{"rust rustls x25519mlkem768", "a.rs", "rust", "use rustls::NamedGroup;\nlet g = NamedGroup::X25519MLKEM768;\n", []string{"rust-rustls-pq-below-cnsa2"}, model.LevelMedium},
+	{"rust rustls tls12 only", "a.rs", "rust", "use rustls::ClientConfig;\nlet c = ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS12]);\n", []string{"rust-rustls-tls12-only"}, model.LevelCritical},
+	{"rust rustls tls13", "a.rs", "rust", "use rustls::ClientConfig;\nlet c = ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13]);\n", nil, ""},
+	{"rust 3des", "a.rs", "rust", "use des::cipher::KeyInit;\nlet c = des::TdesEde3::new(&key.into());\n", []string{"rust-weak-cipher"}, model.LevelHigh},
+
+	//field test 2026-12-04 rules
+	{"js viem account", "a.ts", "javascript", "import { privateKeyToAccount } from 'viem/accounts';\nconst acct = privateKeyToAccount(key);\n", []string{"js-evm-secp256k1"}, model.LevelCritical},
+	{"js viem import only", "a.ts", "javascript", "import type { Address } from 'viem';\nconst a: Address = '0x0';\n", nil, ""},
+	{"js ethers wallet", "a.js", "javascript", "const { ethers } = require('ethers');\nconst w = new ethers.Wallet(pk);\n", []string{"js-evm-secp256k1"}, ""},
+	{"js noble secp256k1", "a.ts", "javascript", "import { secp256k1 } from '@noble/curves/secp256k1';\nconst sig = secp256k1.sign(msg, priv);\n", []string{"js-noble-classic"}, model.LevelCritical},
+	{"js noble pq only", "a.ts", "javascript", "import { ml_dsa87 } from '@noble/post-quantum/ml-dsa';\nconst k = ml_dsa87.keygen();\n", []string{"js-noble-pq-cnsa2"}, ""},
+	{"cs jwt rsa", "a.cs", "csharp", "using Microsoft.IdentityModel.Tokens;\nvar c = new SigningCredentials(key, SecurityAlgorithms.RsaSha256);\n", []string{"cs-jwt-classic-alg"}, model.LevelCritical},
+	{"cs jwt hmac", "a.cs", "csharp", "using Microsoft.IdentityModel.Tokens;\nvar c = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);\n", nil, ""},
+	{"cs cert key", "a.cs", "csharp", "using System.Security.Cryptography;\nusing var rsa = cert.GetRSAPrivateKey();\n", []string{"cs-classic-key-from-cert"}, model.LevelCritical},
+	{"cs bc keygen", "a.cs", "csharp", "using Org.BouncyCastle.Crypto.Generators;\nvar g = new Ed25519KeyPairGenerator();\n", []string{"cs-bouncycastle-classic"}, model.LevelCritical},
+	{"cs bc signer name", "a.cs", "csharp", "using Org.BouncyCastle.Security;\nvar s = SignerUtilities.GetSigner(\"SHA256withECDSA\");\n", []string{"cs-bouncycastle-classic"}, ""},
+	{"java keyfactory", "A.java", "java", "import java.security.*;\nKeyFactory kf = KeyFactory.getInstance(\"RSA\");\n", []string{"java-keyfactory-classic"}, model.LevelCritical},
+	{"java nimbus", "A.java", "java", "import com.nimbusds.jose.JWSAlgorithm;\nJWSHeader h = new JWSHeader(JWSAlgorithm.ES256);\n", []string{"java-jwt-classic-alg"}, model.LevelCritical},
+	{"java jwt hmac", "A.java", "java", "import com.nimbusds.jose.JWSAlgorithm;\nJWSHeader h = new JWSHeader(JWSAlgorithm.HS256);\n", nil, ""},
+	{"java bc signer", "A.java", "java", "import org.bouncycastle.crypto.signers.ECDSASigner;\nECDSASigner s = new ECDSASigner();\n", []string{"java-bouncycastle-classic"}, model.LevelCritical},
+	{"go golang-jwt", "a.go", "go", "import \"github.com/golang-jwt/jwt/v5\"\nt := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)\n", []string{"go-jwt-classic-alg"}, model.LevelCritical},
+	{"go jwt hmac", "a.go", "go", "import \"github.com/golang-jwt/jwt/v5\"\nt := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)\n", nil, ""},
+	{"go jose es256", "a.go", "go", "import \"github.com/go-jose/go-jose/v4\"\ns, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: k}, nil)\n", []string{"go-jwt-classic-alg"}, ""},
+	{"go pkcs1", "a.go", "go", "import \"crypto/x509\"\nk, err := x509.ParsePKCS1PrivateKey(der)\n", []string{"go-x509-classic-key"}, model.LevelCritical},
+	{"go pkcs8", "a.go", "go", "import \"crypto/x509\"\nk, err := x509.ParsePKCS8PrivateKey(der)\n", nil, ""},
+	{"c falcon", "a.cpp", "c", "#include \"falcon/falcon.h\"\nint r = falcon_sign_dyn(&rng, sig, &len, FALCON_SIG_CT, sk, sklen, msg, mlen, tmp, tmplen);\n", []string{"c-falcon-sphincs"}, model.LevelMedium},
+	{"c falcon declaration", "a.h", "c", "#include \"falcon.h\"\nint falcon_sign_dyn(shake256_context *rng,\n\tvoid *sig, size_t *sig_len);\n", nil, ""},
+	{"c liboqs sphincs", "a.c", "c", "#include <oqs/oqs.h>\nOQS_SIG *s = OQS_SIG_new(OQS_SIG_alg_sphincs_sha2_256f_simple);\n", []string{"c-falcon-sphincs"}, ""},
+	{"c secp256k1", "a.c", "c", "#include <secp256k1.h>\nsecp256k1_ecdsa_sign(ctx, &sig, msg32, seckey, NULL, NULL);\n", []string{"c-secp256k1"}, model.LevelCritical},
+
+	//swift
+	{"swift rsa", "a.swift", "swift", "import _CryptoExtras\nlet k = try _RSA.Signing.PrivateKey(keySize: .bits2048)\n", []string{"swift-cryptokit-rsa"}, model.LevelCritical},
+	{"swift jwt ecdsa", "a.swift", "swift", "import JWTKit\nawait keys.add(ecdsa: key)\n", []string{"swift-jwt-classic-alg"}, model.LevelCritical},
+	{"swift sec ec", "a.swift", "swift", "import Security\nlet attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom]\n", []string{"swift-sec-ec"}, model.LevelCritical},
+}
+
+func TestSuppressionForms(t *testing.T) {
+	set := builtinSet(t)
+	src := "import hashlib\n" +
+		"a = hashlib.md5(b'a')  # qshift:ignore py-hashlib-md5 etag\n" +
+		"b = hashlib.md5(b'b')\n" +
+		"c = hashlib.md5(b'c')  # qshift:ignore py-hashlib-sha1,py-hashlib-md5 cache keys\n" +
+		"# qshift:ignore py-hashlib-md5 checksum of a download\n" +
+		"d = hashlib.md5(b'd')\n"
+	got := map[int]bool{}
+	for _, f := range ScanFile("a.py", "python", []byte(src), set.ForLanguage("python")) {
+		got[f.Location.Line] = f.Suppressed
+	}
+	want := map[int]bool{2: true, 3: false, 4: true, 6: true}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("suppressed by line %v, want %v", got, want)
+	}
+	warn := suppressionWarnings("a.py", SplitLines([]byte("x = 1  # qshift:ignore py-hashlib-mdd5 typo\n# qshift:ignore py-hashlib-md5\n# qshift:ignore * all of it\n")), set)
+	if len(warn) != 2 || !strings.Contains(warn[0], `unknown rule "py-hashlib-mdd5"`) || !strings.Contains(warn[1], "a.py:2: qshift:ignore py-hashlib-md5 gives no reason") {
+		t.Errorf("warnings %q", warn)
+	}
+}
+
+func TestDecodeAndSnippet(t *testing.T) {
+	utf16le := []byte{0xff, 0xfe, 'm', 0, 'd', 0, '5', 0, '\n', 0}
+	if got := string(Decode(utf16le)); got != "md5\n" {
+		t.Errorf("utf-16 decode %q", got)
+	}
+	if got := string(Decode([]byte("\xef\xbb\xbfimport ssl"))); got != "import ssl" {
+		t.Errorf("bom %q", got)
+	}
+	long := strings.Repeat("a", maxSnippetChars-1) + "é"
+	s := Snippet(long)
+	if !utf8.ValidString(s) || !strings.HasSuffix(s, "...") {
+		t.Errorf("snippet cut inside a character: %q", s[len(s)-6:])
+	}
+}
+
+func TestBOMFirstLine(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.py"), []byte("\xef\xbb\xbfimport hashlib\nhashlib.md5(b'x')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	u16 := []byte{0xff, 0xfe}
+	for _, r := range "import hashlib\nhashlib.md5(b'x')\n" {
+		u16 = append(u16, byte(r), 0)
+	}
+	if err := os.WriteFile(filepath.Join(root, "b.py"), u16, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	findings, files, err := Scan(root, builtinSet(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files != 2 || len(findings) != 2 {
+		t.Errorf("files %d, findings %d", files, len(findings))
+	}
+}
+
+func TestLanguagesMatchRules(t *testing.T) {
+	scanned := map[string]bool{ConfLanguage: true, K8sLanguage: true}
+	for _, l := range extLang {
+		scanned[l] = true
+	}
+	for _, l := range rules.Languages {
+		if !scanned[l] || langNames[l] == "" || lineComment[l] == nil {
+			t.Errorf("rule language %s: no files, display name or comment syntax", l)
+		}
+		delete(scanned, l)
+	}
+	for l := range scanned {
+		t.Errorf("language %s has files but is not a rule language", l)
+	}
+}

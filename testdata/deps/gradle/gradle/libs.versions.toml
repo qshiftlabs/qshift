@@ -1,0 +1,6 @@
+[versions]
+bc = "1.77"
+
+[libraries]
+bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bc" }
+guava = "com.google.guava:guava:33.0.0-jre"

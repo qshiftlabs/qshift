@@ -1,0 +1,95 @@
+id: rust-oqs-below-cnsa2
+language: rust
+description: ML-KEM-512/768, ML-DSA-44/65 or pre-standard Kyber / Dilithium from the oqs crate (liboqs)
+match:
+  requires_import:
+    - "oqs::"
+  patterns:
+    - '\bAlgorithm::(MlKem512|MlKem768|MlDsa44|MlDsa65)\b'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87); Kyber and Dilithium are the pre-standard versions. liboqs says it is not for production use."
+  fix: "Use Algorithm::MlKem1024 / Algorithm::MlDsa87, and move production code to aws-lc-rs."
+---
+id: rust-oqs-cnsa2
+language: rust
+description: ML-KEM-1024 or ML-DSA-87 from the oqs crate (liboqs)
+match:
+  requires_import:
+    - "oqs::"
+  patterns:
+    - '\bAlgorithm::(MlKem1024|MlDsa87)\b'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: info
+  confidence: high
+  cnsa2: "CNSA 2.0 parameter set, but liboqs says it is not for production use."
+  fix: "Move production code to aws-lc-rs (kem::ML_KEM_1024, ML_DSA_87_SIGNING)."
+---
+id: rust-pqcrypto-below-cnsa2
+language: rust
+description: ML-KEM-512/768, ML-DSA-44/65 or pre-standard Kyber / Dilithium from the pqcrypto crates
+match:
+  requires_import:
+    - "pqcrypto"
+  patterns:
+    - '\b(mlkem512|mlkem768|mldsa44|mldsa65)::'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87); Kyber and Dilithium are the pre-standard versions."
+  fix: "Use pqcrypto_mlkem::mlkem1024 / pqcrypto_mldsa::mldsa87."
+---
+id: rust-pqcrypto-cnsa2
+language: rust
+description: ML-KEM-1024 or ML-DSA-87 from the pqcrypto crates
+match:
+  requires_import:
+    - "pqcrypto"
+  patterns:
+    - '\b(mlkem1024|mldsa87)::'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."
+---
+id: rust-oqs-kyber
+language: rust
+description: Pre-standard Kyber or Dilithium in the oqs crate
+match:
+  requires_import:
+    - "oqs::"
+  patterns:
+    - '\bAlgorithm::(Kyber512|Kyber768|Kyber1024|Dilithium2|Dilithium3|Dilithium5)\b'
+finding:
+  algorithm: Kyber/Dilithium (pre-standard)
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Pre-standard Kyber/Dilithium: the drafts before FIPS 203/204, not interoperable with ML-KEM/ML-DSA and not a CNSA 2.0 algorithm."
+  fix: "Use Algorithm::MlKem1024 and Algorithm::MlDsa87."
+---
+id: rust-pqcrypto-kyber
+language: rust
+description: Pre-standard Kyber or Dilithium in the pqcrypto crates
+match:
+  requires_import:
+    - "pqcrypto"
+  patterns:
+    - '\b(kyber512|kyber768|kyber1024|dilithium2|dilithium3|dilithium5)::'
+finding:
+  algorithm: Kyber/Dilithium (pre-standard)
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Pre-standard Kyber/Dilithium: the drafts before FIPS 203/204, not interoperable with ML-KEM/ML-DSA and not a CNSA 2.0 algorithm."
+  fix: "Use the pqcrypto-mlkem (mlkem1024) and pqcrypto-mldsa (mldsa87) crates."

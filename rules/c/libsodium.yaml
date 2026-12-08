@@ -1,0 +1,16 @@
+id: c-sodium-x25519-ed25519
+language: c
+description: X25519 or Ed25519 from libsodium (crypto_box, crypto_kx, crypto_sign)
+match:
+  requires_import:
+    - "sodium.h"
+    - "sodium/"
+  patterns:
+    - '\b(crypto_box_keypair|crypto_box_seed_keypair|crypto_box_easy|crypto_box_seal|crypto_kx_keypair|crypto_kx_client_session_keys|crypto_kx_server_session_keys|crypto_scalarmult|crypto_scalarmult_base|crypto_sign_keypair|crypto_sign_seed_keypair|crypto_sign_detached|crypto_sign)\s*\('
+finding:
+  algorithm: X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key agreement) or ML-DSA-87 (signatures)."
+  fix: "libsodium has no ML-KEM or ML-DSA yet: keep the symmetric parts (crypto_secretbox, crypto_aead_*), and take key exchange and signatures from a library that has them (OpenSSL 3.5+, liboqs for prototypes)."

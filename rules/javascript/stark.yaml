@@ -1,0 +1,17 @@
+id: js-stark-ecdsa
+language: javascript
+description: "ECDSA on the Stark curve (starknet.js ec.starkCurve, @scure/starknet)"
+match:
+  requires_import:
+    - "starknet"
+  patterns:
+    - '\bstarkCurve\.(sign|verify|getStarkKey|getPublicKey)\s*\('
+    - '\bstarkCurve\.utils\.randomPrivateKey\s*\('
+    - '\bnew\s+(Signer|Account)\s*\([^)]*\b(privateKey|privKey|pk)\b'
+finding:
+  algorithm: ECDSA (Stark curve)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the Starknet protocol for the default account; Starknet accounts are contracts, so an account can verify another signature scheme. ML-DSA-87 for signatures outside the chain."

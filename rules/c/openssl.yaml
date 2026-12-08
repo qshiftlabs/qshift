@@ -1,0 +1,224 @@
+id: c-openssl-rsa
+language: c
+description: RSA keys or operations from OpenSSL / BoringSSL / LibreSSL / AWS-LC
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(RSA_generate_key(_ex)?|RSA_generate_multi_prime_key|RSA_new|RSA_sign|RSA_public_encrypt|RSA_private_decrypt|EVP_RSA_gen|EVP_PKEY_CTX_set_rsa_keygen_bits|EVP_PKEY_assign_RSA|EVP_PKEY_set1_RSA)\s*\('
+    - '\bEVP_PKEY_RSA(_PSS)?\b'
+    - '\b(EVP_PKEY_CTX_new_from_name|EVP_PKEY_Q_keygen)\s*\([^)]*"RSA(-PSS)?"'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "OpenSSL 3.5+ has ML-DSA and ML-KEM through EVP: EVP_PKEY_Q_keygen(NULL, NULL, \"ML-DSA-87\") or \"ML-KEM-1024\"."
+  key_size_capture: '(?:RSA_generate_key(?:_ex)?\s*\([^,]*,|EVP_RSA_gen\s*\(|set_rsa_keygen_bits\s*\([^,]+,|"RSA"\s*,\s*\(size_t\)\s*)\s*(\d+)'
+---
+id: c-openssl-ec
+language: c
+description: ECDSA or ECDH on NIST curves from OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(EC_KEY_new_by_curve_name|EC_KEY_generate_key|ECDSA_do_sign|ECDSA_sign|ECDH_compute_key|EVP_EC_gen|EVP_PKEY_assign_EC_KEY|EVP_PKEY_set1_EC_KEY|EVP_PKEY_CTX_set_ec_paramgen_curve_nid)\s*\('
+    - '\bEVP_PKEY_EC\b'
+    - '\b(EVP_PKEY_CTX_new_from_name|EVP_PKEY_Q_keygen)\s*\([^)]*"EC"'
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace signatures with ML-DSA-87 and key agreement with ML-KEM-1024."
+  fix: "OpenSSL 3.5+: EVP_PKEY_Q_keygen(NULL, NULL, \"ML-DSA-87\") for signatures, \"ML-KEM-1024\" (EVP_PKEY_encapsulate) for key establishment."
+---
+id: c-openssl-ecx
+language: c
+description: X25519, X448, Ed25519 or Ed448 from OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\bEVP_PKEY_(X25519|X448|ED25519|ED448)\b'
+    - '\b(EVP_PKEY_CTX_new_from_name|EVP_PKEY_Q_keygen)\s*\([^)]*"(X25519|X448|ED25519|ED448)"'
+finding:
+  algorithm: X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key agreement) or ML-DSA-87 (signatures)."
+  fix: "OpenSSL 3.5+: \"ML-KEM-1024\" or \"ML-DSA-87\" through the same EVP calls."
+---
+id: c-openssl-dh-dsa
+language: c
+description: Diffie-Hellman or DSA from OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(DH_new|DH_generate_key|DH_generate_parameters(_ex)?|DH_compute_key|DSA_new|DSA_generate_parameters(_ex)?|DSA_generate_key|DSA_sign|DSA_do_sign)\s*\('
+    - '\bEVP_PKEY_(DH|DHX|DSA)\b'
+    - '\bEVP_PKEY_CTX_new_from_name\s*\([^,]*,\s*"(DH|DHX|DSA)"'
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key establishment) or ML-DSA-87 (signatures)."
+  fix: "OpenSSL 3.5+: ML-KEM-1024 or ML-DSA-87 through EVP_PKEY_Q_keygen."
+---
+id: c-openssl-weak-hash
+language: c
+description: MD4, MD5 or SHA-1 from OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(EVP_md4|EVP_md5|EVP_md5_sha1|EVP_sha1|MD4|MD5|MD5_Init|MD5_Update|SHA1|SHA1_Init|SHA1_Update)\s*\('
+    - '\bEVP_MD_fetch\s*\([^)]*"(MD4|MD5|SHA1|SHA-1)"'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken today. CNSA 2.0 requires SHA-384 or SHA-512."
+  fix: "Use EVP_sha384() or EVP_sha512()."
+---
+id: c-openssl-weak-cipher
+language: c
+description: DES, 3DES, RC2, RC4 or Blowfish from OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\bEVP_(des|des_ede|des_ede3|rc2|rc4|bf)(_[a-z0-9_]+)?\s*\('
+    - '\b(DES_ecb_encrypt|DES_ncbc_encrypt|DES_ede3_cbc_encrypt|DES_set_key(_checked|_unchecked)?|RC4|RC4_set_key|BF_set_key|BF_ecb_encrypt)\s*\('
+    - '\bEVP_CIPHER_fetch\s*\([^)]*"(DES|RC4|RC2|BF)'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Use EVP_aes_256_gcm()."
+---
+id: c-openssl-tls-old
+language: c
+description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed in OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(SSLv3_method|SSLv3_client_method|SSLv3_server_method|TLSv1_method|TLSv1_client_method|TLSv1_server_method|TLSv1_1_method|TLSv1_1_client_method|TLSv1_1_server_method)\s*\('
+    - '\b(SSL_CTX|SSL)_set_min_proto_version\s*\([^,]+,\s*(SSL3_VERSION|TLS1_VERSION|TLS1_1_VERSION)\s*\)'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Use TLS_method() with SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION) where peers allow it (at least TLS1_2_VERSION)."
+---
+id: c-openssl-weak-cipher-list
+language: c
+description: RC4, DES, 3DES, NULL, export or MD5 cipher suites enabled with SSL_CTX_set_cipher_list
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(SSL_CTX_set_cipher_list|SSL_set_cipher_list)\s*\([^,]+,\s*"([^"]*[:,\s])?\+?([A-Za-z0-9][A-Za-z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Remove the weak suites, or exclude them with !RC4:!DES:!3DES:!aNULL:!eNULL:!EXPORT:!MD5; prefer AES-256-GCM suites."
+---
+id: c-openssl-tls12-cap
+language: c
+description: OpenSSL maximum protocol version below TLS 1.3 (no post-quantum key exchange possible)
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(SSL_CTX|SSL)_set_max_proto_version\s*\([^,]+,\s*(SSL3_VERSION|TLS1_VERSION|TLS1_1_VERSION|TLS1_2_VERSION)\s*\)'
+    - '\bTLSv1_2_(client_|server_)?method\s*\('
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so traffic recorded today can be decrypted later."
+  fix: "Use TLS_method() without a maximum below TLS1_3_VERSION; OpenSSL 3.5+ then offers X25519MLKEM768 by default."
+---
+id: c-openssl-groups-no-pq
+language: c
+description: TLS group list set without an ML-KEM group (switches off the OpenSSL 3.5+ hybrid default)
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '\b(SSL_CTX_set1_groups_list|SSL_set1_groups_list|SSL_CTX_set1_curves_list|SSL_set1_curves_list)\s*\([^,]+,\s*"[^"]*"'
+  not_patterns:
+    - '(?i)mlkem'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Put X25519MLKEM768 (or SecP384r1MLKEM1024 / MLKEM1024 for CNSA 2.0) first in the list, or leave the OpenSSL 3.5+ default."
+---
+id: c-openssl-pq-below-cnsa2
+language: c
+description: ML-KEM-512/768, ML-DSA-44/65 or a hybrid group below CNSA 2.0 in OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '"(ML-KEM-512|ML-KEM-768|ML-DSA-44|ML-DSA-65|MLKEM512|MLKEM768)"'
+    - '\b(SSL_CTX_set1_groups_list|SSL_set1_groups_list)\s*\([^,]+,\s*"(X25519MLKEM768|SecP256r1MLKEM768)'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87)."
+  fix: "Use \"ML-KEM-1024\" / \"ML-DSA-87\", and SecP384r1MLKEM1024 or MLKEM1024 first in the TLS group list, for National Security Systems."
+---
+id: c-openssl-slh-dsa
+language: c
+description: SLH-DSA (FIPS 205) in OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '"SLH-DSA-(SHA2|SHAKE)-(128|192|256)[sf]"'
+finding:
+  algorithm: SLH-DSA
+  primitive: signature
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum (FIPS 205), but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
+  fix: "For CNSA 2.0 use ML-DSA-87; SLH-DSA is fine under the NIST profile."
+---
+id: c-openssl-pq-cnsa2
+language: c
+description: ML-KEM-1024, ML-DSA-87 or SLH-DSA in OpenSSL
+match:
+  requires_import:
+    - "openssl/"
+  patterns:
+    - '"(ML-KEM-1024|ML-DSA-87|MLKEM1024|SecP384r1MLKEM1024)"'
+    - '\b(SSL_CTX_set1_groups_list|SSL_set1_groups_list)\s*\([^,]+,\s*"(MLKEM1024|SecP384r1MLKEM1024)'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: medium
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

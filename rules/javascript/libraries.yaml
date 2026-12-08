@@ -1,0 +1,155 @@
+id: js-node-forge-rsa
+language: javascript
+description: RSA key generation with node-forge
+match:
+  requires_import:
+    - "node-forge"
+  patterns:
+    - '\bpki\.rsa\.generateKeyPair\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87, ML-KEM-1024."
+  fix: "node-forge has no post-quantum algorithms; move to Node crypto (24.7+) or @noble/post-quantum."
+  key_size_capture: '(?:bits\s*:\s*|generateKeyPair\s*\(\s*)(\d+)'
+---
+id: js-elliptic
+language: javascript
+description: Elliptic curve keys with the elliptic package
+match:
+  requires_import:
+    - "elliptic"
+  patterns:
+    - '\bnew\s+(EC|ec|EdDSA|eddsa)\s*\(\s*[''"][a-z0-9]+[''"]'
+finding:
+  algorithm: ECDSA/EdDSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 / ML-KEM-1024."
+  fix: "elliptic has no post-quantum algorithms; plan @noble/post-quantum or Node crypto (24.7+)."
+---
+id: js-tweetnacl
+language: javascript
+description: Ed25519 signing or X25519 box key pairs with tweetnacl
+match:
+  requires_import:
+    - "tweetnacl"
+  patterns:
+    - '\bnacl\.(sign|box)\.keyPair\s*\('
+finding:
+  algorithm: EdDSA/XDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 / ML-KEM-1024."
+  fix: "tweetnacl has no post-quantum algorithms; plan @noble/post-quantum."
+---
+id: js-noble-pq-below-cnsa2
+language: javascript
+description: ML-KEM-512/768 or ML-DSA-44/65 from @noble/post-quantum (post-quantum, not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - "@noble/post-quantum"
+  patterns:
+    - '\bml_kem(512|768)\b'
+    - '\bml_dsa(44|65)\b'
+  not_patterns:
+    - '^\s*import\b'
+    - '\brequire\s*\('
+finding:
+  algorithm: ML-KEM-512/768 or ML-DSA-44/65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST IR 8547 accepts these)."
+  fix: "Use ml_kem1024 and ml_dsa87 for National Security Systems."
+---
+id: js-noble-pq-cnsa2
+language: javascript
+description: ML-KEM-1024 or ML-DSA-87 from @noble/post-quantum
+match:
+  requires_import:
+    - "@noble/post-quantum"
+  patterns:
+    - '\bml_kem1024\b'
+    - '\bml_dsa87\b'
+  not_patterns:
+    - '^\s*import\b'
+    - '\brequire\s*\('
+finding:
+  algorithm: ML-KEM-1024 or ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm. Note @noble/post-quantum has only a self-audit and is not FIPS validated."
+  fix: "None needed for the algorithm choice."
+---
+id: js-evm-secp256k1
+language: javascript
+description: secp256k1 accounts and signatures with viem, ethers or web3 (Ethereum and EVM chains)
+match:
+  requires_import:
+    - "viem"
+    - "ethers"
+    - "web3"
+  patterns:
+    - '\b(privateKeyToAccount|mnemonicToAccount|hdKeyToAccount)\s*\('
+    - '\bnew\s+(ethers\.)?(Wallet|HDNodeWallet|SigningKey)\s*\('
+    - '\b(Wallet|HDNodeWallet)\.(createRandom|fromPhrase|fromMnemonic|fromEncryptedJson)\s*\('
+    - '\.sign(Message|TypedData|Transaction|Authorization)\s*\('
+    - '\baccounts\.(create|privateKeyToAccount|sign)\s*\('
+finding:
+  algorithm: ECDSA secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "The EVM itself only checks secp256k1 (ecrecover). Keep keys off reused addresses, and follow your chain's post-quantum account plans; ML-DSA-87 for signatures outside the chain."
+---
+id: js-noble-classic
+language: javascript
+description: Elliptic curve signatures or key agreement with @noble/curves, @noble/secp256k1 or @noble/ed25519
+match:
+  requires_import:
+    - "@noble/curves"
+    - "@noble/secp256k1"
+    - "@noble/ed25519"
+  patterns:
+    - '\b(secp256k1|secp256r1|p256|p384|p521|ed25519|ed448|x25519|x448|schnorr|ed25519ph)\.(sign|signAsync|getPublicKey|getPublicKeyAsync|getSharedSecret|keygen)\s*\('
+    - '\b(secp256k1|p256|p384|p521|ed25519|ed448|x25519|x448)\.utils\.(randomPrivateKey|randomSecretKey)\s*\('
+  not_patterns:
+    - '^\s*import\b'
+finding:
+  algorithm: ECDSA/EdDSA/XDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 / ML-KEM-1024."
+  fix: "@noble/post-quantum has ml_dsa87 and ml_kem1024 from the same author."
+---
+id: js-secp256k1-libs
+language: javascript
+description: secp256k1 keys, signatures and key tweaks with tiny-secp256k1, ecpair or a bitcoinjs ECC library
+match:
+  requires_import:
+    - "tiny-secp256k1"
+    - "@bitcoinerlab/secp256k1"
+    - "ecpair"
+    - "getEccLib"
+    - "initEccLib"
+  patterns:
+    - '\b(ecc|eccLib|getEccLib\(\)|secp256k1|tinysecp|keyPair|ECPair)\.(sign|signSchnorr|verify|verifySchnorr|pointFromScalar|pointAdd|pointAddScalar|pointMultiply|privateAdd|privateNegate|xOnlyPointAddTweak|makeRandom|fromPrivateKey|fromWIF)\s*\('
+    - '\bECPairFactory\s*\('
+  not_patterns:
+    - '^\s*import\b'
+    - '\brequire\s*\('
+finding:
+  algorithm: ECDSA/Schnorr secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by Bitcoin script: keep keys off reused addresses and follow Bitcoin's post-quantum proposals; ML-DSA-87 for signatures outside the chain (@noble/post-quantum ml_dsa87)."

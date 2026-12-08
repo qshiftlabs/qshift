@@ -1,0 +1,124 @@
+id: shell-openssl-rsa
+language: shell
+description: RSA key or certificate made with the openssl command (genrsa, req -newkey rsa, genpkey -algorithm RSA)
+match:
+  patterns:
+    - '\bopenssl\s+genrsa\b'
+    - '\bopenssl\s+req\b.*-newkey\s+rsa\b'
+    - '(?i)\bopenssl\s+genpkey\b.*-algorithm\s+["'']?rsa(-pss)?\b'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the public key or certificate."
+  fix: "Make ML-DSA-87 keys (openssl genpkey -algorithm ML-DSA-87, OpenSSL 3.5+) where the other side supports them; until then at least 3072-bit RSA."
+  key_size_capture: '(?:rsa:|rsa_keygen_bits:|genrsa\b[^\n|;&]*?\s)(\d{3,5})\b'
+---
+id: shell-openssl-ec
+language: shell
+description: Elliptic-curve key made with the openssl command (ecparam -genkey, req -newkey ec, genpkey EC, Ed25519, X25519)
+match:
+  patterns:
+    - '\bopenssl\s+ecparam\b.*-genkey\b'
+    - '\bopenssl\s+req\b.*-newkey\s+(ec|ed25519|ed448)\b'
+    - '(?i)\bopenssl\s+genpkey\b.*-algorithm\s+["'']?(ec|ed25519|ed448|x25519|x448)\b'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Elliptic-curve keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "Make ML-DSA-87 (signatures) or ML-KEM-1024 (key exchange) keys with OpenSSL 3.5+ where the other side supports them."
+---
+id: shell-openssl-dsa-dh
+language: shell
+description: DSA key or Diffie-Hellman parameters made with the openssl command
+match:
+  patterns:
+    - '\bopenssl\s+(gendsa|dsaparam|dhparam)\b'
+    - '(?i)\bopenssl\s+genpkey\b.*-algorithm\s+["'']?(dsa|dh|dhx)\b'
+finding:
+  algorithm: DSA/DH
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "DSA and finite-field Diffie-Hellman are quantum-vulnerable."
+  fix: "Use ML-DSA-87 for signatures and ML-KEM-1024 (or X25519MLKEM768 in TLS) for key exchange."
+  key_size_capture: '(?:dsaparam|dhparam|dh_paramgen_prime_len:)[^\n|;&]*?\s?(\d{3,5})\b'
+---
+id: shell-openssl-pq-below-cnsa2
+language: shell
+description: ML-DSA-44/65 or ML-KEM-512/768 key made with the openssl command
+match:
+  patterns:
+    - '(?i)\bopenssl\s+(genpkey|req)\b.*(-algorithm|-newkey)\s+["'']?(ml-?dsa-?(44|65)|ml-?kem-?(512|768))\b'
+finding:
+  algorithm: ML-DSA-44/65 or ML-KEM-512/768
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87."
+  fix: "Use ML-DSA-87 and ML-KEM-1024."
+---
+id: shell-openssl-pq-cnsa2
+language: shell
+description: ML-DSA-87 or ML-KEM-1024 key made with the openssl command
+match:
+  patterns:
+    - '(?i)\bopenssl\s+(genpkey|req)\b.*(-algorithm|-newkey)\s+["'']?(ml-?dsa-?87|ml-?kem-?1024)\b'
+finding:
+  algorithm: ML-DSA-87 or ML-KEM-1024
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithms."
+  fix: "None needed."
+---
+id: shell-ssh-keygen-classic
+language: shell
+description: RSA, ECDSA or Ed25519 SSH key made with ssh-keygen
+match:
+  patterns:
+    - '\bssh-keygen\b.*\s-t\s*["'']?(rsa|ecdsa|ed25519|ecdsa-sk|ed25519-sk)\b'
+finding:
+  algorithm: RSA/ECDSA/Ed25519
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "SSH host and user keys are signature keys: a large quantum computer could take the private key from the public key."
+  fix: "No post-quantum SSH key type is standard yet: keep the key exchange post-quantum (mlkem768x25519-sha256, OpenSSH 9.9+) and plan to replace the keys when one is."
+  key_size_capture: '\s-b\s*(\d{3,5})\b'
+---
+id: shell-ssh-keygen-dsa
+language: shell
+description: DSA SSH key made with ssh-keygen (removed from OpenSSH)
+match:
+  patterns:
+    - '\bssh-keygen\b.*\s-t\s*["'']?dsa\b'
+finding:
+  algorithm: DSA
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "DSA SSH keys are weak today (1024 bits, SHA-1) and quantum-vulnerable; OpenSSH removed them."
+  fix: "Use Ed25519 for now and the key exchange mlkem768x25519-sha256."
+---
+id: shell-gpg-keygen-classic
+language: shell
+description: OpenPGP key made with gpg using RSA, DSA or elliptic curves
+match:
+  requires_import:
+    - "gpg"
+  patterns:
+    - '(?i)\bgpg2?\b.*--quick-(gen|generate)-key\b.*\b(rsa\d*|dsa\d*|elg\d*|ed25519|cv25519|ed448|cv448|nistp\d+|brainpool\w*|secp256k1|future-default|default)\b'
+    - '(?i)\bgpg2?\b.*--default-new-key-algo\s+["'']?(rsa|dsa|ed25519|ed448|nistp|brainpool)'
+    - '(?i)^\s*(Key|Subkey)-Type:\s*["'']?(RSA|DSA|ELG|ELG-E|EDDSA|ECDSA|ECDH|1|17|16)\b'
+finding:
+  algorithm: RSA/DSA/ECC
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Classic OpenPGP keys are quantum-vulnerable, and messages encrypted to them can be recorded now and opened later."
+  fix: "Make post-quantum OpenPGP keys (ML-KEM-1024+X448, ML-DSA-87+Ed448; GnuPG 2.5+ for ML-KEM encryption subkeys) where the readers support them."
+  key_size_capture: '(?i)(?:rsa|dsa|Key-Length:\s*)(\d{3,5})\b'

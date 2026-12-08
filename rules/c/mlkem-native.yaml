@@ -1,0 +1,37 @@
+# Library and API coverage cross-checked against cipherscope patterns.toml (MIT, Copyright 2025 Isaac Elbaz,
+# github.com/script3r/cipherscope); patterns and texts are written for qshift.
+id: c-mlkem-native-below-cnsa2
+language: c
+description: ML-KEM-512 or ML-KEM-768 from mlkem-native
+match:
+  requires_import:
+    - "mlkem_native"
+    - "mlkem/"
+  patterns:
+    - '\bMLKEM(512|768)_(SECRETKEYBYTES|PUBLICKEYBYTES|CIPHERTEXTBYTES|BYTES)\b'
+    - '\bMLK_CONFIG_PARAMETER_SET\s+(512|768)\b'
+finding:
+  algorithm: ML-KEM-512/768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-512/768)."
+  fix: "Build mlkem-native with MLK_CONFIG_PARAMETER_SET 1024 for National Security Systems."
+---
+id: c-mlkem-native-1024
+language: c
+description: ML-KEM-1024 from mlkem-native
+match:
+  requires_import:
+    - "mlkem_native"
+    - "mlkem/"
+  patterns:
+    - '\bMLKEM1024_(SECRETKEYBYTES|PUBLICKEYBYTES|CIPHERTEXTBYTES|BYTES)\b'
+    - '\bMLK_CONFIG_PARAMETER_SET\s+1024\b'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment algorithm."
+  fix: "None needed."

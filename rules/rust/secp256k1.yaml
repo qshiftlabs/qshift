@@ -1,0 +1,20 @@
+id: rust-secp256k1
+language: rust
+description: ECDSA or Schnorr on secp256k1 from the secp256k1 crate (rust-bitcoin, BDK, LDK)
+match:
+  requires_import:
+    - "secp256k1"
+  patterns:
+    - '\bSecp256k1::(new|signing_only|verification_only|gen_new|preallocated_new)\s*\('
+    - '\b(SecretKey|Keypair|KeyPair)::(new|from_slice|from_byte_array|from_seckey_slice|from_seckey_str|from_secret_key)\s*\('
+    - '\b(secp256k1::)?(SecretKey|PublicKey)::(from_bytes|from_slice)\s*\('
+    - '\.sign_(ecdsa|schnorr)(_recoverable|_with_aux_rand|_no_aux_rand|_low_r)?\s*\('
+  not_patterns:
+    - '^\s*use\s'
+finding:
+  algorithm: ECDSA/Schnorr secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by Bitcoin script: keep keys off reused addresses and follow Bitcoin's post-quantum proposals; ML-DSA-87 for signatures outside the chain."

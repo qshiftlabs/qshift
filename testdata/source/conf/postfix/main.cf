@@ -1,0 +1,2 @@
+smtpd_tls_protocols = >=TLSv1
+smtp_tls_protocols = >=TLSv1.2

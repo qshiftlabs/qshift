@@ -1,0 +1,35 @@
+# Library and API coverage cross-checked against cipherscope patterns.toml (MIT, Copyright 2025 Isaac Elbaz,
+# github.com/script3r/cipherscope); patterns and texts are written for qshift.
+id: py-pynacl-classic
+language: python
+description: Ed25519 or X25519 keys with PyNaCl
+match:
+  requires_import:
+    - "nacl"
+  patterns:
+    - '\b(SigningKey|PrivateKey)\.generate\s*\('
+    - '\bnacl\.(signing\.SigningKey|public\.PrivateKey|public\.Box|public\.SealedBox)\s*\('
+finding:
+  algorithm: EdDSA/XDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "PyNaCl has no post-quantum algorithms; plan ML-KEM and ML-DSA with cryptography>=48."
+---
+id: py-tink-classic
+language: python
+description: ECDSA, Ed25519, RSA or ECIES keys from Google Tink
+match:
+  requires_import:
+    - "tink"
+  patterns:
+    - '\bsignature_key_templates\.(ECDSA_\w+|ED25519\w*|RSA_SSA_\w+)\b'
+    - '\bhybrid_key_templates\.(ECIES_\w+|DHKEM_\w+)\b'
+finding:
+  algorithm: ECDSA/EdDSA/RSA/ECIES (Tink)
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Keep keys in a Tink keyset so they can be rotated, and plan ML-DSA-87 and ML-KEM-1024 key templates as Tink adds them."

@@ -1,0 +1,8 @@
+/dist/
+/qshift
+/qshift.exe
+*.test
+coverage.out
+/out/
+node_modules/
+/web/

@@ -1,0 +1,34 @@
+#Live TLS / SSH probe targets for qshift integration tests (see README.md)
+name: qshift-targets
+
+services:
+  tls-classic:
+    build: { context: nginx, args: { BASE: "debian:bookworm-slim", KEYALG: rsa, CONF: classic, CN: classic.test } }
+    ports: ["8443:443"]
+  tls-hybrid:
+    build: { context: nginx, args: { BASE: "debian:trixie-slim", KEYALG: ec-p384, CONF: hybrid, CN: hybrid.test } }
+    ports: ["8444:443"]
+  tls-cnsa2:
+    build: { context: nginx, args: { BASE: "debian:trixie-slim", KEYALG: ML-DSA-87, CONF: cnsa2, CN: cnsa2.test } }
+    ports: ["8445:443"]
+  tls-legacy:
+    build: { context: apache-legacy }
+    ports: ["8446:443"]
+  tls-haproxy:
+    build: { context: haproxy }
+    ports: ["8447:443"]
+  tls-pq-off:
+    build: { context: nginx, args: { BASE: "debian:trixie-slim", KEYALG: rsa, CONF: pq-off, CN: pq-off.test } }
+    ports: ["8448:443"]
+  ssh-8:
+    build: { context: openssh, args: { OPENSSH_VERSION: "8.9p1", HOSTKEY: rsa, BASE: "debian:bookworm-slim", LIBSSL: libssl3 } }
+    ports: ["2201:22"]
+  ssh-9:
+    build: { context: openssh, args: { OPENSSH_VERSION: "9.6p1", HOSTKEY: ecdsa, BASE: "debian:bookworm-slim", LIBSSL: libssl3 } }
+    ports: ["2202:22"]
+  ssh-10:
+    build: { context: openssh, args: { OPENSSH_VERSION: "10.0p1", HOSTKEY: ed25519 } }
+    ports: ["2203:22"]
+  ssh-nopq:
+    build: { context: openssh, args: { OPENSSH_VERSION: "8.9p1", HOSTKEY: rsa, BASE: "debian:bookworm-slim", LIBSSL: libssl3, KEX: "curve25519-sha256,ecdh-sha2-nistp256,diffie-hellman-group14-sha256" } }
+    ports: ["2204:22"]

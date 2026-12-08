@@ -1,0 +1,177 @@
+name: qshift PQC scan
+description: Find quantum-vulnerable and weak cryptography in code, certificates, keys and live servers, graded against CNSA 2.0
+author: QShift Labs
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Folder to scan, relative to the workspace
+    default: "."
+  servers:
+    description: Live servers to check instead of a folder, separated by spaces or new lines (host[:port], tls://host:port, ssh://host[:port])
+    default: ""
+  profile:
+    description: "Grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0). Empty uses the config file, else cnsa2"
+    default: ""
+  fail-on:
+    description: "Fail the job when a finding at this level or worse exists: critical, high or medium. Empty never fails on findings"
+    default: ""
+  upload-sarif:
+    description: Send the findings to GitHub code scanning (needs permission security-events write; private repositories need GitHub Advanced Security)
+    default: "true"
+  reports:
+    description: Keep the JSON, SARIF, CycloneDX CBOM and HTML report as a workflow artifact
+    default: "true"
+  artifact-name:
+    description: Name of the reports artifact. Default qshift-reports- plus the job id and a short hash of path, servers and runner, so several runs in one workflow do not clash
+    default: ""
+  sarif-category:
+    description: Code scanning category. Default qshift- plus the job id and a short hash of path, servers and runner, so several runs keep their own alerts
+    default: ""
+  summary:
+    description: Write the grade and findings to the job summary
+    default: "true"
+  title:
+    description: Name shown on the HTML report (default the repository name)
+    default: ""
+  config:
+    description: Config file relative to the workspace. Default is .qshift.yml or .qshift.yaml in the scanned folder
+    default: ""
+  snippets:
+    description: "false leaves the code lines out of every report and upload (file, line and rule stay). Empty uses the config file, else true"
+    default: ""
+  args:
+    description: More qshift flags, e.g. --no-default-ignores or --rules .qshift/rules
+    default: ""
+  version:
+    description: qshift release to use, e.g. v0.2.24, or latest. Default is the release of this action's tag (vX.Y.Z), else the one in action/VERSION. "source" builds this action's own commit with Go
+    default: ""
+  fix-pr:
+    description: "true rewrites weak TLS lines in the repository's server configs (nginx, Apache, HAProxy, Caddy, Dovecot, Postfix, OpenSSL) with qshift fix and opens one pull request with them. Needs permissions contents write and pull-requests write. Not on pull_request runs"
+    default: "false"
+  fix-openssl35:
+    description: "true keeps group lists and puts X25519MLKEM768 first, for servers that all run OpenSSL 3.5 or newer (an older OpenSSL refuses such a list and the server does not start). Default false removes the list so each server's OpenSSL picks its own groups"
+    default: "false"
+  fix-branch:
+    description: "Branch of the fix pull request; every run replaces it with the current fixes, so the action refuses the branch the run is on, the default branch, main, master, and an existing branch whose newest commit it did not make"
+    default: qshift/fix-tls-configs
+  token:
+    description: Token for the fix pull request
+    default: ${{ github.token }}
+  upload-key:
+    description: Upload key (qsk_...) of your qshiftlabs.com workspace; when set, the JSON result is sent there. Pass it from a secret
+    default: ""
+  upload-url:
+    description: Upload address of the qshift website
+    default: https://qshiftlabs.com/api/v1/scans
+
+outputs:
+  grade:
+    description: Overall grade, A+ (best) to F
+    value: ${{ steps.scan.outputs.grade }}
+  critical:
+    description: Number of quantum-vulnerable findings
+    value: ${{ steps.scan.outputs.critical }}
+  high:
+    description: Number of findings that are weak today
+    value: ${{ steps.scan.outputs.high }}
+  medium:
+    description: Number of findings below the profile
+    value: ${{ steps.scan.outputs.medium }}
+  fix-pr-url:
+    description: Address of the fix pull request, when one was opened or updated
+    value: ${{ steps.fix.outputs.url }}
+  reports-dir:
+    description: Folder with qshift.json, qshift.sarif, qshift.cdx.json and qshift.html
+    value: ${{ steps.scan.outputs.dir }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Go (version source only)
+      if: inputs.version == 'source'
+      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+
+    - name: Install qshift
+      id: install
+      shell: bash
+      env:
+        QSHIFT_VERSION: ${{ inputs.version }}
+        QSHIFT_ACTION_REF: ${{ github.action_ref }}
+        QSHIFT_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$GITHUB_ACTION_PATH/action/install.sh"
+
+    - name: Scan
+      id: scan
+      shell: bash
+      env:
+        QSHIFT_BIN: ${{ steps.install.outputs.bin }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_SERVERS: ${{ inputs.servers }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_TITLE: ${{ inputs.title }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_SNIPPETS: ${{ inputs.snippets }}
+        INPUT_ARGS: ${{ inputs.args }}
+        LINK_BASE: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/
+      run: bash "$GITHUB_ACTION_PATH/action/scan.sh"
+
+    - name: Send findings to code scanning
+      if: inputs.upload-sarif == 'true' && steps.scan.outputs.dir != ''
+      continue-on-error: true
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        sarif_file: ${{ steps.scan.outputs.dir }}/qshift.sarif
+        category: ${{ inputs.sarif-category || format('qshift-{0}', steps.scan.outputs.id) }}
+
+    - name: Keep reports
+      if: inputs.reports == 'true' && steps.scan.outputs.dir != ''
+      uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+      with:
+        name: ${{ inputs.artifact-name || format('qshift-reports-{0}', steps.scan.outputs.id) }}
+        path: ${{ steps.scan.outputs.dir }}
+        if-no-files-found: ignore
+
+    - name: Upload to qshiftlabs.com
+      if: inputs.upload-key != '' && steps.scan.outputs.dir != ''
+      shell: bash
+      env:
+        QSHIFT_UPLOAD_KEY: ${{ inputs.upload-key }}
+        QSHIFT_UPLOAD_URL: ${{ inputs.upload-url }}
+        QSHIFT_JSON: ${{ steps.scan.outputs.dir }}/qshift.json
+      run: bash "$GITHUB_ACTION_PATH/action/upload.sh"
+
+    - name: Fix server configs in a pull request
+      id: fix
+      if: inputs.fix-pr == 'true' && inputs.servers == '' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+      continue-on-error: true
+      shell: bash
+      env:
+        QSHIFT_BIN: ${{ steps.install.outputs.bin }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FIX_BRANCH: ${{ inputs.fix-branch }}
+        INPUT_FIX_OPENSSL35: ${{ inputs.fix-openssl35 }}
+        INPUT_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/action/fix-pr.sh"
+
+    - name: Result
+      shell: bash
+      env:
+        CODE: ${{ steps.scan.outputs.exit-code }}
+      run: |
+        if [ "$CODE" = "1" ]; then
+          echo "::error::qshift found findings at or above the fail-on level"
+          exit 1
+        fi
+        if [ "$CODE" != "0" ]; then
+          echo "::error::qshift could not finish (exit code $CODE)"
+          exit 1
+        fi

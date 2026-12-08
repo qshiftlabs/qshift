@@ -1,0 +1,90 @@
+id: c-botan-classic
+language: c
+description: RSA, ECDSA, ECDH, Ed25519, X25519, DH or DSA keys from Botan
+match:
+  requires_import:
+    - "botan/"
+  patterns:
+    - '\b(RSA|ECDSA|ECDH|ECGDSA|ECKCDSA|Ed25519|Ed448|X25519|X448|Curve25519|DH|DSA|ElGamal|SM2)_(PrivateKey|PublicKey)\s*[(<{>]'
+    - '\b(RSA|ECDSA|ECDH|ECGDSA|ECKCDSA|Ed25519|Ed448|X25519|X448|Curve25519|DH|DSA|ElGamal|SM2)_(PrivateKey|PublicKey)\s+\w+\s*[({;=]'
+  not_patterns:
+    - '^\s*class\s'
+    - '#include'
+finding:
+  algorithm: RSA/ECC/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 or ML-DSA-87."
+  fix: "Botan 3.6+ has ML_KEM_PrivateKey (ML_KEM_1024) and ML_DSA via Dilithium_PrivateKey (DilithiumMode::ML_DSA_8x7)."
+  key_size_capture: 'RSA_PrivateKey\s*(?:\w+\s*)?[({]\s*[^,]+,\s*(\d+)'
+---
+id: c-botan-dh-small
+language: c
+description: Diffie-Hellman group of 1024 or 1536 bits from Botan
+match:
+  requires_import:
+    - "botan/"
+  patterns:
+    - 'DL_Group\s*[({]\s*"(modp/(ietf|srp)|dsa/jce|dsa/botan)/(512|768|1024|1536)"'
+finding:
+  algorithm: DH
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today. A 1024 or 1536-bit group is below the 2048-bit minimum, and CNSA 2.0 replaces finite-field DH with ML-KEM-1024."
+  fix: "Use modp/ietf/3072 or larger now if the protocol allows it, and ML-KEM-1024 when it can change."
+  key_size_capture: 'DL_Group\s*[({]\s*"[a-z]+/[a-z]+/(\d+)"'
+---
+id: c-botan-weak
+language: c
+description: MD5, SHA-1, DES, 3DES or RC4 from Botan
+match:
+  requires_import:
+    - "botan/"
+  patterns:
+    - '\b(HashFunction|MessageAuthenticationCode|BlockCipher|StreamCipher|Cipher_Mode)::create(_or_throw)?\s*\(\s*"(MD5|MD4|SHA-1|SHA1|SHA-160|DES|TripleDES|3DES|RC4|HMAC\(SHA-1\)|HMAC\(SHA-160\)|HMAC\(MD5\))'
+    - '"(EMSA[0-9]|EMSA-PKCS1-v1_5|EMSA_PKCS1|PSSR|EMSA4|EMSA1)\((MD5|SHA-1|SHA-160)\)"'
+finding:
+  algorithm: MD5/SHA-1/DES
+  primitive: hash-or-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger and AES-256."
+  fix: "Use SHA-384 or SHA-512, and AES-256/GCM."
+---
+id: c-botan-pq-below-cnsa2
+language: c
+description: Post-quantum keys from Botan below the CNSA 2.0 parameter sets (ML-KEM-512/768, ML-DSA-44/65, Kyber, Dilithium, SLH-DSA, FrodoKEM, McEliece)
+match:
+  requires_import:
+    - "botan/"
+  patterns:
+    - '\bML_KEM_(512|768)\b'
+    - '\bML_DSA_(4x4|6x5)\b'
+    - '\b(Kyber|Dilithium)(512|768|1024|_4x4|_6x5|_8x7)(_R3|_90s)?\b'
+    - '\b(SphincsPlus|SLH_DSA|FrodoKEM|Classic_McEliece)_(PrivateKey|PublicKey)\b'
+finding:
+  algorithm: ML-KEM/ML-DSA (below CNSA 2.0) or other post-quantum
+  primitive: kem-or-signature
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87."
+  fix: "Use ML_KEM_1024 and DilithiumMode::ML_DSA_8x7 for National Security Systems."
+---
+id: c-botan-pq-cnsa2
+language: c
+description: ML-KEM-1024 or ML-DSA-87 from Botan
+match:
+  requires_import:
+    - "botan/"
+  patterns:
+    - '\bML_KEM_1024\b'
+    - '\bML_DSA_8x7\b'
+finding:
+  algorithm: ML-KEM-1024 or ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm."
+  fix: "None needed for the algorithm choice."

@@ -1,0 +1,232 @@
+// Package fix rewrites weak TLS lines in server configs (nginx, Apache, HAProxy, Caddy, Dovecot,
+// Postfix, OpenSSL). A change is kept only when a fresh scan of the changed file shows its finding
+// gone and nothing new that is as bad.
+package fix
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/rules"
+	"github.com/qshiftlabs/qshift/internal/scan/source"
+)
+
+// Change is one rewritten line
+type Change struct {
+	Path   string `json:"path"`
+	Line   int    `json:"line"`
+	RuleID string `json:"ruleId"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	// Server names the software the line belongs to, for the checklist
+	Server string `json:"server"`
+}
+
+// Manual is a finding that was not changed, with the reason
+type Manual struct {
+	Path   string `json:"path"`
+	Line   int    `json:"line"`
+	RuleID string `json:"ruleId"`
+	Reason string `json:"reason"`
+}
+
+// Result is what Config did to one file
+type Result struct {
+	Content []byte
+	Changes []Change
+	Manual  []Manual
+}
+
+// Fixable are the rules this package can rewrite
+var Fixable = []string{"conf-tls-old", "conf-tls-weak-cipher", "conf-groups-no-pq"}
+
+const (
+	pqGroup     = "X25519MLKEM768"
+	goodCiphers = "ECDHE+AESGCM:ECDHE+CHACHA20"
+)
+
+type rewrite struct {
+	rule   string
+	server string
+	re     *regexp.Regexp
+	to     func(m []string) string
+}
+
+// the groups of every pattern: 1 = everything before the value, last = everything after it
+var rewrites = []rewrite{
+	//protocols
+	{"conf-tls-old", "nginx", regexp.MustCompile(`^(\s*ssl_protocols\s+)[^;#]*(;.*)$`), func(m []string) string { return m[1] + "TLSv1.2 TLSv1.3" + m[2] }},
+	{"conf-tls-old", "Apache", regexp.MustCompile(`(?i)^(\s*SSL(?:Proxy)?Protocol\s+)[^#]*?(\s*(?:#.*)?)$`), func(m []string) string { return m[1] + "all -SSLv3 -TLSv1 -TLSv1.1" + m[2] }},
+	{"conf-tls-old", "HAProxy", regexp.MustCompile(`^(.*\bssl-min-ver\s+)(?:SSLv3|TLSv1\.0|TLSv1\.1)\b(.*)$`), func(m []string) string { return m[1] + "TLSv1.2" + m[2] }},
+	{"conf-tls-old", "HAProxy", regexp.MustCompile(`^(.*)\bforce-(?:sslv3|tlsv10|tlsv11)\b(.*)$`), func(m []string) string { return m[1] + "ssl-min-ver TLSv1.2" + m[2] }},
+	{"conf-tls-old", "Caddy", regexp.MustCompile(`^(\s*protocols\s+)tls1\.[01]\b(.*)$`), func(m []string) string { return m[1] + "tls1.2" + m[2] }},
+	{"conf-tls-old", "Dovecot", regexp.MustCompile(`(?i)^(\s*ssl_min_protocol\s*=\s*)(?:SSLv3|TLSv1|TLSv1\.1)(\s*)$`), func(m []string) string { return m[1] + "TLSv1.2" + m[2] }},
+	{"conf-tls-old", "Postfix", regexp.MustCompile(`^(\s*(?:smtpd|smtp|lmtp)_tls_(?:mandatory_)?protocols\s*=\s*>=\s*)(?:SSLv3|TLSv1|TLSv1\.1)(\s*)$`), func(m []string) string { return m[1] + "TLSv1.2" + m[2] }},
+	//cipher suites
+	{"conf-tls-weak-cipher", "nginx", regexp.MustCompile(`^(\s*ssl_ciphers\s+)(?:'[^']*'|"[^"]*"|[^;\s#]+)(\s*;.*)$`), func(m []string) string { return m[1] + goodCiphers + m[2] }},
+	{"conf-tls-weak-cipher", "Apache", regexp.MustCompile(`(?i)^(\s*SSL(?:Proxy)?CipherSuite\s+)(?:"[^"]*"|[^\s#"]+)(\s*(?:#.*)?)$`), func(m []string) string { return m[1] + goodCiphers + m[2] }},
+	{"conf-tls-weak-cipher", "HAProxy", regexp.MustCompile(`^(\s*ssl-default-(?:bind|server)-ciphers\s+)\S+(\s*(?:#.*)?)$`), func(m []string) string { return m[1] + goodCiphers + m[2] }},
+	//key exchange groups, safe on every OpenSSL: the fixed list goes, so the server's own OpenSSL picks
+	//(X25519MLKEM768 first from 3.5 on, classic groups before); a list naming X25519MLKEM768 stops older
+	//OpenSSL builds from loading the config at all
+	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*ssl_ecdh_curve\s+)([A-Za-z0-9][^;\s#]*)(\s*;.*)$`), func(m []string) string { return m[1] + "auto" + m[3] }},
+	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*)(ssl_conf_command\s+(?:Groups|Curves|ECDHParameters)\s+[A-Za-z0-9].*)$`), commentOut},
+	{"conf-groups-no-pq", "Apache", regexp.MustCompile(`(?i)^(\s*)(SSLOpenSSLConfCmd\s+(?:Groups|Curves|ECDHParameters)\s+[A-Za-z0-9].*)$`), commentOut},
+	{"conf-groups-no-pq", "HAProxy", regexp.MustCompile(`^(\s*)(ssl-default-(?:bind|server)-curves\s+.*)$`), commentOut},
+	{"conf-groups-no-pq", "HAProxy", regexp.MustCompile(`^(\s*(?:bind|server)\s.*?)\s+curves\s+\S+(.*)$`), func(m []string) string { return m[1] + m[2] }},
+	{"conf-groups-no-pq", "OpenSSL", regexp.MustCompile(`(?i)^(\s*)((?:Groups|Curves)\s*=\s*(?:X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe).*)$`), commentOut},
+}
+
+// pq35Rewrites keep the group list and put X25519MLKEM768 first: only for servers known to run OpenSSL 3.5+ (--openssl35)
+var pq35Rewrites = []rewrite{
+	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*ssl_ecdh_curve\s+)([A-Za-z0-9][^;\s#]*)(\s*;.*)$`), func(m []string) string { return m[1] + pqGroup + ":" + m[2] + m[3] }},
+	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*ssl_conf_command\s+)(Groups|Curves)(\s+)([A-Za-z0-9][^;\s#]*)(.*)$`), func(m []string) string { return m[1] + m[2] + m[3] + pqGroup + ":" + m[4] + m[5] }},
+	{"conf-groups-no-pq", "Apache", regexp.MustCompile(`(?i)^(\s*SSLOpenSSLConfCmd\s+)(Groups|Curves)(\s+)([A-Za-z0-9][^\s#]*)(.*)$`), func(m []string) string { return m[1] + m[2] + m[3] + pqGroup + ":" + m[4] + m[5] }},
+	//ECDHParameters names one curve; Groups takes the list in its place
+	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*ssl_conf_command\s+)ECDHParameters(\s+)([A-Za-z0-9][^;\s#]*)(.*)$`), func(m []string) string { return m[1] + "Groups" + m[2] + pqGroup + ":" + m[3] + m[4] }},
+	{"conf-groups-no-pq", "Apache", regexp.MustCompile(`(?i)^(\s*SSLOpenSSLConfCmd\s+)ECDHParameters(\s+)([A-Za-z0-9][^\s#]*)(.*)$`), func(m []string) string { return m[1] + "Groups" + m[2] + pqGroup + ":" + m[3] + m[4] }},
+	{"conf-groups-no-pq", "HAProxy", regexp.MustCompile(`^(.*\b(?:ssl-default-(?:bind|server)-)?curves\s+)((?i:X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)[^\s#]*)(.*)$`), func(m []string) string { return m[1] + pqGroup + ":" + m[2] + m[3] }},
+	{"conf-groups-no-pq", "OpenSSL", regexp.MustCompile(`(?i)^(\s*(?:Groups|Curves)\s*=\s*)((?:X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)[^\s#]*)(.*)$`), func(m []string) string { return m[1] + pqGroup + ":" + m[2] + m[3] }},
+}
+
+// commentOut keeps the old line as a comment, so the change is easy to see and to undo
+func commentOut(m []string) string {
+	return m[1] + "# " + m[2] + "  # qshift fix: removed, the server's OpenSSL picks the groups (X25519MLKEM768 first from OpenSSL 3.5)"
+}
+
+// template markers: the real value is filled in later, so the line is left alone
+var templated = regexp.MustCompile(`\{\{|\{%|<%|\$\{|\$[A-Za-z_]`)
+
+var levelRank = map[model.Level]int{model.LevelCritical: 0, model.LevelHigh: 1, model.LevelMedium: 2, model.LevelInfo: 3, model.LevelOK: 4}
+
+type key struct {
+	rule string
+	line int
+}
+
+func open(fs []model.Finding) map[key]model.Level {
+	out := map[key]model.Level{}
+	for _, f := range fs {
+		if !f.Suppressed {
+			out[key{f.RuleID, f.Location.Line}] = f.Level
+		}
+	}
+	return out
+}
+
+// Options change what Config writes
+type Options struct {
+	// OpenSSL35 says every server that reads these configs runs OpenSSL 3.5 or newer (or BoringSSL / AWS-LC):
+	// group lists keep their groups and get X25519MLKEM768 first, instead of being removed
+	OpenSSL35 bool
+}
+
+// Config rewrites the fixable findings of one config file. rel is the path used in the results.
+func Config(rel string, content []byte, set *rules.Set, opts Options) Result {
+	list := rewrites
+	if opts.OpenSSL35 {
+		list = append(append([]rewrite{}, pq35Rewrites...), rewrites...)
+	}
+	rs := set.ForLanguage("conf")
+	res := Result{Content: content}
+	before := source.ScanFile(rel, "conf", content, rs)
+	lines := strings.SplitAfter(string(content), "\n")
+	for _, f := range before {
+		if f.Suppressed || !slices.Contains(Fixable, f.RuleID) || f.Location.Line < 1 || f.Location.Line > len(lines) {
+			continue
+		}
+		n := f.Location.Line
+		manual := func(why string) { res.Manual = append(res.Manual, Manual{rel, n, f.RuleID, why}) }
+		old := lines[n-1]
+		body, eol := strings.TrimRight(old, "\r\n"), old[len(strings.TrimRight(old, "\r\n")):]
+		if templated.MatchString(body) {
+			manual("the line is filled from a template variable")
+			continue
+		}
+		var changed, server string
+		for _, rw := range list {
+			if rw.rule != f.RuleID {
+				continue
+			}
+			if m := rw.re.FindStringSubmatch(body); m != nil {
+				changed, server = rw.to(m), rw.server
+				break
+			}
+		}
+		if changed == "" || changed == body {
+			manual("this form of the directive is not rewritten automatically")
+			continue
+		}
+		//keep the change only when the rescan says it helped and broke nothing
+		cur := open(source.ScanFile(rel, "conf", []byte(strings.Join(lines, "")), rs))
+		lines[n-1] = changed + eol
+		after := open(source.ScanFile(rel, "conf", []byte(strings.Join(lines, "")), rs))
+		ok := true
+		if _, still := after[key{f.RuleID, n}]; still {
+			ok = false
+		}
+		for k, lvl := range after {
+			if _, had := cur[k]; !had && levelRank[lvl] <= levelRank[model.LevelHigh] {
+				ok = false
+			}
+		}
+		if !ok {
+			lines[n-1] = old
+			manual("an automatic change did not pass the rescan")
+			continue
+		}
+		res.Changes = append(res.Changes, Change{Path: rel, Line: n, RuleID: f.RuleID, Before: body, After: changed, Server: server})
+	}
+	if len(res.Changes) > 0 {
+		res.Content = []byte(strings.Join(lines, ""))
+	}
+	return res
+}
+
+// Checklist is what to confirm before the changed configs go live
+func Checklist(changes []Change) []string {
+	var out []string
+	servers := map[string]bool{}
+	pinned, removed, stricter := false, false, false
+	for _, c := range changes {
+		servers[c.Server] = true
+		if c.RuleID == "conf-groups-no-pq" {
+			if strings.Contains(c.After, pqGroup) {
+				pinned = true
+			} else {
+				removed = true
+			}
+		} else {
+			stricter = true
+		}
+	}
+	if pinned {
+		out = append(out, "The group lists now name X25519MLKEM768 (--openssl35): every server that reads them needs OpenSSL 3.5 or newer (or BoringSSL / AWS-LC), or it will not start. Check with: openssl version, nginx -V, haproxy -vv")
+	}
+	if removed {
+		out = append(out, "The fixed group lists were removed, so each server's OpenSSL picks: X25519MLKEM768 first from OpenSSL 3.5 on, classic groups on older versions (nothing stops working there). Servers on an older OpenSSL get post-quantum key exchange only after an update")
+	}
+	tests := map[string]string{
+		"nginx":   "nginx: nginx -t, then systemctl reload nginx",
+		"Apache":  "Apache: apachectl configtest, then systemctl reload apache2 (httpd on Red Hat)",
+		"HAProxy": "HAProxy: haproxy -c -f /etc/haproxy/haproxy.cfg, then systemctl reload haproxy",
+		"Caddy":   "Caddy: caddy validate --config Caddyfile, then systemctl reload caddy",
+		"Dovecot": "Dovecot: doveconf -n, then systemctl reload dovecot",
+		"Postfix": "Postfix: postfix check, then postfix reload",
+		"OpenSSL": "OpenSSL config: restart the services that read it, and check one of them still accepts connections",
+	}
+	for _, s := range []string{"nginx", "Apache", "HAProxy", "Caddy", "Dovecot", "Postfix", "OpenSSL"} {
+		if servers[s] {
+			out = append(out, "Test the config before reloading. "+tests[s])
+		}
+	}
+	if stricter {
+		out = append(out, "Old clients that only speak TLS 1.0/1.1 or the removed cipher suites can no longer connect: check your logs if you serve such devices")
+	}
+	if len(changes) > 0 {
+		out = append(out, "After the deploy, check the live server again: qshift probe HOST, or qshiftlabs.com/check")
+	}
+	return out
+}

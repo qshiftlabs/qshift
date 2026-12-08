@@ -1,0 +1,232 @@
+# Crypto libraries the dependency scan knows, from research-libraries (checked 2026-12-03).
+#
+# below:   versions before this one lack post-quantum support; empty means every version is affected.
+# problem: with below, what versions before it lack, written to follow "Versions before X ...";
+#          without below, a full sentence about the library.
+# good:    what versions from below on have (reported as level ok); empty means no ok finding.
+# names:   package names as the ecosystem writes them (maven: group:artifact; go: module path).
+# support: product in internal/support; a pinned version on a branch without security fixes gets dep-end-of-support.
+# imports: names the code imports the library by, when they differ from names (Python modules, Java and
+#          C# namespaces, PHP namespaces, C header folders); used to tell whether the code uses it.
+#
+# Ecosystems: pypi, npm, maven, nuget, golang, cargo, composer, conan, vcpkg.
+
+- id: dep-pypi-cryptography
+  ecosystems: [pypi]
+  names: [cryptography]
+  below: "48.0.0"
+  level: medium
+  problem: "have no ML-KEM or ML-DSA in the standard wheels"
+  good: "Has ML-KEM and ML-DSA (ML-DSA certificates from 50.0.0)."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Require cryptography>=48 (the wheels bundle an OpenSSL with ML-KEM and ML-DSA)."
+
+- id: dep-pypi-pycryptodome
+  ecosystems: [pypi]
+  names: [pycryptodome, pycryptodomex]
+  imports: [Crypto, Cryptodome]
+  below: "4.2.0"
+  level: medium
+  problem: "have no ML-KEM (ML-DSA came in 4.1.0, ML-KEM and hybrid KEMs in 4.2.0)"
+  good: "Has ML-KEM and ML-DSA (SLH-DSA from 4.6.0)."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Require pycryptodome>=4.2 (or pycryptodomex>=4.2)."
+
+- id: dep-pypi-pycrypto
+  ecosystems: [pypi]
+  names: [pycrypto]
+  imports: [Crypto]
+  level: high
+  problem: "PyCrypto has been unmaintained since 2013, has known vulnerabilities and no post-quantum algorithms."
+  cnsa2: "Weak today. No path to ML-KEM-1024 or ML-DSA-87."
+  fix: "Move to cryptography>=48 or pycryptodome>=4.2 (pycryptodome keeps most of the PyCrypto API)."
+
+- id: dep-pypi-liboqs
+  ecosystems: [pypi]
+  names: [liboqs-python]
+  imports: [oqs]
+  level: info
+  problem: "liboqs-python wraps liboqs, which its authors do not recommend for production."
+  cnsa2: "Fine for prototypes. For production prefer a maintained library with ML-KEM-1024 and ML-DSA-87."
+  fix: "Use cryptography>=48 or pycryptodome>=4.2 for production code."
+
+- id: dep-npm-classic-only
+  ecosystems: [npm]
+  names: [node-forge, node-rsa, elliptic, tweetnacl, jsrsasign]
+  level: info
+  problem: "This library has only classic algorithms (RSA, ECC, X25519/Ed25519), no post-quantum replacement."
+  cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87 in another library."
+  fix: "Use node:crypto on Node.js 24.7+ (ML-KEM, ML-DSA, SLH-DSA through OpenSSL 3.5)."
+
+- id: dep-maven-bouncycastle
+  ecosystems: [maven]
+  names: [org.bouncycastle:bcprov-jdk18on, org.bouncycastle:bcprov-jdk15to18, org.bouncycastle:bcprov-ext-jdk18on, org.bouncycastle:bcpkix-jdk18on, org.bouncycastle:bcpkix-jdk15to18]
+  imports: [org.bouncycastle]
+  below: "1.79"
+  level: medium
+  problem: "have no final ML-KEM, ML-DSA or SLH-DSA"
+  good: "Has final ML-KEM, ML-DSA and SLH-DSA."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Use Bouncy Castle 1.79 or later (1.81+ of bctls for hybrid ML-KEM TLS)."
+
+- id: dep-maven-bouncycastle-old-line
+  ecosystems: [maven]
+  names: [org.bouncycastle:bcprov-jdk15on, org.bouncycastle:bcpkix-jdk15on, org.bouncycastle:bcprov-jdk16, org.bouncycastle:bcprov-jdk14, org.bouncycastle:bctls-jdk15on]
+  imports: [org.bouncycastle]
+  level: medium
+  problem: "This Bouncy Castle artifact line ended at 1.70 (2021) and has no final post-quantum algorithms."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Move to the -jdk18on artifacts, version 1.79 or later."
+
+- id: dep-maven-bouncycastle-tls
+  ecosystems: [maven]
+  names: [org.bouncycastle:bctls-jdk18on, org.bouncycastle:bctls-jdk15to18]
+  imports: [org.bouncycastle]
+  below: "1.81"
+  level: medium
+  problem: "have no hybrid ML-KEM key exchange in the BCJSSE TLS provider"
+  good: "Has hybrid ML-KEM key exchange in TLS 1.3."
+  cnsa2: "Hybrid key exchange is the step towards ML-KEM-1024 in TLS."
+  fix: "Use bctls 1.81 or later."
+
+- id: dep-maven-liboqs
+  ecosystems: [maven]
+  names: [org.openquantumsafe:liboqs-java]
+  imports: [org.openquantumsafe]
+  level: info
+  problem: "liboqs-java wraps liboqs, which its authors do not recommend for production, and it sees little activity."
+  cnsa2: "Fine for prototypes. For production prefer JDK 24+ ML-KEM / ML-DSA or Bouncy Castle 1.79+."
+  fix: "Use the JDK ML-KEM and ML-DSA APIs (JDK 24+) or Bouncy Castle 1.79+."
+
+- id: dep-nuget-bouncycastle
+  ecosystems: [nuget]
+  names: [BouncyCastle.Cryptography]
+  imports: [Org.BouncyCastle]
+  below: "2.5.0"
+  level: medium
+  problem: "have no ML-KEM, ML-DSA or SLH-DSA"
+  good: "Has ML-KEM, ML-DSA and SLH-DSA (hybrid TLS from 2.7.0)."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Use BouncyCastle.Cryptography 2.5.0 or later, or the .NET 10 MLKem and MLDsa classes."
+
+- id: dep-nuget-bouncycastle-old
+  ecosystems: [nuget]
+  names: [BouncyCastle, Portable.BouncyCastle, BouncyCastle.NetCore, BouncyCastle.NetCoreSdk]
+  imports: [Org.BouncyCastle]
+  level: medium
+  problem: "This is an old Bouncy Castle package with no post-quantum algorithms."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Move to BouncyCastle.Cryptography 2.5.0 or later, or the .NET 10 MLKem and MLDsa classes."
+
+- id: dep-go-circl
+  ecosystems: [golang]
+  names: [github.com/cloudflare/circl]
+  below: "1.5.0"
+  level: medium
+  problem: "have no final ML-DSA (ML-KEM came in 1.4.0, ML-DSA and X25519MLKEM768 in 1.5.0)"
+  good: "Has ML-KEM and ML-DSA (SLH-DSA from 1.6.2)."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Use circl v1.5.0 or later, or the standard library: crypto/mlkem (Go 1.24) and crypto/mldsa (Go 1.27)."
+
+- id: dep-go-liboqs
+  ecosystems: [golang]
+  names: [github.com/open-quantum-safe/liboqs-go]
+  level: info
+  problem: "liboqs-go wraps liboqs, which its authors do not recommend for production."
+  cnsa2: "Fine for prototypes. The Go standard library has ML-KEM (1.24) and ML-DSA (1.27)."
+  fix: "Use crypto/mlkem and crypto/mldsa from the standard library."
+
+- id: dep-cargo-rustls
+  ecosystems: [cargo]
+  names: [rustls]
+  below: "0.23.27"
+  level: medium
+  problem: "do not prefer the hybrid X25519MLKEM768 key exchange by default"
+  good: "Prefers hybrid X25519MLKEM768 by default with the aws-lc-rs provider."
+  cnsa2: "Hybrid key exchange is the step towards ML-KEM-1024 in TLS."
+  fix: "Use rustls 0.23.27 or later with the default aws-lc-rs provider."
+
+- id: dep-cargo-ring
+  ecosystems: [cargo]
+  names: [ring]
+  level: info
+  problem: "ring has no post-quantum algorithms, and the rustls ring provider sends no post-quantum key share."
+  cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87 in another library."
+  fix: "Use aws-lc-rs (ML-KEM and ML-DSA) and the rustls aws-lc-rs provider."
+
+- id: dep-cargo-liboqs
+  ecosystems: [cargo]
+  names: [oqs, oqs-sys]
+  level: info
+  problem: "The oqs crate wraps liboqs, which its authors do not recommend for production."
+  cnsa2: "Fine for prototypes. For production prefer aws-lc-rs (ML-KEM, ML-DSA)."
+  fix: "Use aws-lc-rs for production code."
+
+- id: dep-composer-phpseclib
+  ecosystems: [composer]
+  names: [phpseclib/phpseclib]
+  imports: [phpseclib3, phpseclib]
+  level: info
+  problem: "phpseclib has only classic algorithms (RSA, ECC, DH), no post-quantum replacement."
+  cnsa2: "PHP has no first-party ML-KEM or ML-DSA API yet: plan the move with the team."
+  fix: "Keep TLS on an OpenSSL 3.5+ build (hybrid key exchange by default); there is no maintained PHP ML-KEM / ML-DSA library yet."
+
+- id: dep-c-openssl
+  ecosystems: [conan, vcpkg]
+  names: [openssl]
+  below: "3.5.0"
+  level: medium
+  problem: "have no ML-KEM, ML-DSA or SLH-DSA and no hybrid TLS key exchange"
+  good: "Has ML-KEM, ML-DSA and SLH-DSA, and offers X25519MLKEM768 in TLS by default."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Use OpenSSL 3.5 LTS or later."
+  support: openssl
+
+- id: dep-c-libressl
+  ecosystems: [conan, vcpkg]
+  names: [libressl]
+  imports: [openssl, tls]
+  below: "4.3.0"
+  level: medium
+  problem: "have no hybrid ML-KEM key exchange in TLS"
+  good: "Has hybrid ML-KEM key exchange in TLS (no ML-DSA or SLH-DSA)."
+  cnsa2: "Hybrid key exchange is the step towards ML-KEM-1024. LibreSSL has no ML-DSA for signatures."
+  fix: "Use LibreSSL 4.3.0 or later, or OpenSSL 3.5+ when post-quantum signatures are needed."
+
+- id: dep-c-wolfssl
+  ecosystems: [conan, vcpkg]
+  names: [wolfssl]
+  below: "5.7.4"
+  level: medium
+  problem: "have no final ML-KEM or ML-DSA"
+  good: "Has final ML-KEM and ML-DSA."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Use wolfSSL 5.7.4 or later."
+
+- id: dep-c-mbedtls
+  ecosystems: [conan, vcpkg]
+  names: [mbedtls]
+  imports: [mbedtls, psa]
+  level: info
+  problem: "Mbed TLS has no ML-KEM and no hybrid TLS key exchange yet (only LMS signatures)."
+  cnsa2: "Plan the move: CNSA 2.0 key establishment needs ML-KEM-1024."
+  fix: "Watch the TF-PSA-Crypto roadmap, or use wolfSSL 5.7.4+ / OpenSSL 3.5+ where post-quantum is needed now."
+  support: mbedtls
+
+- id: dep-c-libsodium
+  ecosystems: [conan, vcpkg]
+  names: [libsodium]
+  imports: [sodium]
+  level: info
+  problem: "libsodium has only classic X25519 and Ed25519, no post-quantum replacement."
+  cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87 in another library."
+  fix: "Use OpenSSL 3.5+ or wolfSSL 5.7.4+ for ML-KEM and ML-DSA."
+
+- id: dep-c-liboqs
+  ecosystems: [conan, vcpkg]
+  names: [liboqs]
+  imports: [oqs]
+  level: info
+  problem: "liboqs is not recommended for production by its authors."
+  cnsa2: "Fine for prototypes. For production prefer OpenSSL 3.5+ or wolfSSL 5.7.4+."
+  fix: "Use OpenSSL 3.5+ (EVP ML-KEM and ML-DSA) for production code."

@@ -1,0 +1,56 @@
+id: go-bls12-381
+language: go
+description: BLS signatures on BLS12-381 (blst, herumi, Prysm crypto/bls)
+match:
+  requires_import:
+    - 'github.com/supranational/blst'
+    - 'github.com/herumi/bls'
+    - '/crypto/bls"'
+    - '/crypto/bls/blst"'
+    - '/crypto/bls/herumi"'
+  patterns:
+    - '\b(bls|blst)\.(RandKey|SecretKeyFromBytes|KeyGen|AggregateSignatures|AggregatePublicKeys|AggregateMultiplePubkeys|NewAggregateSignature|FastAggregateVerify|VerifyMultipleSignatures|VerifySignature)\s*\('
+finding:
+  algorithm: BLS12-381
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable pairing-based signature. A large quantum computer could take the private key from a public key."
+  fix: "Set by the consensus protocol: follow the chain's post-quantum signature plans (hash-based or lattice aggregate signatures). ML-DSA-87 for signatures outside the protocol."
+---
+id: go-secp256k1
+language: go
+description: secp256k1 keys and signatures with go-ethereum crypto, btcec or decred secp256k1
+match:
+  requires_import:
+    - 'github.com/ethereum/go-ethereum/crypto"'
+    - 'github.com/btcsuite/btcd/btcec'
+    - 'github.com/decred/dcrd/dcrec/secp256k1'
+  patterns:
+    - '\bcrypto\.(GenerateKey|Sign|Ecrecover|SigToPub|VerifySignature|ToECDSA|HexToECDSA|LoadECDSA|DecompressPubkey)\s*\('
+    - '\b(btcec|secp256k1)\.(NewPrivateKey|PrivKeyFromBytes|GeneratePrivateKey)\s*\('
+    - '\becdsa\.(SignCompact|RecoverCompact)\s*\('
+finding:
+  algorithm: ECDSA secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the chain protocol (ecrecover, Bitcoin script): keep keys off reused addresses and follow the chain's post-quantum account plans; Go 1.27 crypto/mldsa (ML-DSA-87) for signatures outside the chain."
+---
+id: go-libp2p-classic-key
+language: go
+description: Classic node keys from libp2p (secp256k1, Ed25519, ECDSA, RSA)
+match:
+  requires_import:
+    - 'github.com/libp2p/go-libp2p/core/crypto"'
+    - 'github.com/libp2p/go-libp2p-core/crypto"'
+  patterns:
+    - '\bcrypto\.(GenerateSecp256k1Key|GenerateEd25519Key|GenerateECDSAKeyPair|GenerateRSAKeyPair|GenerateKeyPair|GenerateKeyPairWithReader|UnmarshalSecp256k1PrivateKey)\s*\('
+finding:
+  algorithm: libp2p node key (ECC/RSA)
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable signature for the node identity. The peer connection itself is protected by the transport's key exchange."
+  fix: "libp2p has no post-quantum key type yet; follow its plans and keep node keys separate from funds."

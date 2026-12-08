@@ -1,0 +1,155 @@
+id: go-cosmos-keys
+language: go
+description: secp256k1 and Ed25519 keys from the Cosmos SDK and CometBFT
+match:
+  requires_import:
+    - 'github.com/cosmos/cosmos-sdk/crypto/'
+    - 'github.com/cometbft/cometbft/crypto/'
+    - 'github.com/tendermint/tendermint/crypto/'
+  patterns:
+    - '\b(secp256k1|ed25519|secp256r1)\.GenPrivKey(FromSecret)?\s*\('
+    - '\bkeyring\.NewSigningAlgoFromString\s*\('
+    - '\bhd\.(Secp256k1|Secp256k1Type)\b'
+    - '\.PubKey(\(\))?\.VerifySignature\s*\('
+finding:
+  algorithm: ECDSA secp256k1 / Ed25519
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key seen on chain."
+  fix: "Set by the chain protocol: follow the Cosmos SDK post-quantum account plans; ML-DSA-87 for signatures outside the chain."
+---
+id: go-multiversx-crypto
+language: go
+description: BLS, Ed25519 and secp256k1 from mx-chain-crypto-go (MultiversX)
+match:
+  requires_import:
+    - 'github.com/multiversx/mx-chain-crypto-go'
+  patterns:
+    - '\bmcl\.NewSuiteBLS12\s*\('
+    - '\bed25519\.NewEd25519\s*\('
+    - '\bsecp256k1\.NewSecp256k1\s*\('
+    - '\b(singlesig|mclSig|mclsig)\.(Ed25519Signer|BlsSingleSigner|Secp256k1Signer)\b'
+    - '\bmultisig\.NewBLSMultisig\s*\('
+finding:
+  algorithm: BLS12-381 / Ed25519 / secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signatures for blocks, transactions and peers."
+  fix: "Set by the consensus protocol: follow the chain's post-quantum signature plans; ML-DSA-87 for signatures outside the protocol."
+---
+id: go-openpgp-classic
+language: go
+description: OpenPGP encryption and signatures with RSA or ECC keys (ProtonMail go-crypto, x/crypto/openpgp)
+match:
+  requires_import:
+    - 'github.com/ProtonMail/go-crypto/openpgp"'
+    - 'github.com/ProtonMail/go-crypto/openpgp/v2"'
+    - 'golang.org/x/crypto/openpgp"'
+  patterns:
+    - '\bopenpgp\.(Encrypt|ReadMessage|NewEntity|Sign|DetachSign|ArmoredDetachSign|DetachSignText|CheckDetachedSignature|CheckArmoredDetachedSignature|ReadKeyRing|ReadArmoredKeyRing)\s*\('
+finding:
+  algorithm: OpenPGP (RSA/ECC keys)
+  primitive: signature-or-kem
+  level: critical
+  confidence: medium
+  cnsa2: "OpenPGP v4 keys are RSA or ECC: quantum-vulnerable, and encrypted files can be recorded now and opened later."
+  fix: "Move to OpenPGP post-quantum keys (RFC 9580 v6 with ML-KEM-1024+X448 and ML-DSA-87, ProtonMail go-crypto v2) or a hybrid age recipient."
+---
+id: go-age-x25519
+language: go
+description: age file encryption to X25519 or SSH keys
+match:
+  requires_import:
+    - 'filippo.io/age'
+  patterns:
+    - '\bage\.(ParseX25519Recipient|ParseX25519Identity|GenerateX25519Identity)\s*\('
+    - '\bagessh\.(ParseRecipient|ParseIdentity|NewEd25519Recipient|NewRSARecipient)\s*\('
+finding:
+  algorithm: X25519 / SSH key (age)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Classic key agreement: files encrypted today can be recorded and opened later by a quantum computer."
+  fix: "Use age 1.3+ hybrid recipients (age1pq..., ML-KEM-768 + X25519) for new files."
+---
+id: go-age-hybrid
+language: go
+description: age hybrid post-quantum recipients (ML-KEM-768 + X25519)
+match:
+  requires_import:
+    - 'filippo.io/age'
+  patterns:
+    - '\bage\.(ParseHybridRecipient|ParseHybridIdentity|GenerateHybridIdentity)\s*\('
+finding:
+  algorithm: ML-KEM-768 + X25519
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-768)."
+  fix: "Fine for most uses; National Security Systems need ML-KEM-1024."
+---
+id: go-k8s-selfsigned-cert
+language: go
+description: Self-signed RSA certificate from k8s.io/client-go/util/cert
+match:
+  requires_import:
+    - 'k8s.io/client-go/util/cert"'
+  patterns:
+    - '\b\w*cert\.GenerateSelfSignedCertKey(WithFixtures)?\s*\('
+finding:
+  algorithm: RSA-2048
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable certificate key. CNSA 2.0 signatures: ML-DSA-87."
+  fix: "Make the certificate key a setting; Go 1.27 crypto/mldsa (ML-DSA-87) once the peers accept ML-DSA certificates."
+---
+id: go-openpgp-key-algo-classic
+language: go
+description: OpenPGP key generation set to RSA, DSA, ElGamal or elliptic-curve keys (ProtonMail go-crypto packet.Config)
+match:
+  requires_import:
+    - 'github.com/ProtonMail/go-crypto/openpgp/packet"'
+  patterns:
+    - '\bAlgorithm\s*(:|=)\s*packet\.PubKeyAlgo(RSA|RSAEncryptOnly|RSASignOnly|DSA|ElGamal|ECDH|ECDSA|EdDSA|X25519|X448|Ed25519|Ed448)\b'
+finding:
+  algorithm: OpenPGP RSA/ECC key
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Classic OpenPGP keys are quantum-vulnerable: a large quantum computer could take the private key, and encrypted messages can be recorded now and opened later."
+  fix: "Generate post-quantum keys: packet.PubKeyAlgoMldsa87Ed448 with ML-KEM-1024+X448 encryption subkeys (v6 keys)."
+---
+id: go-openpgp-key-algo-pq-below-cnsa2
+language: go
+description: OpenPGP post-quantum keys at the lower level (ML-DSA-65+Ed25519, ML-KEM-768+X25519)
+match:
+  requires_import:
+    - 'github.com/ProtonMail/go-crypto/openpgp/packet"'
+  patterns:
+    - '\bAlgorithm\s*(:|=)\s*packet\.PubKeyAlgo(Mldsa65Ed25519|Mlkem768X25519)\b'
+finding:
+  algorithm: ML-DSA-65+Ed25519 or ML-KEM-768+X25519 (OpenPGP)
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87."
+  fix: "Use packet.PubKeyAlgoMldsa87Ed448 with ML-KEM-1024+X448 subkeys."
+---
+id: go-openpgp-key-algo-pq-cnsa2
+language: go
+description: OpenPGP post-quantum keys at the CNSA 2.0 level (ML-DSA-87+Ed448, ML-KEM-1024+X448)
+match:
+  requires_import:
+    - 'github.com/ProtonMail/go-crypto/openpgp/packet"'
+  patterns:
+    - '\bAlgorithm\s*(:|=)\s*packet\.PubKeyAlgo(Mldsa87Ed448|Mlkem1024X448)\b'
+finding:
+  algorithm: ML-DSA-87+Ed448 or ML-KEM-1024+X448 (OpenPGP)
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 levels (hybrid with a classic curve)."
+  fix: "None needed."

@@ -1,0 +1,34 @@
+# Post-quantum HPKE key encapsulation in Go: filippo.io/hpke and crypto/hpke (Go 1.26+), as age uses it.
+id: go-hpke-mlkem-below-cnsa2
+language: go
+description: HPKE with ML-KEM-768 (alone or hybrid with X25519 or P-256)
+match:
+  requires_import:
+    - '"filippo.io/hpke"'
+    - '"crypto/hpke"'
+  patterns:
+    - '\bhpke\.(MLKEM768X25519|MLKEM768P256|MLKEM768)\s*\(\)'
+finding:
+  algorithm: ML-KEM-768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-768)."
+  fix: "Use hpke.MLKEM1024() or hpke.MLKEM1024P384() for National Security Systems."
+---
+id: go-hpke-mlkem-1024
+language: go
+description: HPKE with ML-KEM-1024 (alone or hybrid with P-384)
+match:
+  requires_import:
+    - '"filippo.io/hpke"'
+    - '"crypto/hpke"'
+  patterns:
+    - '\bhpke\.(MLKEM1024P384|MLKEM1024)\s*\(\)'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment algorithm."
+  fix: "None needed."

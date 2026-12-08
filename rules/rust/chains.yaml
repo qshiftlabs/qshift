@@ -1,0 +1,67 @@
+id: rust-bls12-381
+language: rust
+description: BLS signatures on BLS12-381 (blst, Ethereum consensus bls crates)
+match:
+  requires_import:
+    - "blst"
+    - "bls::"
+    - "bls_core"
+    - "milagro_bls"
+    - "bls_signatures"
+  patterns:
+    - '\bmin_(pk|sig)::(SecretKey|PublicKey|Signature|AggregateSignature|AggregatePublicKey)::'
+    - '\bSecretKey::(key_gen|sign|random)\b'
+    - '\b(AggregateSignature|AggregatePublicKey)::(aggregate|from_signatures|from_public_keys|aggregate_serialized)\b'
+    - '\.fast_aggregate_verify\s*\('
+    - '\bSignature::(multi_verify|aggregate_verify|fast_aggregate_verify|verify_multiple_aggregate_signatures)\b'
+  not_patterns:
+    - '^\s*use\s'
+    - '^\s*"'
+finding:
+  algorithm: BLS12-381
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable pairing-based signature. A large quantum computer could take the private key from a public key."
+  fix: "Set by the consensus protocol: follow the chain's post-quantum signature plans (hash-based or lattice aggregate signatures). ML-DSA-87 for signatures outside the protocol."
+---
+id: rust-snarkvm-account
+language: rust
+description: Aleo account keys and Schnorr signatures from snarkVM
+match:
+  requires_import:
+    - "snarkvm"
+  patterns:
+    - '\bPrivateKey::(<[A-Za-z0-9_]+>::)?new\s*\('
+    - '\bAccount::(<[A-Za-z0-9_]+>::)?new\s*\('
+    - '\.sign_(bytes|bits|fields)\s*\('
+  not_patterns:
+    - '^\s*use\s'
+finding:
+  algorithm: Schnorr (Edwards BLS12-377)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from an account address."
+  fix: "Set by the Aleo protocol: follow its post-quantum account plans; ML-DSA-87 for signatures outside the chain."
+---
+id: rust-zcash-reddsa
+language: rust
+description: Zcash RedJubjub (Sapling) and RedPallas (Orchard) spend authorization signatures
+match:
+  requires_import:
+    - "redjubjub"
+    - "redpallas"
+    - "reddsa"
+  patterns:
+    - '\b(redjubjub|redpallas|reddsa)::(Signature|SigningKey|VerificationKey|VerificationKeyBytes|batch::Verifier)\b'
+  not_patterns:
+    - '^\s*use\s'
+    - '^\s*(pub\s+)?(struct|type|enum)\s'
+finding:
+  algorithm: RedDSA (Jubjub / Pallas)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable elliptic-curve signature. A large quantum computer could take the spending key from a public verification key."
+  fix: "Set by the Zcash protocol: follow Zcash's post-quantum plans; ML-DSA-87 for signatures outside the chain."

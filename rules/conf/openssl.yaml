@@ -1,0 +1,57 @@
+# openssl.cnf and other OpenSSL config files (system_default_sect, CA and req sections).
+id: conf-openssl-min-protocol-old
+language: conf
+description: OpenSSL MinProtocol allows SSL 3.0, TLS 1.0 or TLS 1.1 for every program that reads this config
+match:
+  patterns:
+    - '(?i)^\s*MinProtocol\s*=\s*(SSLv3|TLSv1|TLSv1\.1)\s*$'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "MinProtocol = TLSv1.2 (TLSv1.3 where all peers allow it)."
+---
+id: conf-openssl-seclevel-0
+language: conf
+description: OpenSSL security level 0 (allows SHA-1 signatures, small keys and old protocols)
+match:
+  patterns:
+    - '(?i)^\s*CipherString\s*=.*@SECLEVEL=0\b'
+finding:
+  algorithm: SHA-1/small keys
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires SHA-384, RSA-3072+ during the transition, then ML-DSA-87."
+  fix: "Use @SECLEVEL=2 or higher (the OpenSSL 3 default), and fix the peers that needed level 0."
+---
+id: conf-openssl-weak-digest
+language: conf
+description: OpenSSL CA or request config signs with MD5 or SHA-1 by default
+match:
+  patterns:
+    - '(?i)^\s*default_md\s*=\s*(md5|sha1)\s*(#.*)?$'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken today. CNSA 2.0 requires SHA-384 or SHA-512."
+  fix: "default_md = sha384 (or sha512)."
+---
+id: conf-openssl-small-rsa
+language: conf
+description: OpenSSL request config makes RSA keys under 2048 bits by default
+match:
+  patterns:
+    - '(?i)^\s*default_bits\s*=\s*(512|768|1024)\b'
+finding:
+  algorithm: RSA
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today and quantum-vulnerable. CNSA 2.0 signatures: ML-DSA-87."
+  fix: "default_bits = 3072 for now; plan ML-DSA-87 keys (OpenSSL 3.5+: openssl req -newkey ML-DSA-87)."
+  key_size_capture: 'default_bits\s*=\s*(\d+)'

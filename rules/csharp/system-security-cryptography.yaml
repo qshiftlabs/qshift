@@ -1,0 +1,221 @@
+id: cs-rsa
+language: csharp
+description: RSA in System.Security.Cryptography
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bRSA\.Create\s*\('
+    - '\bnew\s+RSACryptoServiceProvider\s*\('
+    - '\bnew\s+RSACng\s*\('
+    - '\bnew\s+RSAOpenSsl\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: MLDsa with ML-DSA-87 (signatures), MLKem with ML-KEM-1024 (key establishment)."
+  fix: ".NET 10+ has MLDsa and MLKem (check IsSupported: Linux needs OpenSSL 3.5+, Windows 11 24H2+ / Server 2025). BouncyCastle.Cryptography 2.5+ for older targets."
+  key_size_capture: '(?:RSA\.Create|RSACryptoServiceProvider|RSACng|RSAOpenSsl)\s*\(\s*(\d+)'
+---
+id: cs-ecdsa
+language: csharp
+description: ECDSA in System.Security.Cryptography
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bECDsa\.Create\s*\('
+    - '\bnew\s+ECDsa(Cng|OpenSsl)\s*\('
+finding:
+  algorithm: ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (MLDsaAlgorithm.MLDsa87)."
+  fix: "Use MLDsa (.NET 10+, check MLDsa.IsSupported) or BouncyCastle.Cryptography 2.5+."
+---
+id: cs-ecdh
+language: csharp
+description: ECDH key agreement in System.Security.Cryptography
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bECDiffieHellman\.Create\s*\('
+    - '\bnew\s+ECDiffieHellman(Cng|OpenSsl)\s*\('
+finding:
+  algorithm: ECDH
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (MLKemAlgorithm.MLKem1024)."
+  fix: "Use MLKem (.NET 10+, check MLKem.IsSupported) or BouncyCastle.Cryptography 2.5+."
+---
+id: cs-dsa
+language: csharp
+description: DSA in System.Security.Cryptography
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bDSA\.Create\s*\('
+    - '\bnew\s+DSACryptoServiceProvider\s*\('
+finding:
+  algorithm: DSA
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Quantum-vulnerable and deprecated. Replace with ML-DSA-87."
+  fix: "Use MLDsa (.NET 10+)."
+  key_size_capture: '(?:DSA\.Create|DSACryptoServiceProvider)\s*\(\s*(\d+)'
+---
+id: cs-weak-hash
+language: csharp
+description: MD5 or SHA-1 in System.Security.Cryptography
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\b(MD5|SHA1)\.(Create|HashData|TryHashData)\s*\('
+    - '\bnew\s+(MD5CryptoServiceProvider|SHA1Managed|SHA1CryptoServiceProvider)\s*\('
+    - '\bHashAlgorithmName\.(MD5|SHA1)\b'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use SHA384.HashData / SHA512.HashData (HashAlgorithmName.SHA384 / SHA512)."
+---
+id: cs-weak-cipher
+language: csharp
+description: DES, 3DES or RC2 in System.Security.Cryptography
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\b(DES|TripleDES|RC2)\.Create\s*\('
+    - '\bnew\s+(DESCryptoServiceProvider|TripleDESCryptoServiceProvider|RC2CryptoServiceProvider)\s*\('
+finding:
+  algorithm: DES/3DES/RC2
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use AesGcm with a 32-byte key."
+---
+id: cs-mlkem-below-1024
+language: csharp
+description: ML-KEM-512 or ML-KEM-768 (post-quantum, but not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bMLKemAlgorithm\.MLKem(512|768)\b'
+finding:
+  algorithm: ML-KEM-512/768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-768)."
+  fix: "Use MLKemAlgorithm.MLKem1024 for National Security Systems."
+---
+id: cs-mlkem-1024
+language: csharp
+description: ML-KEM-1024 (CNSA 2.0 key establishment)
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bMLKemAlgorithm\.MLKem1024\b'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment algorithm."
+  fix: "None needed."
+---
+id: cs-mldsa-below-87
+language: csharp
+description: ML-DSA-44 or ML-DSA-65 (post-quantum, but not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bMLDsaAlgorithm\.MLDsa(44|65)\b'
+finding:
+  algorithm: ML-DSA-44/65
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-DSA-87 (NIST IR 8547 accepts ML-DSA-65)."
+  fix: "Use MLDsaAlgorithm.MLDsa87 for National Security Systems."
+---
+id: cs-mldsa-87
+language: csharp
+description: ML-DSA-87 (CNSA 2.0 signature)
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bMLDsaAlgorithm\.MLDsa87\b'
+finding:
+  algorithm: ML-DSA-87
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 signature algorithm."
+  fix: "None needed."
+---
+id: cs-jwt-classic-alg
+language: csharp
+description: RSA or ECDSA token signing or encryption with Microsoft.IdentityModel (JWT, OpenID Connect)
+match:
+  requires_import:
+    - "IdentityModel.Tokens"
+  patterns:
+    - '\bSecurityAlgorithms\.(RsaSha\d+|RsaSsaPssSha\d+|EcdsaSha\d+|RsaOAEP|RsaPKCS1|EcdhEs\w*)\b'
+    - '\bnew\s+(RsaSecurityKey|ECDsaSecurityKey)\s*\('
+finding:
+  algorithm: RSA/ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable token signatures. Replace with ML-DSA-87 once your token libraries and clients support it."
+  fix: "Plan ML-DSA tokens (draft JOSE ML-DSA algorithms); keep token lifetimes short and make the algorithm a setting so it can be changed."
+---
+id: cs-classic-key-from-cert
+language: csharp
+description: RSA, ECDSA, DSA or ECDH key taken from an X.509 certificate
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\.Get(RSA|ECDsa|DSA|ECDiffieHellman)(Private|Public)Key\s*\('
+finding:
+  algorithm: RSA/ECDSA/DSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable certificate key. Replace with ML-DSA-87 certificates once your PKI issues them."
+  fix: ".NET 10 reads ML-DSA certificate keys with GetMLDsaPrivateKey / GetMLDsaPublicKey."
+---
+id: cs-bouncycastle-classic
+language: csharp
+description: RSA, EC, EdDSA, X25519, DSA or DH with BouncyCastle
+match:
+  requires_import:
+    - "Org.BouncyCastle"
+  patterns:
+    - '\bnew\s+(Rsa|EC|Ed25519|Ed448|X25519|X448|Dsa|DH)KeyPairGenerator\s*\('
+    - '\bnew\s+(ECDsaSigner|ECNRSigner|Ed25519Signer|Ed25519ctxSigner|Ed25519phSigner|Ed448Signer|RsaDigestSigner|PssSigner|DsaSigner|X25519Agreement|X448Agreement|ECDHBasicAgreement|ECDHCBasicAgreement|DHBasicAgreement|RsaEngine|RsaBlindedEngine)\s*\('
+    - '\b(SignerUtilities\.GetSigner|GeneratorUtilities\.GetKeyPairGenerator|AgreementUtilities\.GetBasicAgreement)\s*\(\s*"[^"]*(RSA|ECDSA|ECDH|DSA|Ed25519|Ed448|X25519|X448|DH)'
+finding:
+  algorithm: RSA/EC/EdDSA/XDH/DSA/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "BouncyCastle C# 2.5+ has MLDsaSigner and MLKemGenerator; .NET 10 has MLDsa and MLKem built in."

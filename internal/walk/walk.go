@@ -1,0 +1,242 @@
+// Package walk is the folder walk shared by the source, key file and dependency scans.
+package walk
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Options control a walk.
+type Options struct {
+	// IgnoreDirs are folder names skipped anywhere below the root, matched case-insensitively; "*.tests" matches by suffix, "test*" by prefix,
+	// and VersionedDirs matches folders named after a release (curl-8.23.0, boost_1_92_0), which hold a bundled copy
+	IgnoreDirs []string
+	// Exclude skips files and folders by their slash path relative to the root. It may be called
+	// from several goroutines at once.
+	Exclude func(rel string, dir bool) bool
+	// OnSkip is told about folders and files that could not be read; the walk goes on without them
+	OnSkip func(rel string, err error)
+}
+
+// File is a regular file found by List.
+type File struct {
+	// Path is the file path joined to the root, Rel its slash path relative to the root
+	Path, Rel string
+	Entry     fs.DirEntry
+}
+
+// folders listed and files read at the same time: on network and shared folders (VM shares, SMB, NFS)
+// every open and every listing waits on a round trip, so doing them one after another is slow
+const parallel = 16
+
+// List returns every regular file below root that is not ignored or excluded, sorted by Rel. Folders
+// are listed several at a time. A folder that cannot be read is reported to OnSkip and left out; only
+// an unreadable root is an error.
+func List(root string, o Options) ([]File, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	l := &lister{o: o, ignore: map[string]bool{}, sem: make(chan struct{}, parallel)}
+	for _, d := range o.IgnoreDirs {
+		if d == VersionedDirs {
+			l.versioned = true
+		} else if strings.HasPrefix(d, "*") {
+			l.suffixes = append(l.suffixes, strings.ToLower(d[1:]))
+		} else if strings.HasSuffix(d, "*") {
+			l.prefixes = append(l.prefixes, strings.ToLower(d[:len(d)-1]))
+		} else {
+			l.ignore[strings.ToLower(d)] = true
+		}
+	}
+	l.sem <- struct{}{}
+	l.Entries(root, "", entries)
+	<-l.sem
+	l.wg.Wait()
+	sort.Slice(l.files, func(i, j int) bool { return l.files[i].Rel < l.files[j].Rel })
+	sort.Slice(l.skips, func(i, j int) bool { return l.skips[i].rel < l.skips[j].rel })
+	if o.OnSkip != nil {
+		for _, s := range l.skips {
+			o.OnSkip(s.rel, s.err)
+		}
+	}
+	return l.files, nil
+}
+
+type skip struct {
+	rel string
+	err error
+}
+
+type lister struct {
+	o         Options
+	ignore    map[string]bool
+	suffixes  []string
+	prefixes  []string
+	versioned bool
+	sem       chan struct{}
+	wg        sync.WaitGroup
+	mu        sync.Mutex
+	files     []File
+	skips     []skip
+}
+
+func (l *lister) Dir(p, rel string) {
+	defer l.wg.Done()
+	l.sem <- struct{}{}
+	defer func() { <-l.sem }()
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		l.mu.Lock()
+		l.skips = append(l.skips, skip{rel, err})
+		l.mu.Unlock()
+		return
+	}
+	l.Entries(p, rel+"/", entries)
+}
+
+// the entries of the folder p, whose slash path below the root is prefix ("" or ending in "/")
+func (l *lister) Entries(p, prefix string, entries []fs.DirEntry) {
+	var found []File
+	for _, d := range entries {
+		rel := prefix + d.Name()
+		full := filepath.Join(p, d.Name())
+		if d.IsDir() {
+			if l.ignored(d.Name()) || (l.o.Exclude != nil && l.o.Exclude(rel, true)) {
+				continue
+			}
+			l.wg.Add(1)
+			go l.Dir(full, rel)
+			continue
+		}
+		if !d.Type().IsRegular() || (l.o.Exclude != nil && l.o.Exclude(rel, false)) {
+			continue
+		}
+		found = append(found, File{Path: full, Rel: rel, Entry: d})
+	}
+	l.mu.Lock()
+	l.files = append(l.files, found...)
+	l.mu.Unlock()
+}
+
+// Files calls fn for every regular file below root that is not ignored or excluded, in the order of
+// List. A folder or file that cannot be read is reported to OnSkip and left out; only an unreadable
+// root stops the walk. An error fn returns stops the walk, except a *fs.PathError (a file it could not
+// read), which is reported to OnSkip.
+func Files(root string, o Options, fn func(path, rel string, d fs.DirEntry) error) error {
+	files, err := List(root, o)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if err := fn(f.Path, f.Rel, f.Entry); err != nil {
+			var pe *fs.PathError
+			if errors.As(err, &pe) {
+				if o.OnSkip != nil {
+					o.OnSkip(f.Rel, err)
+				}
+				continue
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// Read reads files several at a time and calls fn with each content, one call at a time and in the
+// order of files. A file that cannot be read or is larger than limit bytes is reported to onSkip.
+func Read(files []File, limit int64, onSkip func(rel string, err error), fn func(f File, content []byte)) {
+	type result struct {
+		content []byte
+		err     error
+	}
+	results := make([]chan result, len(files))
+	for i := range results {
+		results[i] = make(chan result, 1)
+	}
+	//sem bounds both the reads running and the contents waiting for fn
+	sem := make(chan struct{}, parallel)
+	go func() {
+		for i, f := range files {
+			sem <- struct{}{}
+			go func() {
+				content, err := readFile(f.Path, limit)
+				results[i] <- result{content, err}
+			}()
+		}
+	}()
+	for i, f := range files {
+		r := <-results[i]
+		if r.err != nil {
+			if onSkip != nil {
+				onSkip(f.Rel, r.err)
+			}
+		} else {
+			fn(f, r.content)
+		}
+		<-sem
+	}
+}
+
+func readFile(p string, limit int64) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > limit {
+		return nil, fmt.Errorf("larger than %d MiB", limit>>20)
+	}
+	content, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(content)) > limit {
+		return nil, fmt.Errorf("larger than %d MiB", limit>>20)
+	}
+	return content, nil
+}
+
+// Rel is the slash path of p relative to root.
+func Rel(root, p string) string {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		rel = p
+	}
+	return filepath.ToSlash(rel)
+}
+
+func (l *lister) ignored(name string) bool {
+	lower := strings.ToLower(name)
+	if l.ignore[lower] {
+		return true
+	}
+	for _, s := range l.suffixes {
+		if strings.HasSuffix(lower, s) {
+			return true
+		}
+	}
+	for _, p := range l.prefixes {
+		if strings.HasPrefix(lower, p) {
+			return true
+		}
+	}
+	return l.versioned && versionedRe.MatchString(lower)
+}
+
+// VersionedDirs in Options.IgnoreDirs skips folders named NAME-1.2.3 or NAME_1_2_3
+const VersionedDirs = "<name>-<version>"
+
+var versionedRe = regexp.MustCompile(`^[a-z][a-z0-9+]*([-_.][a-z][a-z0-9+]*)*[-_]v?\d+([._]\d+)+([-.]?(rc|alpha|beta|p)\d*)?$`)

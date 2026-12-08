@@ -1,0 +1,20 @@
+# qshift scans its own code with its own verified scan, so the README badge is signed by qshiftlabs.com
+name: qshift
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  qshift:
+    permissions:
+      contents: read
+      id-token: write
+    uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.24
+    secrets:
+      upload-key: ${{ secrets.QSHIFT_KEY }}

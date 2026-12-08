@@ -1,0 +1,20 @@
+id: py-stark-ecdsa
+language: python
+description: "ECDSA on the Stark curve (starkware.crypto.signature, starknet_py)"
+match:
+  requires_import:
+    - "starkware.crypto.signature"
+    - "starknet_py"
+  patterns:
+    - '\b(sign|verify|private_to_stark_key|get_random_private_key)\s*\(\s*(msg_hash|message_hash|msg|priv_key|private_key|stark_key|r|\w+\s*=)'
+    - '\bKeyPair\.(from_private_key|generate)\s*\('
+    - '\bmessage_signature\s*\('
+  not_patterns:
+    - '^\s*(def|from|import)\s'
+finding:
+  algorithm: ECDSA (Stark curve)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the Starknet protocol for the default account; Starknet accounts are contracts, so an account can verify another signature scheme. ML-DSA-87 for signatures outside the chain."

@@ -1,0 +1,7 @@
+name: release
+on: push
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - run: openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout k.pem -subj /CN=x -out r.csr
