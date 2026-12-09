@@ -58,6 +58,7 @@ qshift rules list [--language python]
 qshift serve --listen 127.0.0.1:8080 # plain HTTP service the website's free server check calls; put TLS in front of it
   --ports 443,8443,22 --max 4      # needs QSHIFT_PROBE_TOKEN; GET /v1/probe?target=HOST&profile=cnsa2
   --timeout 6s --allow-private     # per connection; --allow-private also checks private addresses (test servers only)
+                                   # GET /v1/hosts?hosts=a.example,b.example: one browser-like handshake each on 443 (up to 20)
   --operator URL --contact MAIL    # shown on the info page at /, for owners who see the checker in their logs
                                    # header X-Qshift-Deny: addresses and ranges (comma separated) the request must not reach, refused after DNS
 qshift verify FILE|URL [--key file] [--offline] # check a signed statement from qshiftlabs.com (see Signed statements)
