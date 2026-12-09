@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -339,5 +340,58 @@ func TestServeInfo(t *testing.T) {
 	s.routes().ServeHTTP(rec, httptest.NewRequest("GET", "/other", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("/other: %d", rec.Code)
+	}
+}
+
+func TestServeHosts(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer tlsSrv.Close()
+	_, port, _ := net.SplitHostPort(tlsSrv.Listener.Addr().String())
+	const token = "0123456789abcdef0123456789abcdef"
+	s := &probeServer{token: token, ports: []string{port}, hostsPort: port, timeout: 2 * time.Second, slots: make(chan struct{}, 1), resolver: fakeDNS(t)}
+	call := func(hosts, deny string) (int, map[string]any) {
+		req := httptest.NewRequest("GET", "/v1/hosts?hosts="+url.QueryEscape(hosts), nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		if deny != "" {
+			req.Header.Set("X-Qshift-Deny", deny)
+		}
+		rec := httptest.NewRecorder()
+		s.routes().ServeHTTP(rec, req)
+		var body map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec.Code, body
+	}
+	if code, _ := call("127.0.0.1", ""); code != http.StatusBadRequest {
+		t.Errorf("an address: %d", code)
+	}
+	if code, _ := call("", ""); code != http.StatusBadRequest {
+		t.Errorf("no hosts: %d", code)
+	}
+	var many []string
+	for i := range maxPageHosts + 1 {
+		many = append(many, fmt.Sprintf("h%d.example.com", i))
+	}
+	if code, _ := call(strings.Join(many, ","), ""); code != http.StatusBadRequest {
+		t.Errorf("too many: %d", code)
+	}
+	//without allow-private a name on loopback is refused, with only the generic reason
+	code, b := call("loop.example.com", "")
+	hs, _ := b["hosts"].([]any)
+	if code != http.StatusOK || len(hs) != 1 || hs[0].(map[string]any)["error"] != "no TLS answer on port "+port {
+		t.Errorf("private: %d %v", code, b)
+	}
+	s.allowPrivate = true
+	code, b = call("loop.example.com,Loop.example.com.", "")
+	hs, _ = b["hosts"].([]any)
+	if code != http.StatusOK || len(hs) != 1 {
+		t.Fatalf("allow-private: %d %v", code, b)
+	}
+	got := hs[0].(map[string]any)
+	if got["host"] != "loop.example.com" || got["version"] != "TLS 1.3" || got["group"] != "X25519MLKEM768" || got["pq"] != true {
+		t.Errorf("handshake: %v", got)
+	}
+	_, b = call("loop.example.com", "127.0.0.0/8")
+	if e := b["hosts"].([]any)[0].(map[string]any)["error"]; e != "not checked: its owner opted out" {
+		t.Errorf("deny: %v", b)
 	}
 }

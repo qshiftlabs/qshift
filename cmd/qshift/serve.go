@@ -213,6 +213,7 @@ type probeServer struct {
 	resolver     *net.Resolver //nil is the system resolver; tests set their own
 	operator     string        //who runs this checker, shown on the info page
 	contact      string        //where owners ask to be left out
+	hostsPort    string        //port of /v1/hosts handshakes, "" is 443; tests set their own
 }
 
 // parsePorts reads "443, 8443,22" into clean port numbers
@@ -287,6 +288,7 @@ func (s *probeServer) routes() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET /v1/probe", s.probe)
 	mux.HandleFunc("GET /v1/load", s.load)
+	mux.HandleFunc("GET /v1/hosts", s.hosts)
 	return mux
 }
 
@@ -304,6 +306,100 @@ func (s *probeServer) load(w http.ResponseWriter, r *http.Request) {
 	}
 	inLine, ahead, all := s.line.where(ticket)
 	json.NewEncoder(w).Encode(map[string]any{"max": cap(s.slots), "running": len(s.slots), "waiting": all, "inLine": inLine, "ahead": ahead})
+}
+
+// maxPageHosts is how many hosts one /v1/hosts call checks
+const maxPageHosts = 20
+
+// hostsParallel is how many of those handshakes run at the same time
+const hostsParallel = 6
+
+// hostKex is one host of a /v1/hosts answer; Error is set instead of the handshake when it failed
+type hostKex struct {
+	Host string `json:"host"`
+	tlsprobe.Kex
+	Error string `json:"error,omitempty"`
+}
+
+// hosts does one browser-like handshake on port 443 with each host a web page loads:
+// GET /v1/hosts?hosts=a.example,b.example (names only, at most maxPageHosts), one check slot for all of them
+func (s *probeServer) hosts(w http.ResponseWriter, r *http.Request) {
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
+		writeJSONError(w, http.StatusUnauthorized, "missing or wrong token")
+		return
+	}
+	port := s.hostsPort
+	if port == "" {
+		port = "443"
+	}
+	if !slices.Contains(s.ports, port) {
+		writeJSONError(w, http.StatusBadRequest, "port "+port+" is not checked here")
+		return
+	}
+	var names []string
+	for _, h := range strings.Split(r.URL.Query().Get("hosts"), ",") {
+		h = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+		if h == "" || slices.Contains(names, h) {
+			continue
+		}
+		if _, err := netip.ParseAddr(h); err == nil || !validHostname(h) {
+			writeJSONError(w, http.StatusBadRequest, "not a host name: "+h)
+			return
+		}
+		names = append(names, h)
+	}
+	if len(names) == 0 || len(names) > maxPageHosts {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("give 1 to %d host names in hosts", maxPageHosts))
+		return
+	}
+	deny, err := parseDeny(r.Header.Get("X-Qshift-Deny"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !s.takeSlot(r.Context(), "") {
+		w.Header().Set("Retry-After", "10")
+		writeJSONError(w, http.StatusServiceUnavailable, "busy, try again in a few seconds")
+		return
+	}
+	defer func() { <-s.slots }()
+	out := make([]hostKex, len(names))
+	sem := make(chan struct{}, hostsParallel)
+	var wg sync.WaitGroup
+	for i, h := range names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			d := guardDialer()
+			if s.allowPrivate {
+				d = &net.Dialer{}
+			}
+			d.Resolver = s.resolver
+			d = stopWith(r.Context(), d)
+			var denied atomic.Bool
+			d = denyWith(d, deny, &denied)
+			k, err := tlsprobe.QuickKex(net.JoinHostPort(h, port), tlsprobe.Options{Timeout: s.timeout, Dialer: d})
+			out[i] = hostKex{Host: h, Kex: k}
+			switch {
+			case denied.Load():
+				out[i] = hostKex{Host: h, Error: "not checked: its owner opted out"}
+			case err != nil:
+				if s.logTo != nil {
+					fmt.Fprintf(s.logTo, "hosts %s: %v\n", h, err)
+				}
+				out[i] = hostKex{Host: h, Error: "no TLS answer on port " + port}
+			}
+		}()
+	}
+	wg.Wait()
+	if r.Context().Err() != nil {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	json.NewEncoder(w).Encode(map[string]any{"hosts": out})
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
