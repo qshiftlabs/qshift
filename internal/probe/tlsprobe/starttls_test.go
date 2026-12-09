@@ -2,8 +2,10 @@ package tlsprobe
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"slices"
 	"strings"
@@ -67,6 +69,39 @@ func serveMail(t *testing.T, proto string, offer bool, cfg *tls.Config) string {
 						return
 					}
 					say("+OK begin TLS")
+				case StartTLSFTP:
+					say("220-files.test FTP")
+					say("   a banner line without a code")
+					say("220 ready")
+					if read() != "AUTH TLS" {
+						return
+					}
+					if !offer {
+						say("502 not here")
+						return
+					}
+					say("234 AUTH TLS ok")
+				case StartTLSPostgres:
+					req := make([]byte, 8)
+					if _, err := io.ReadFull(r, req); err != nil || !bytes.Equal(req, []byte{0, 0, 0, 8, 4, 0xd2, 0x16, 0x2f}) {
+						return
+					}
+					if !offer {
+						_, _ = c.Write([]byte("N"))
+						return
+					}
+					_, _ = c.Write([]byte("S"))
+				case StartTLSLDAP:
+					req := make([]byte, 31)
+					if _, err := io.ReadFull(r, req); err != nil || !bytes.Contains(req, []byte("1.3.6.1.4.1.1466.20037")) {
+						return
+					}
+					code := byte(0)
+					if !offer {
+						code = 2
+					}
+					//LDAPMessage { 1, ExtendedResponse { resultCode, matchedDN "", diagnosticMessage "" } } in long length form
+					_, _ = c.Write([]byte{0x30, 0x81, 0x0c, 0x02, 0x01, 0x01, 0x78, 0x07, 0x0a, 0x01, code, 0x04, 0x00, 0x04, 0x00})
 				}
 				_ = tls.Server(c, cfg).Handshake()
 			}()
@@ -78,7 +113,7 @@ func serveMail(t *testing.T, proto string, offer bool, cfg *tls.Config) string {
 func TestStartTLS(t *testing.T) {
 	cert := selfSigned(t)
 	cfg := &tls.Config{Certificates: []tls.Certificate{cert}, CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519}}
-	for _, proto := range []string{StartTLSSMTP, StartTLSIMAP, StartTLSPOP3} {
+	for _, proto := range []string{StartTLSSMTP, StartTLSIMAP, StartTLSPOP3, StartTLSFTP, StartTLSPostgres, StartTLSLDAP} {
 		t.Run(proto, func(t *testing.T) {
 			addr := serveMail(t, proto, true, cfg)
 			now := time.Now()
@@ -93,7 +128,7 @@ func TestStartTLS(t *testing.T) {
 				t.Error("certificate not read through STARTTLS")
 			}
 			if r.Software != nil {
-				t.Error("a mail server got an HTTP software check")
+				t.Error("a STARTTLS server got an HTTP software check")
 			}
 			fs := r.Findings(now)
 			if len(fs) == 0 || fs[0].Location.Endpoint != proto+"://"+addr {
@@ -131,7 +166,7 @@ func TestStartTLSWrongServer(t *testing.T) {
 }
 
 func TestStartTLSForPort(t *testing.T) {
-	for port, want := range map[string]string{"25": "smtp", "587": "smtp", "143": "imap", "110": "pop3", "443": "", "465": "", "993": ""} {
+	for port, want := range map[string]string{"25": "smtp", "587": "smtp", "143": "imap", "110": "pop3", "5432": "postgres", "389": "ldap", "21": "ftp", "443": "", "465": "", "636": "", "993": ""} {
 		if got := StartTLSForPort(port); got != want {
 			t.Errorf("%s: %q, want %q", port, got, want)
 		}

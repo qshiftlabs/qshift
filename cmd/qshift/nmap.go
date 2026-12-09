@@ -52,10 +52,11 @@ var nmapTLSPorts = map[string]bool{
 var nmapStartTLS = map[string]string{
 	"smtp": tlsprobe.StartTLSSMTP, "submission": tlsprobe.StartTLSSMTP,
 	"imap": tlsprobe.StartTLSIMAP, "pop3": tlsprobe.StartTLSPOP3,
+	"postgresql": tlsprobe.StartTLSPostgres, "ldap": tlsprobe.StartTLSLDAP, "ftp": tlsprobe.StartTLSFTP,
 }
 
 // nmapTargets reads an nmap XML file and returns a probe target for each open TCP port that runs TLS,
-// STARTTLS mail or SSH. The host name nmap was given is used when there is one, so the certificate
+// STARTTLS (mail, PostgreSQL, LDAP, FTP) or SSH. The host name nmap was given is used when there is one, so the certificate
 // name can be checked; otherwise the address.
 func nmapTargets(file string) ([]target, error) {
 	data, err := os.ReadFile(file)

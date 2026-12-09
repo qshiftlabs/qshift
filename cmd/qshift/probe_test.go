@@ -25,6 +25,14 @@ func TestParseTarget(t *testing.T) {
 		{"mail.example.com:110", "pop3", "mail.example.com:110"},
 		{"tls://mail.example.com:25", "tls", "mail.example.com:25"},
 		{"mail.example.com:993", "tls", "mail.example.com:993"},
+		{"postgres://db.example.com", "postgres", "db.example.com:5432"},
+		{"postgresql://db.example.com:6432", "postgres", "db.example.com:6432"},
+		{"db.example.com:5432", "postgres", "db.example.com:5432"},
+		{"ldap://dir.example.com", "ldap", "dir.example.com:389"},
+		{"ldaps://dir.example.com", "tls", "dir.example.com:636"},
+		{"ftp://files.example.com", "ftp", "files.example.com:21"},
+		{"ftps://files.example.com", "tls", "files.example.com:990"},
+		{"files.example.com:21", "ftp", "files.example.com:21"},
 	}
 	for _, c := range cases {
 		got, err := parseTarget(c.in)
@@ -32,7 +40,7 @@ func TestParseTarget(t *testing.T) {
 			t.Errorf("parseTarget(%q) = %+v, %v; want %s %s", c.in, got, err, c.scheme, c.addr)
 		}
 	}
-	for _, bad := range []string{"ftp://host", "tls://:443", ""} {
+	for _, bad := range []string{"gopher://host", "tls://:443", ""} {
 		if _, err := parseTarget(bad); err == nil {
 			t.Errorf("parseTarget(%q): want an error", bad)
 		}

@@ -239,7 +239,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	listen := fs.String("listen", "127.0.0.1:8080", "address to listen on")
-	ports := fs.String("ports", "443,8443,22,25,587,465,143,993,110,995", "ports a check may use")
+	ports := fs.String("ports", "443,8443,22,25,587,465,143,993,110,995,5432,389,636,21,990", "ports a check may use")
 	max := fs.Int("max", 16, "checks at the same time; more wait in line")
 	queue := fs.Duration("queue", 30*time.Second, "how long a check waits in line for a free slot before HTTP 503")
 	timeout := fs.Duration("timeout", 6*time.Second, "time limit per connection")

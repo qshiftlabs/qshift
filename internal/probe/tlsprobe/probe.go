@@ -90,7 +90,7 @@ type Result struct {
 	Notes      []string `json:"notes,omitempty"`
 	// Software is read from an HTTPS HEAD request; nil when the port does not answer HTTP
 	Software *Software `json:"software,omitempty"`
-	// StartTLS is the mail protocol the TLS was reached through
+	// StartTLS is the protocol the TLS was reached through (mail, PostgreSQL, LDAP, FTP)
 	StartTLS string `json:"startTLS,omitempty"`
 	// PQHelloBreaks is true when a browser-like handshake offering a post-quantum group fails and a classic-only one works
 	PQHelloBreaks bool `json:"pqHelloBreaks,omitempty"`
@@ -116,7 +116,7 @@ type Options struct {
 	Now        time.Time
 	// Dialer makes every connection; its Timeout is replaced by Timeout. Its Control can refuse addresses
 	Dialer *net.Dialer
-	// StartTLS is the mail protocol (StartTLSSMTP, StartTLSIMAP, StartTLSPOP3) spoken before TLS, "" when TLS starts at once
+	// StartTLS is the protocol (StartTLSSMTP, StartTLSPostgres, ...) spoken before TLS, "" when TLS starts at once
 	StartTLS string
 }
 
@@ -166,7 +166,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 	//a few connections at a time, and a second try, so servers that limit connections per client still answer every test
 	parallel := maxParallel
 	if opts.StartTLS != "" {
-		//mail servers often allow only a few connections per client
+		//mail and database servers often allow only a few connections per client
 		parallel = 2
 	}
 	sem := make(chan struct{}, parallel)

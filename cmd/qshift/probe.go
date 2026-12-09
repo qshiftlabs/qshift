@@ -28,10 +28,15 @@ type target struct {
 const maxParallelProbes = 16
 
 // default port per scheme
-var schemePorts = map[string]string{"tls": "443", "ssh": "22", tlsprobe.StartTLSSMTP: "25", tlsprobe.StartTLSIMAP: "143", tlsprobe.StartTLSPOP3: "110"}
+var schemePorts = map[string]string{"tls": "443", "ssh": "22", tlsprobe.StartTLSSMTP: "25", tlsprobe.StartTLSIMAP: "143", tlsprobe.StartTLSPOP3: "110",
+	tlsprobe.StartTLSPostgres: "5432", tlsprobe.StartTLSLDAP: "389", tlsprobe.StartTLSFTP: "21"}
 
-// parseTarget accepts host, host:port, tls://host:port, ssh://host[:port] and smtp://, imap://, pop3://host[:port];
-// a bare host:port on a STARTTLS mail port (25, 587, 143, 110) is probed through STARTTLS
+// schemes that start with TLS on their own port
+var implicitTLSPorts = map[string]string{"https": "443", "ldaps": "636", "ftps": "990"}
+
+// parseTarget accepts host, host:port, tls://host:port, ssh://host[:port] and smtp://, imap://, pop3://, postgres://,
+// ldap://, ftp://host[:port]; a bare host:port on such a port (25, 587, 143, 110, 5432, 389, 21) is probed through its
+// switch to TLS
 func parseTarget(s string) (target, error) {
 	t := target{scheme: "tls"}
 	explicit := false
@@ -41,12 +46,14 @@ func parseTarget(s string) (target, error) {
 		explicit = true
 	}
 	s = strings.TrimSuffix(s, "/")
-	if t.scheme == "https" {
-		t.scheme = "tls"
-	}
 	port, ok := schemePorts[t.scheme]
+	if p, tls := implicitTLSPorts[t.scheme]; tls {
+		port, ok, t.scheme = p, true, "tls"
+	} else if t.scheme == "postgresql" {
+		port, ok, t.scheme = "5432", true, tlsprobe.StartTLSPostgres
+	}
 	if !ok {
-		return t, fmt.Errorf("unknown scheme %q (use tls://, ssh://, smtp://, imap:// or pop3://)", t.scheme)
+		return t, fmt.Errorf("unknown scheme %q (use tls://, ssh://, smtp://, imap://, pop3://, postgres://, ldap:// or ftp://)", t.scheme)
 	}
 	if _, _, err := net.SplitHostPort(s); err != nil {
 		s = net.JoinHostPort(strings.Trim(s, "[]"), port)
