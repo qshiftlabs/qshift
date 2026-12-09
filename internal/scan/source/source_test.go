@@ -11,6 +11,7 @@ import (
 
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/rules"
+	"github.com/qshiftlabs/qshift/internal/until"
 	rulefiles "github.com/qshiftlabs/qshift/rules"
 )
 
@@ -307,6 +308,37 @@ func TestSuppressionReason(t *testing.T) {
 	}
 	if reasons[19] != "cache key only, not security" || reasons[21] != "git object ids" {
 		t.Errorf("suppression reasons: %v", reasons)
+	}
+}
+
+func TestSuppressionUntil(t *testing.T) {
+	old := until.Today
+	defer func() { until.Today = old }()
+	until.Today = func() string { return "2027-06-30" }
+	root := t.TempDir()
+	body := "import hashlib\n" +
+		"a = hashlib.md5(b'a')  # qshift:ignore py-hashlib-md5 until=2027-06-30 plant scanners\n" +
+		"b = hashlib.md5(b'b')  # qshift:ignore py-hashlib-md5 until=2027-06-29 plant scanners\n" +
+		"c = hashlib.md5(b'c')  # qshift:ignore py-hashlib-md5 until=2027-6-1 plant scanners\n"
+	if err := os.WriteFile(filepath.Join(root, "a.py"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var warn []string
+	findings, _, err := Scan(root, builtinSet(t), Options{OnWarn: func(m string) { warn = append(warn, m) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int]string{}
+	for _, f := range findings {
+		if f.RuleID == "py-hashlib-md5" {
+			got[f.Location.Line] = fmt.Sprint(f.Suppressed, " ", f.SuppressReason)
+		}
+	}
+	if got[2] != "true plant scanners (until 2027-06-30)" || got[3] != "false " || got[4] != "false " {
+		t.Errorf("findings %v", got)
+	}
+	if len(warn) != 2 || !strings.Contains(warn[0], "a.py:3: qshift:ignore py-hashlib-md5 expired on 2027-06-29") || !strings.Contains(warn[1], "a.py:4:") || !strings.Contains(warn[1], "suppresses nothing") {
+		t.Errorf("warnings %v", warn)
 	}
 }
 

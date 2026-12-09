@@ -17,6 +17,7 @@ import (
 
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/rules"
+	"github.com/qshiftlabs/qshift/internal/until"
 	"github.com/qshiftlabs/qshift/internal/walk"
 )
 
@@ -366,7 +367,7 @@ const (
 // marker starts a suppression comment
 const marker = "qshift:ignore"
 
-// suppressRe reads "qshift:ignore <rule-id>[,<rule-id>...] <reason>"; the id may be "*" or a list
+// suppressRe reads "qshift:ignore <rule-id>[,<rule-id>...] [until=YYYY-MM-DD] <reason>"; the id may be "*" or a list
 var suppressRe = regexp.MustCompile(`qshift:ignore\s+([A-Za-z0-9*][A-Za-z0-9_*.,-]*)(?:\s+(.*))?`)
 
 // Options control a source scan.
@@ -633,9 +634,16 @@ func suppression(lines []string, comments []bool, i int, ruleID string) (string,
 		if m == nil || !suppresses(m[1], ruleID) {
 			continue
 		}
-		reason := suppressReason(m[2])
+		date, reason := until.FromReason(suppressReason(m[2]))
+		//a bad or past date does not suppress; suppressionWarnings says why
+		if date != "" && (until.Check(date) != nil || until.Expired(date)) {
+			continue
+		}
 		if reason == "" {
 			reason = "no reason given"
+		}
+		if date != "" {
+			reason += " (until " + date + ")"
 		}
 		return reason, true
 	}
@@ -672,8 +680,17 @@ func suppressionWarnings(rel string, lines []string, set *rules.Set) []string {
 				out = append(out, fmt.Sprintf("%s:%d: %s names unknown rule %q", rel, i+1, marker, id))
 			}
 		}
-		if suppressReason(m[2]) == "" {
+		date, reason := until.FromReason(suppressReason(m[2]))
+		if reason == "" {
 			out = append(out, fmt.Sprintf("%s:%d: %s %s gives no reason", rel, i+1, marker, m[1]))
+		}
+		if date == "" {
+			continue
+		}
+		if err := until.Check(date); err != nil {
+			out = append(out, fmt.Sprintf("%s:%d: %s %s: %v, so it suppresses nothing", rel, i+1, marker, m[1], err))
+		} else if until.Expired(date) {
+			out = append(out, fmt.Sprintf("%s:%d: %s %s expired on %s: the finding counts again", rel, i+1, marker, m[1], date))
 		}
 	}
 	return out

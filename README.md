@@ -329,6 +329,10 @@ suppress:               # kept in the report as accepted, with the reason
   - rule: py-hashlib-md5
     path: tools/checksum.py
     reason: checksum of a public download, not a security use
+  - rule: conf-tls-old
+    path: deploy/plant-proxy.conf
+    reason: old barcode scanners at the plant, replaced in June 2027
+    until: 2027-06-30   # after this day the finding counts again
 
 levels:                 # another level for matching findings, with the reason
   - rule: dep-*
@@ -337,7 +341,7 @@ levels:                 # another level for matching findings, with the reason
     reason: legacy tool, removed in Q3 2027
 ```
 
-Patterns work as in `.gitignore`: a name without `/` matches at any depth, `**` spans folders, and a folder covers everything below it. `rule` is a rule id or a glob such as `dep-*`. Every `suppress` and `levels` entry needs a reason, and the reports show it (the HTML report under "Accepted by the team", SARIF as an external suppression). An entry that matches no finding prints a warning, so stale entries are noticed.
+Patterns work as in `.gitignore`: a name without `/` matches at any depth, `**` spans folders, and a folder covers everything below it. `rule` is a rule id or a glob such as `dep-*`. Every `suppress` and `levels` entry needs a reason, and the reports show it (the HTML report under "Accepted by the team", SARIF as an external suppression). An entry that matches no finding prints a warning, so stale entries are noticed. A `suppress` entry with `until` (YYYY-MM-DD) holds through that day; after it the findings count again and the scan prints a warning naming the entry.
 
 ## Pre-commit hook
 
@@ -381,6 +385,12 @@ etag = hashlib.md5(body).hexdigest()  # qshift:ignore py-hashlib-md5 cache key o
 ```
 
 Suppressed findings stay in the report with their reason, so a reviewer can see them. For a whole file or folder use `suppress` in the config file.
+
+To accept a finding only for a while, add `until=YYYY-MM-DD` to the comment. It holds through that day; after it the finding counts again and the scan prints a warning with the file and line:
+
+```nginx
+ssl_protocols TLSv1.1 TLSv1.2;  # qshift:ignore conf-tls-old until=2027-06-30 old scanners at the plant
+```
 
 ## Rules
 

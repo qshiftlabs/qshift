@@ -17,6 +17,7 @@ import (
 	"github.com/qshiftlabs/qshift/internal/grade"
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/scan/source"
+	"github.com/qshiftlabs/qshift/internal/until"
 )
 
 // Names are the file names looked up in the scanned folder, in order.
@@ -67,6 +68,8 @@ type Entry struct {
 	Path   string `yaml:"path"`
 	Level  string `yaml:"level"`
 	Reason string `yaml:"reason"`
+	// Until is the last day a suppress entry holds (YYYY-MM-DD); after it the findings count again
+	Until string `yaml:"until"`
 
 	level model.Level
 	used  int
@@ -164,6 +167,14 @@ func (e *Entry) check(section string, i int, wantLevel bool) error {
 		}
 		e.Path = cleanPattern(e.Path)
 	}
+	if e.Until != "" {
+		if wantLevel {
+			return fmt.Errorf("%s (%s): until belongs under suppress, not levels", where, e.Rule)
+		}
+		if err := until.Check(e.Until); err != nil {
+			return fmt.Errorf("%s (%s): %w", where, e.Rule, err)
+		}
+	}
 	switch {
 	case wantLevel:
 		lvl, err := model.ParseLevel(e.Level)
@@ -239,11 +250,18 @@ func (c *Config) Apply(fs []model.Finding) ([]model.Finding, []string) {
 		}
 		for j := range c.Suppress {
 			e := &c.Suppress[j]
+			if until.Expired(e.Until) {
+				continue
+			}
 			if e.matches(*f) {
 				//an entry that only meets inline suppressed findings is still in use, the comment just wins
 				e.used++
 				if !f.Suppressed {
-					f.Suppressed, f.SuppressReason, f.SuppressedBy = true, e.Reason, name
+					reason := e.Reason
+					if e.Until != "" {
+						reason += " (until " + e.Until + ")"
+					}
+					f.Suppressed, f.SuppressReason, f.SuppressedBy = true, reason, name
 				}
 				break
 			}
@@ -256,6 +274,10 @@ func (c *Config) Apply(fs []model.Finding) ([]model.Finding, []string) {
 		}
 	}
 	for i, e := range c.Suppress {
+		if until.Expired(e.Until) {
+			warn = append(warn, fmt.Sprintf("%s: suppress %d (rule %s%s) expired on %s: its findings count again", name, i+1, e.Rule, pathNote(e.Path), e.Until))
+			continue
+		}
 		if e.used == 0 {
 			warn = append(warn, fmt.Sprintf("%s: suppress %d (rule %s%s) matched no finding", name, i+1, e.Rule, pathNote(e.Path)))
 		}

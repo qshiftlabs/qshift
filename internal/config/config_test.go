@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/until"
 )
 
 func TestMatchPath(t *testing.T) {
@@ -43,6 +44,8 @@ func TestParseErrors(t *testing.T) {
 		"level missing":      "levels:\n  - rule: x\n    reason: y\n",
 		"level in suppress":  "suppress:\n  - rule: x\n    level: info\n    reason: y\n",
 		"bad glob":           "ignore:\n  - \"src/[\"\n",
+		"bad until":          "suppress:\n  - rule: x\n    reason: y\n    until: 2027-13-01\n",
+		"until in levels":    "levels:\n  - rule: x\n    level: info\n    reason: y\n    until: 2027-06-30\n",
 	}
 	for name, src := range cases {
 		if _, err := Parse([]byte(src)); err == nil {
@@ -93,6 +96,25 @@ levels:
 	}
 	if len(warn) != 1 || !strings.Contains(warn[0], "suppress 2 (rule never-*) matched no finding") {
 		t.Errorf("warnings %v", warn)
+	}
+}
+
+func TestSuppressUntil(t *testing.T) {
+	old := until.Today
+	defer func() { until.Today = old }()
+	c, err := Parse([]byte("suppress:\n  - rule: x\n    reason: plant scanners\n    until: 2027-06-30\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	until.Today = func() string { return "2027-06-30" }
+	out, warn := c.Apply([]model.Finding{{RuleID: "x"}})
+	if !out[0].Suppressed || out[0].SuppressReason != "plant scanners (until 2027-06-30)" || len(warn) != 0 {
+		t.Errorf("on the last day: %+v %v", out[0], warn)
+	}
+	until.Today = func() string { return "2027-07-01" }
+	out, warn = c.Apply([]model.Finding{{RuleID: "x"}})
+	if out[0].Suppressed || len(warn) != 1 || !strings.Contains(warn[0], "expired on 2027-06-30: its findings count again") {
+		t.Errorf("after it: %+v %v", out[0], warn)
 	}
 }
 
