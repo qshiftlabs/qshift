@@ -38,13 +38,15 @@ finding:
 ---
 id: conf-groups-no-pq
 language: conf
-description: TLS group list without an ML-KEM group in a server or OpenSSL config (switches off the hybrid default of OpenSSL 3.5+ and Go)
+description: TLS group list without an ML-KEM group in a server, OpenSSL, PostgreSQL or OpenVPN config (switches off the hybrid default of OpenSSL 3.5+ and Go)
 match:
   patterns:
     - '^\s*ssl_ecdh_curve\s+[A-Za-z0-9]'
     - '(?i)^\s*(ssl_conf_command|SSLOpenSSLConfCmd)\s+(Groups|Curves|ECDHParameters)\s+[A-Za-z0-9]'
     - '(?i)\bcurves\s+(X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)'
     - '(?i)^\s*(Groups|Curves)\s*=\s*(X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)'
+    - '(?i)^\s*(ssl_ecdh_curve|ssl_groups)\s*=\s*''?(X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)'
+    - '(?i)^\s*tls-groups\s+(X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)'
   not_patterns:
     - '(?i)mlkem'
     - '^\s*ssl_ecdh_curve\s+auto\s*;'
@@ -61,7 +63,7 @@ language: conf
 description: TLS group list with a hybrid group below CNSA 2.0 (X25519MLKEM768 or SecP256r1MLKEM768)
 match:
   patterns:
-    - '(?i)(ssl_ecdh_curve|ssl_conf_command\s+(groups|curves)|SSLOpenSSLConfCmd\s+(groups|curves)|\bcurves|^\s*(groups|curves)\s*=)\s*[^#;]*(X25519MLKEM768|SecP256r1MLKEM768)'
+    - '(?i)(ssl_ecdh_curve|ssl_groups|tls-groups|ssl_conf_command\s+(groups|curves)|SSLOpenSSLConfCmd\s+(groups|curves)|\bcurves|^\s*(groups|curves)\s*=)\s*[^#;]*(X25519MLKEM768|SecP256r1MLKEM768)'
   not_patterns:
     - '(?i)MLKEM1024'
 finding:
@@ -77,7 +79,7 @@ language: conf
 description: TLS group list with an ML-KEM-1024 group (SecP384r1MLKEM1024 or MLKEM1024)
 match:
   patterns:
-    - '(?i)(ssl_ecdh_curve|ssl_conf_command\s+(groups|curves)|SSLOpenSSLConfCmd\s+(groups|curves)|\bcurves|^\s*(groups|curves)\s*=)\s*[^#;]*(SecP384r1MLKEM1024|MLKEM1024)'
+    - '(?i)(ssl_ecdh_curve|ssl_groups|tls-groups|ssl_conf_command\s+(groups|curves)|SSLOpenSSLConfCmd\s+(groups|curves)|\bcurves|^\s*(groups|curves)\s*=)\s*[^#;]*(SecP384r1MLKEM1024|MLKEM1024)'
 finding:
   algorithm: SecP384r1MLKEM1024
   primitive: key-agreement

@@ -1,0 +1,22 @@
+id: cs-insecure-random-secret
+language: csharp
+description: Key, token, password, salt, nonce or IV made with System.Random
+match:
+  requires_import:
+    - 'new Random('
+    - 'new System.Random('
+    - 'Random.Shared'
+  patterns:
+    - '\.NextBytes\s*\(\s*{{secret}}'
+    - '{{secret}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?(?:\bnew\s+(?:System\.)?Random\s*\(|\bRandom\.Shared\b)'
+  not_patterns:
+    - '{{not_secret}}'
+    - '(?i)secure'
+    - '\bRandomNumberGenerator\b'
+finding:
+  algorithm: System.Random
+  primitive: drbg
+  level: high
+  confidence: high
+  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use System.Security.Cryptography.RandomNumberGenerator: RandomNumberGenerator.GetBytes(32) or RandomNumberGenerator.Fill(key).'

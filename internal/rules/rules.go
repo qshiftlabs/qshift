@@ -39,7 +39,9 @@ type Rule struct {
 type Match struct {
 	// RequiresImport gates the rule: at least one of these strings must appear in the file.
 	RequiresImport []string `yaml:"requires_import"`
-	Patterns       []string `yaml:"patterns"`
+	// NotInFile cancels the rule for a file that holds any of these strings (WireGuard peers with a PresharedKey)
+	NotInFile []string `yaml:"not_in_file"`
+	Patterns  []string `yaml:"patterns"`
 	// NotPatterns cancel a match when the same line also matches one of them (RE2 has no lookahead).
 	NotPatterns []string `yaml:"not_patterns"`
 	// Block extends a match that opens a bracket to the lines up to the closing one (at most
@@ -98,7 +100,25 @@ func (r *Rule) DowngradeFor(line string) (model.Level, string, bool) {
 	return d.level, d.Note, true
 }
 
+// macros a pattern may use; {{secret}} is a name that holds a token, secret, password, salt, nonce, IV,
+// OTP or CSRF value, or a key with a word that makes it a secret one (apiKey, AES_KEY, session_key), in
+// snake, camel or upper case; a bare key is mostly a map or list key, and keyboard or private never match
+var macros = strings.NewReplacer(
+	"{{secret}}", `(?:\b(?:\w*[_.])?(?:token|secret|passw(?:or)?d|pwd|salt|nonce|iv|otp|csrf)s?(?:[_.A-Z0-9]\w*)?\b|\b\w*[a-z0-9](?:Token|Secret|Passw(?:or)?d|Pwd|Salt|Nonce|Iv|IV|Otp|OTP|Csrf|CSRF)s?(?:[_A-Z0-9]\w*)?\b|\b(?:\w*_)?(?:TOKEN|SECRET|PASSW(?:OR)?D|PWD|SALT|NONCE|IV|OTP|CSRF)S?(?:_\w*)?\b|\b\w*?(?i:api|secret|private|priv|encryption|enc|aes|des|hmac|signing|session|master|crypto|cipher|auth|access|shared|wrap|jwt|license|activation)_?(?:[Kk]eys?|KEYS?)(?:[_.A-Z0-9]\w*)?\b)`,
+	"{{not_secret}}", `(?i)(?:key|token|secret|salt|nonce|iv|otp)s?_?(?:len|length|size|count|num|number|index|idx|id|name|type|bits|delay|timeout|ttl|offset|pos|position|interval|age|version|time|expir\w*)\b`,
+)
+
+func expand(ps []string) []string {
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = macros.Replace(p)
+	}
+	return out
+}
+
 func (r *Rule) compile() error {
+	r.Match.Patterns = expand(r.Match.Patterns)
+	r.Match.NotPatterns = expand(r.Match.NotPatterns)
 	if r.ID == "" {
 		return errors.New("rule without id")
 	}
@@ -165,6 +185,11 @@ func (r *Rule) compile() error {
 
 // Gate reports whether the file content passes the import check.
 func (r *Rule) Gate(content []byte) bool {
+	for _, s := range r.Match.NotInFile {
+		if bytes.Contains(content, []byte(s)) {
+			return false
+		}
+	}
 	if len(r.Match.RequiresImport) == 0 {
 		return true
 	}

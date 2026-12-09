@@ -1,0 +1,16 @@
+id: c-insecure-random-secret
+language: c
+description: Key, token, password, salt, nonce or IV made with rand(), random() or drand48()
+match:
+  patterns:
+    - '{{secret}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?\b(?:rand|random|drand48|lrand48|mrand48)\s*\(\s*\)'
+  not_patterns:
+    - '{{not_secret}}'
+    - '(?:::|\.|->)(?:rand|random)\s*\('
+finding:
+  algorithm: rand()
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use the OS generator: getrandom(), arc4random_buf(), BCryptGenRandom(), or RAND_bytes() from OpenSSL.'

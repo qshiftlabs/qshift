@@ -146,9 +146,10 @@ func isShellFile(rel, name string) bool {
 
 // Config files by exact name, by extension, and every file in these folders.
 var (
-	confNames = map[string]bool{"sshd_config": true, "ssh_config": true, "caddyfile": true, "main.cf": true, "master.cf": true}
-	confExts  = map[string]bool{".conf": true, ".cnf": true, ".cfg": true, ".vhost": true, ".properties": true}
-	confDirs  = map[string]bool{"sites-available": true, "sites-enabled": true, "conf.d": true, "conf-available": true, "conf-enabled": true,
+	confNames = map[string]bool{"sshd_config": true, "ssh_config": true, "caddyfile": true, "main.cf": true, "master.cf": true,
+		"java.security": true, "web.config": true, "app.config": true, "machine.config": true}
+	confExts = map[string]bool{".conf": true, ".cnf": true, ".cfg": true, ".vhost": true, ".properties": true, ".ovpn": true}
+	confDirs = map[string]bool{"sites-available": true, "sites-enabled": true, "conf.d": true, "conf-available": true, "conf-enabled": true,
 		"sshd_config.d": true, "ssh_config.d": true, "snippets": true}
 	//templates of config files (Ansible, Chef, Helm): nginx.conf.j2
 	templateExts = []string{".j2", ".jinja", ".jinja2", ".tmpl", ".tpl", ".template", ".erb"}
@@ -206,13 +207,21 @@ func LanguageOf(rel string) string {
 	}
 	dir := strings.ToLower(path.Base(path.Dir(rel)))
 	ext := path.Ext(name)
-	if confNames[name] || confExts[ext] || (confDirs[dir] && !notConfExts[ext]) {
+	if confNames[name] || confExts[ext] || (confDirs[dir] && !notConfExts[ext]) || dotnetConfig(name) {
 		return ConfLanguage
 	}
 	if ext == ".yaml" || ext == ".yml" {
 		return K8sLanguage
 	}
 	return ""
+}
+
+// dotnetConfig reports a .NET config file: Web.Release.config, MyApp.exe.config, MyLib.dll.config
+func dotnetConfig(name string) bool {
+	if !strings.HasSuffix(name, ".config") {
+		return false
+	}
+	return strings.HasPrefix(name, "web.") || strings.HasPrefix(name, "app.") || strings.HasSuffix(name, ".exe.config") || strings.HasSuffix(name, ".dll.config")
 }
 
 // IsManifest reports whether YAML content is a Kubernetes manifest (apiVersion and kind at the start of a line).

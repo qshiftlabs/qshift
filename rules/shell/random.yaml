@@ -1,0 +1,15 @@
+id: shell-insecure-random-secret
+language: shell
+description: Key, token or password made with $RANDOM
+match:
+  patterns:
+    - '{{secret}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?\$\{?RANDOM\b'
+  not_patterns:
+    - '{{not_secret}}'
+finding:
+  algorithm: $RANDOM
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use openssl rand -hex 32, or head -c 32 /dev/urandom | base64.'

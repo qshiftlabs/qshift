@@ -1,0 +1,27 @@
+id: conf-krb5-allow-weak
+language: conf
+description: Kerberos allow_weak_crypto switched on (DES and other single-DES enctypes allowed)
+match:
+  patterns:
+    - '(?i)^\s*allow_weak_crypto\s*=\s*(true|yes|1)\b'
+finding:
+  algorithm: DES (Kerberos)
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken today. CNSA 2.0 symmetric encryption: AES-256."
+  fix: "Remove allow_weak_crypto (the default is false) and use aes256-cts-hmac-sha384-192 aes256-cts-hmac-sha1-96 enctypes."
+---
+id: conf-krb5-weak-enctype
+language: conf
+description: Kerberos enctype list with DES, 3DES or RC4 (arcfour)
+match:
+  patterns:
+    - '(?i)^\s*(default_tkt_enctypes|default_tgs_enctypes|permitted_enctypes|supported_enctypes|master_key_type)\s*=\s*[^#]*\b(des-\S+|des|des3-\S+|des3|rc4-hmac\S*|rc4|arcfour-\S+|arcfour)\b'
+finding:
+  algorithm: DES/3DES/RC4 (Kerberos)
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (RC4-HMAC tickets are a common Kerberoasting target). CNSA 2.0 symmetric encryption: AES-256."
+  fix: "List only aes256-cts-hmac-sha384-192 aes256-cts-hmac-sha1-96 (and aes128 variants while old clients need them), then rekey the principals."

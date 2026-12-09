@@ -1,0 +1,56 @@
+id: conf-dotnet-machinekey-weak
+language: conf
+description: ASP.NET machineKey with MD5, SHA-1, DES or 3DES (web.config)
+match:
+  patterns:
+    - '(?i)<machineKey\b[^>]*\bvalidation\s*=\s*"(MD5|SHA1|3DES|TripleDES)"'
+    - '(?i)<machineKey\b[^>]*\bdecryption\s*=\s*"(DES|3DES)"'
+finding:
+  algorithm: MD5/SHA-1/3DES (machineKey)
+  primitive: mac
+  level: high
+  confidence: high
+  cnsa2: "Weak today: protects view state, forms authentication tickets and other signed or encrypted data. CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use validation=\"HMACSHA512\" (or HMACSHA256) and decryption=\"AES\", with new keys."
+---
+id: conf-dotnet-wcf-3des-suite
+language: conf
+description: WCF message security algorithmSuite with 3DES
+match:
+  patterns:
+    - '(?i)\balgorithmSuite\s*=\s*"(TripleDes\w*)"'
+finding:
+  algorithm: 3DES (WCF)
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (64-bit blocks). Every WCF suite also wraps keys with RSA, which is quantum-vulnerable. CNSA 2.0: AES-256."
+  fix: "Use Basic256Sha256 at least, and plan the move off WCF message security to TLS 1.3 with post-quantum key exchange."
+---
+id: conf-dotnet-wcf-aes128-suite
+language: conf
+description: WCF message security algorithmSuite with 128 or 192-bit AES
+match:
+  patterns:
+    - '(?i)\balgorithmSuite\s*=\s*"(Basic128\w*|Basic192\w*)"'
+finding:
+  algorithm: AES-128/192 (WCF)
+  primitive: block-cipher
+  level: medium
+  confidence: high
+  cnsa2: "Below CNSA 2.0, which wants AES-256. Every WCF suite also wraps keys with RSA, which is quantum-vulnerable."
+  fix: "Use Basic256Sha256, and plan the move off WCF message security to TLS 1.3 with post-quantum key exchange."
+---
+id: conf-dotnet-weak-tls-switch
+language: conf
+description: .NET Framework switch that turns off strong crypto or the system default TLS versions
+match:
+  patterns:
+    - '(?i)Switch\.System\.Net\.DontEnable(SchUseStrongCrypto|SystemDefaultTlsVersions)\s*=\s*true'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Lets the application fall back to SSL 3.0, TLS 1.0 and 1.1 and weak suites. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Remove the switch (or set it to false) so the OS default TLS versions apply, and target .NET Framework 4.7+ or modern .NET."

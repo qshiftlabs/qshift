@@ -1,0 +1,15 @@
+id: php-insecure-random-secret
+language: php
+description: Key, token, password, salt, nonce or IV made with rand, mt_rand, uniqid, lcg_value or str_shuffle
+match:
+  patterns:
+    - '{{secret}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?\b(?:rand|mt_rand|lcg_value|uniqid|str_shuffle|array_rand)\s*\('
+  not_patterns:
+    - '{{not_secret}}'
+finding:
+  algorithm: Non-cryptographic RNG
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use random_bytes(32) (bin2hex for text) or random_int() for numbers.'

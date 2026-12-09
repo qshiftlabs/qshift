@@ -1,0 +1,19 @@
+id: py-insecure-random-secret
+language: python
+description: Key, token, password, salt, nonce or IV made with the random module (Mersenne Twister) or numpy.random
+match:
+  requires_import:
+    - 'random'
+  patterns:
+    - '{{secret}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?\brandom\.(?:random|randint|randrange|choice|choices|sample|getrandbits|randbytes|bytes|uniform|shuffle)\s*\('
+  not_patterns:
+    - '{{not_secret}}'
+    - '\bSystemRandom\b'
+    - '\bsecrets\.'
+finding:
+  algorithm: Non-cryptographic RNG
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use the secrets module: secrets.token_bytes(32), secrets.token_urlsafe(32), secrets.choice(), or os.urandom().'

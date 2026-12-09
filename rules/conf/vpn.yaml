@@ -1,0 +1,117 @@
+id: conf-wireguard-no-psk
+language: conf
+description: WireGuard peer without a PresharedKey (the tunnel key comes from X25519 alone)
+match:
+  requires_import:
+    - "AllowedIPs"
+  not_in_file:
+    - "PresharedKey"
+  patterns:
+    - '^\s*\[Peer\]\s*$'
+finding:
+  algorithm: X25519 (WireGuard)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange: recorded WireGuard traffic can be decrypted once X25519 falls. A PresharedKey mixes a symmetric secret into every handshake, which keeps the traffic safe from that."
+  fix: "Add PresharedKey = <wg genpsk> to each [Peer] on both sides (or rotate post-quantum preshared keys with a tool such as Rosenpass)."
+---
+id: conf-openvpn-old-tls
+language: conf
+description: OpenVPN control channel allowing TLS 1.0 or 1.1
+match:
+  patterns:
+    - '^\s*tls-version-min\s+1\.[01]\b'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Set tls-version-min 1.2 (1.3 where every client has OpenVPN 2.5+ with OpenSSL 1.1.1+)."
+---
+id: conf-openvpn-tls12-cap
+language: conf
+description: OpenVPN control channel capped at TLS 1.2 (no post-quantum key exchange possible)
+match:
+  patterns:
+    - '^\s*tls-version-max\s+1\.[0-2]\b'
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so recorded traffic can be decrypted later."
+  fix: "Remove tls-version-max, and set tls-groups X25519MLKEM768:X25519 where OpenVPN is built with OpenSSL 3.5+."
+---
+id: conf-openvpn-weak-cipher
+language: conf
+description: OpenVPN data channel with Blowfish, DES, 3DES, RC2 or CAST5
+match:
+  patterns:
+    - '(?i)^\s*(cipher|data-ciphers|data-ciphers-fallback|ncp-ciphers)\s+(\S+:)*(BF-CBC|DES-\S+|DES-EDE3?-\S+|DESX-CBC|RC2-\S+|CAST5-\S+)'
+finding:
+  algorithm: Blowfish/DES/3DES
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (64-bit blocks, SWEET32). CNSA 2.0 symmetric encryption: AES-256."
+  fix: "Use data-ciphers AES-256-GCM:AES-128-GCM (OpenVPN 2.5+) and drop the old cipher line."
+---
+id: conf-openvpn-weak-auth
+language: conf
+description: OpenVPN HMAC with MD5 or SHA-1
+match:
+  patterns:
+    - '(?i)^\s*auth\s+(RSA-)?(MD5|SHA1)\s*(#|$)'
+finding:
+  algorithm: HMAC-MD5/SHA-1
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Below CNSA 2.0, which wants SHA-384."
+  fix: "Set auth SHA384 (only used with non-AEAD ciphers; AES-GCM data channels ignore it)."
+---
+id: conf-ipsec-weak
+language: conf
+description: IPsec proposal (strongSwan, Libreswan) with MODP 768-1536, DES, 3DES, Blowfish or MD5
+match:
+  patterns:
+    - '(?i)^\s*(ike|esp|ah|phase2alg|proposals|esp_proposals|ah_proposals)\s*[=:]\s*[^#]*\b(modp768|modp1024|modp1536|3des|des|blowfish\d*|md5)\b'
+finding:
+  algorithm: MODP-1024/3DES/MD5
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today (RFC 8221 and RFC 8247 retire them). CNSA 2.0: AES-256, SHA-384, and ML-KEM-1024 for key establishment."
+  fix: "Use aes256gcm16-prfsha384-ecp384 (strongSwan) or ike=aes_gcm256-sha2_384;dh20 (Libreswan), and add ML-KEM where the peers support it."
+---
+id: conf-ipsec-sha1
+language: conf
+description: IPsec proposal (strongSwan, Libreswan) with SHA-1 integrity or PRF
+match:
+  patterns:
+    - '(?i)^\s*(ike|esp|ah|phase2alg|proposals|esp_proposals|ah_proposals)\s*[=:]\s*[^#]*\b(sha1|sha|prfsha1)\b'
+finding:
+  algorithm: HMAC-SHA-1 (IPsec)
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Still allowed by RFC 8221, but below CNSA 2.0, which wants SHA-384."
+  fix: "Use sha384 (strongSwan) or sha2_384 (Libreswan), or an AEAD such as aes256gcm16, which needs no separate integrity algorithm."
+---
+id: conf-ipsec-ike-no-pq
+language: conf
+description: IKE proposal with classic Diffie-Hellman only (no ML-KEM additional key exchange)
+match:
+  patterns:
+    - '(?i)^\s*(ike|proposals)\s*[=:]\s*[^#]*\b(modp\d+|ecp\d+(bp)?|x25519|x448|curve25519|curve448|dh\d+)\b'
+  not_patterns:
+    - '(?i)ml_?kem'
+finding:
+  algorithm: classic IKE key exchange
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: recorded IPsec traffic can be decrypted later. CNSA 2.0 wants ML-KEM-1024."
+  fix: "Add an additional ML-KEM key exchange (RFC 9370) where both peers support it: strongSwan 6.0+ proposals = aes256gcm16-prfsha384-ecp384-ke1_mlkem1024, Libreswan ike=...;addke1=ml_kem_1024."

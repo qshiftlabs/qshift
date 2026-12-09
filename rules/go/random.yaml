@@ -1,0 +1,19 @@
+id: go-insecure-random-secret
+language: go
+description: Key, token, password, salt, nonce or IV made with math/rand
+match:
+  requires_import:
+    - '"math/rand'
+  patterns:
+    - '{{secret}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?\brand\.(?:Int\d*n?|Int\d*N|IntN|N|Uint\d*N?|Float\d+|Perm)\s*\('
+  not_patterns:
+    - '{{not_secret}}'
+    - '\brand\.Reader\b'
+    - '\brand\.Text\s*\('
+finding:
+  algorithm: math/rand
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use crypto/rand: rand.Read(key), or rand.Text() (Go 1.24+) for tokens.'
