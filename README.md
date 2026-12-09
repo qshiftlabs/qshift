@@ -368,6 +368,10 @@ Without pre-commit, put `qshift scan --staged --fail-on high` in `.git/hooks/pre
 {"mcpServers": {"qshift": {"command": "qshift", "args": ["mcp"]}}}
 ```
 
+Listed in the Glama MCP directory:
+
+[![qshift MCP server](https://glama.ai/mcp/servers/qshiftlabs/qshift/badges/card.svg)](https://glama.ai/mcp/servers/qshiftlabs/qshift)
+
 ## Baseline: fail only on new findings
 
 A project with many findings can still gate pull requests: record what is there today, commit the file, and let CI fail only when something new appears.
