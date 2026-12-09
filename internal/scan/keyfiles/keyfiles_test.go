@@ -75,12 +75,76 @@ func sshRSABlob(k *rsa.PublicKey) []byte {
 func opensshPEM(blob []byte, cipher string) []byte {
 	b := []byte("openssh-key-v1\x00")
 	b = append(b, sshStr([]byte(cipher))...)
-	b = append(b, sshStr([]byte("none"))...)
+	kdf := "none"
+	if cipher != "none" {
+		kdf = "bcrypt"
+	}
+	b = append(b, sshStr([]byte(kdf))...)
 	b = append(b, sshStr(nil)...)
 	b = binary.BigEndian.AppendUint32(b, 1)
 	b = append(b, sshStr(blob)...)
 	b = append(b, sshStr([]byte("private part not read"))...)
 	return pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: b})
+}
+
+func mustDER(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := asn1.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// pbes2Params builds PBES2 with PBKDF2 (keyLength set, prf left out when hash is "") and a cipher
+func pbes2Params(t *testing.T, cipher, hash string) pkix.AlgorithmIdentifier {
+	oid := func(s string) asn1.ObjectIdentifier {
+		var o asn1.ObjectIdentifier
+		for _, p := range strings.Split(s, ".") {
+			n, _ := strconv.Atoi(p)
+			o = append(o, n)
+		}
+		return o
+	}
+	var kdfParams []byte
+	if hash == "" {
+		kdfParams = mustDER(t, struct {
+			Salt   []byte
+			N, Len int
+		}{[]byte("12345678"), 2048, 24})
+	} else {
+		kdfParams = mustDER(t, struct {
+			Salt []byte
+			N    int
+			PRF  pkix.AlgorithmIdentifier
+		}{[]byte("12345678"), 600000, pkix.AlgorithmIdentifier{Algorithm: oid(hash), Parameters: asn1.NullRawValue}})
+	}
+	params := mustDER(t, struct{ KDF, Enc pkix.AlgorithmIdentifier }{
+		pkix.AlgorithmIdentifier{Algorithm: oid("1.2.840.113549.1.5.12"), Parameters: asn1.RawValue{FullBytes: kdfParams}},
+		pkix.AlgorithmIdentifier{Algorithm: oid(cipher), Parameters: asn1.RawValue{FullBytes: mustDER(t, []byte("0123456789abcdef"))}},
+	})
+	return pkix.AlgorithmIdentifier{Algorithm: oid("1.2.840.113549.1.5.13"), Parameters: asn1.RawValue{FullBytes: params}}
+}
+
+func encPKCS8(t *testing.T, alg pkix.AlgorithmIdentifier) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: mustDER(t, struct {
+		Algo pkix.AlgorithmIdentifier
+		Data []byte
+	}{alg, []byte("ciphertext")})})
+}
+
+func TestSchemeNames(t *testing.T) {
+	b, _ := pem.Decode(encPKCS8(t, pbes2Params(t, "2.16.840.1.101.3.4.1.42", "1.2.840.113549.2.9")))
+	if s, ok := pkcs8Scheme(b.Bytes); !ok || s.weak || s.name != "PBES2 AES-256-CBC, PBKDF2 HMAC-SHA-256, 600000 rounds" {
+		t.Errorf("aes: %+v %v", s, ok)
+	}
+	b, _ = pem.Decode(encPKCS8(t, pbes2Params(t, "1.2.840.113549.3.7", "")))
+	if s, ok := pkcs8Scheme(b.Bytes); !ok || !s.weak || s.name != "PBES2 3DES, PBKDF2 HMAC-SHA-1, 2048 rounds" {
+		t.Errorf("3des: %+v %v", s, ok)
+	}
+	if s := opensshScheme("aes256-ctr", "bcrypt"); s.weak || s.name != "aes256-ctr with bcrypt" {
+		t.Errorf("openssh: %+v", s)
+	}
 }
 
 func ids(fs []model.Finding) []string {
@@ -116,6 +180,14 @@ func TestFile(t *testing.T) {
 		{"pkcs1 rsa", "old.pem", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaKey)}), []string{"key-private-in-repo", "key-rsa"}},
 		{"pkcs8 mldsa", "pq.key", pkcs8PEM(t, ml87), []string{"key-mldsa-cnsa2", "key-private-in-repo"}},
 		{"encrypted", "enc.key", pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: []byte{1}}), []string{"key-encrypted-in-repo"}},
+		{"pbes2 aes", "aes.key", encPKCS8(t, pbes2Params(t, "2.16.840.1.101.3.4.1.42", "1.2.840.113549.2.9")), []string{"key-encrypted-in-repo"}},
+		{"pbes2 3des", "des3.key", encPKCS8(t, pbes2Params(t, "1.2.840.113549.3.7", "")), []string{"key-encrypted-in-repo", "key-encrypted-weak"}},
+		{"pbes1", "old.key", encPKCS8(t, pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 3}, Parameters: asn1.RawValue{FullBytes: mustDER(t, struct {
+			Salt []byte
+			N    int
+		}{[]byte("12345678"), 2048})}}), []string{"key-encrypted-in-repo", "key-encrypted-weak"}},
+		{"traditional pem", "trad.key", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Headers: map[string]string{"Proc-Type": "4,ENCRYPTED", "DEK-Info": "AES-256-CBC,00112233445566778899AABBCCDDEEFF"}, Bytes: []byte{1}}), []string{"key-encrypted-in-repo", "key-encrypted-weak"}},
+		{"openssh 3des", "old_ssh.key", opensshPEM(edBlob, "3des-cbc"), []string{"key-ecc", "key-encrypted-in-repo", "key-encrypted-weak"}},
 		{"public key", "jwt.pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), []string{"key-ecc"}},
 		{"ssh public", "deploy.pub", []byte("ssh-rsa " + base64.StdEncoding.EncodeToString(sshRSABlob(&rsaKey.PublicKey)) + " ci@host\n"), []string{"key-rsa"}},
 		{"openssh private", "id_ed25519", opensshPEM(edBlob, "none"), []string{"key-ecc", "key-private-in-repo"}},

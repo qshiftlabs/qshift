@@ -191,8 +191,8 @@ func pemBlock(loc model.Location, b *pem.Block, now time.Time) []model.Finding {
 		}
 		return certs.KeyFindings(k, loc, "public key", false)
 	case "PRIVATE KEY", "RSA PRIVATE KEY", "EC PRIVATE KEY":
-		if _, enc := b.Headers["DEK-Info"]; enc {
-			return []model.Finding{encryptedKey(loc)}
+		if dek, enc := b.Headers["DEK-Info"]; enc {
+			return encryptedFindings(loc, pemScheme(dek), true)
 		}
 		pub, err := privatePublic(b.Type, b.Bytes)
 		if err != nil {
@@ -208,7 +208,8 @@ func pemBlock(loc model.Location, b *pem.Block, now time.Time) []model.Finding {
 		}
 		return certs.KeyFindings(pub, loc, "private key", true)
 	case "ENCRYPTED PRIVATE KEY":
-		return []model.Finding{encryptedKey(loc)}
+		s, ok := pkcs8Scheme(b.Bytes)
+		return encryptedFindings(loc, s, ok)
 	case "OPENSSH PRIVATE KEY":
 		return opensshPrivate(loc, b.Bytes)
 	case "DSA PRIVATE KEY":
@@ -402,7 +403,8 @@ func opensshPrivate(loc model.Location, b []byte) []model.Finding {
 	if err != nil {
 		return nil
 	}
-	if _, b, err = sshString(b); err != nil { // kdf name
+	kdf, b, err := sshString(b)
+	if err != nil {
 		return nil
 	}
 	if _, b, err = sshString(b); err != nil { // kdf options
@@ -421,11 +423,17 @@ func opensshPrivate(loc model.Location, b []byte) []model.Finding {
 		return nil
 	}
 	if string(cipher) != "none" {
+		s := opensshScheme(string(cipher), string(kdf))
 		f := encryptedKey(loc)
 		f.Algorithm = alg
-		f.Description = fmt.Sprintf("Password protected SSH private key (%s) in the repository", alg)
+		f.Snippet = "encrypted private key (" + s.name + ")"
+		f.Description = fmt.Sprintf("Password protected SSH private key (%s, %s) in the repository", alg, s.name)
 		f.Fix = "Keep private keys in a secret store, not in the repository."
-		return append(sshFindings(loc, alg, bits, "SSH private key", false), f)
+		out := append(sshFindings(loc, alg, bits, "SSH private key", false), f)
+		if s.weak {
+			out = append(out, weakEncryption(loc, s))
+		}
+		return out
 	}
 	return sshFindings(loc, alg, bits, "SSH private key", true)
 }
