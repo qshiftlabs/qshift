@@ -251,6 +251,10 @@ func TestClassifySoftware(t *testing.T) {
 		{"www.googleapis.com", map[string]string{"Server": "ESF"}, ""},
 		{"app.example.com", map[string]string{"Server": "Google Frontend"}, "google"},
 		{"lb.example.com", map[string]string{"Server": "nginx", "Via": "1.1 google"}, "google"},
+		{"", map[string]string{"Server": "awselb/2.0"}, "awselb"},
+		{"", map[string]string{"Server": "QRATOR"}, "qrator"},
+		{"", map[string]string{"Server": "BigIP"}, "f5"},
+		{"", map[string]string{"Server": "elb"}, ""},
 	}
 	for _, c := range cases {
 		h := http.Header{}

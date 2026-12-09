@@ -28,6 +28,8 @@ var platformNames = map[string]string{
 	"vercel":     "Vercel",
 	"netlify":    "Netlify",
 	"github":     "GitHub Pages",
+	"awselb":     "Amazon Elastic Load Balancing",
+	"qrator":     "Qrator",
 	"nginx":      "nginx",
 	"apache":     "Apache",
 	"litespeed":  "LiteSpeed",
@@ -35,6 +37,7 @@ var platformNames = map[string]string{
 	"caddy":      "Caddy",
 	"envoy":      "Envoy",
 	"haproxy":    "HAProxy",
+	"f5":         "F5 BIG-IP",
 }
 
 // ClassifySoftware names the platform from the host name and the response headers: CDN and hosting
@@ -68,6 +71,12 @@ func ClassifySoftware(host string, h http.Header) Software {
 	//gws and ESF are Google's own sites and APIs, not Google Cloud hosting
 	case s == "google frontend" || via == "1.1 google":
 		id = "google"
+	case strings.HasPrefix(s, "awselb"):
+		id = "awselb"
+	case strings.HasPrefix(s, "qrator"):
+		id = "qrator"
+	case s == "bigip" || strings.HasPrefix(s, "big-ip"):
+		id = "f5"
 	case strings.HasPrefix(s, "nginx"), strings.HasPrefix(s, "openresty"):
 		id = "nginx"
 	case strings.HasPrefix(s, "apache"):
