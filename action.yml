@@ -46,7 +46,7 @@ inputs:
     description: More qshift flags, e.g. --no-default-ignores or --rules .qshift/rules
     default: ""
   version:
-    description: qshift release to use, e.g. v0.2.24, or latest. Default is the release of this action's tag (vX.Y.Z), else the one in action/VERSION. "source" builds this action's own commit with Go
+    description: qshift release to use, e.g. v0.2.25, or latest. Default is the release of this action's tag (vX.Y.Z), else the one in action/VERSION. "source" builds this action's own commit with Go
     default: ""
   fix-pr:
     description: "true rewrites weak TLS lines in the repository's server configs (nginx, Apache, HAProxy, Caddy, Dovecot, Postfix, OpenSSL) with qshift fix and opens one pull request with them. Needs permissions contents write and pull-requests write. Not on pull_request runs"
@@ -57,8 +57,11 @@ inputs:
   fix-branch:
     description: "Branch of the fix pull request; every run replaces it with the current fixes, so the action refuses the branch the run is on, the default branch, main, master, and an existing branch whose newest commit it did not make"
     default: qshift/fix-tls-configs
+  pr-comment:
+    description: "true keeps one comment on a pull request when it adds quantum-vulnerable, weak or below-profile findings (code or dependencies) that its base branch does not have; rewritten on every push, nothing written when it adds none. Needs permission pull-requests write; pull requests from forks get a read-only token and only a warning"
+    default: "true"
   token:
-    description: Token for the fix pull request
+    description: Token for the fix pull request and the pull request comment
     default: ${{ github.token }}
   upload-key:
     description: Upload key (qsk_...) of your qshiftlabs.com workspace; when set, the JSON result is sent there. Pass it from a secret
@@ -161,6 +164,24 @@ runs:
         INPUT_FIX_OPENSSL35: ${{ inputs.fix-openssl35 }}
         INPUT_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/action/fix-pr.sh"
+
+    - name: Comment on the pull request
+      if: inputs.pr-comment == 'true' && inputs.servers == '' && github.event_name == 'pull_request' && steps.scan.outputs.dir != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        QSHIFT_BIN: ${{ steps.install.outputs.bin }}
+        QSHIFT_JSON: ${{ steps.scan.outputs.dir }}/qshift.json
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_PROFILE: ${{ inputs.profile }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_SNIPPETS: ${{ inputs.snippets }}
+        INPUT_ARGS: ${{ inputs.args }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GH_TOKEN: ${{ inputs.token }}
+        LINK_BASE: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.pull_request.head.sha }}/
+      run: bash "$GITHUB_ACTION_PATH/action/pr-comment.sh"
 
     - name: Result
       shell: bash

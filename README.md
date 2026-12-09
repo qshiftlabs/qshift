@@ -34,6 +34,7 @@ qshift scan [path]                 # scan a folder (default .): source code, ser
   --html report.html --title "Name" # one-file report to send to a customer or auditor (prints to PDF)
   --profile cnsa2|nist|eu          # grading profile (default cnsa2)
   --fail-on critical|high|medium   # exit 1 for CI
+  --fail-on-partial                # exit 1 when code in a language without rules was found or files could not be read
   --write-baseline FILE            # record today's findings (commit the file)
   --baseline FILE                  # findings in FILE do not count for --fail-on: CI fails only on new ones
   --rules ./my-rules               # extra YAML rules
@@ -62,7 +63,9 @@ qshift verify checksums.txt.sig    # check a release download (see Install)
 qshift version
 ```
 
-Exit codes: 0 no finding at or above `--fail-on`, 1 findings at or above it, 2 error.
+Exit codes: 0 no finding at or above `--fail-on`, 1 findings at or above it (or a partial scan with `--fail-on-partial`), 2 error.
+
+Every folder scan says what it did not look at, so a clean result over code qshift cannot read is not taken for "no cryptography": the files found and analyzed, code files in languages without rules yet (Dart, Elixir, Lua, Perl, PowerShell, Solidity, Terraform and others, by count), files that could not be read, and the folders and test files left out on purpose. It is the `Coverage` lines of the text report, the coverage part of the Markdown summary and the HTML report, `coverage` in the JSON and in the SARIF run properties, and `compositions` with aggregate `incomplete` in the CBOM when code went unread. When most of the code is in a language without rules, the first next step says the grade covers only the files that were read.
 
 ## Upload results to qshiftlabs.com
 
@@ -117,7 +120,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: qshiftlabs/qshift@v0.2.24
+      - uses: qshiftlabs/qshift@v0.2.25
         with:
           fail-on: high          # fail on weak crypto; critical also fails on RSA/ECC
 ```
@@ -145,7 +148,8 @@ The artifact is named `qshift-reports-JOB-HASH` and the code scanning category `
 | `fix-pr` | `false` | `true` rewrites weak TLS lines in the repository's server configs with `qshift fix` and opens one pull request (see Fixing server configs); needs `contents: write` and `pull-requests: write`; skipped on pull request runs |
 | `fix-openssl35` | `false` | `true` keeps group lists and puts X25519MLKEM768 first; only when every server runs OpenSSL 3.5 or newer |
 | `fix-branch` | `qshift/fix-tls-configs` | branch of that pull request, replaced on every run |
-| `token` | `github.token` | token used for the pull request |
+| `pr-comment` | `true` | on `pull_request` runs, scans the base commit too and keeps one comment on the pull request when it adds quantum-vulnerable, weak or below-profile findings (code or dependencies) the base branch does not have; rewritten on every push, turned into an all-clear when a later push adds none, nothing written otherwise. Needs `pull-requests: write`; with a read-only token (pull requests from forks) it only warns |
+| `token` | `github.token` | token used for the fix pull request and the pull request comment |
 | `upload-key` | | `qsk_...` key of your qshiftlabs.com workspace, from a secret; sends the JSON result there |
 | `upload-url` | `https://qshiftlabs.com/api/v1/scans` | upload address of the qshift website |
 
@@ -165,7 +169,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.24
+    uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.25
     secrets:
       upload-key: ${{ secrets.QSHIFT_KEY }}
 ```
@@ -269,7 +273,7 @@ permissions:
   pull-requests: write
 steps:
   - uses: actions/checkout@v5
-  - uses: qshiftlabs/qshift@v0.2.24
+  - uses: qshiftlabs/qshift@v0.2.25
     with:
       fix-pr: true
 ```
@@ -335,7 +339,7 @@ Patterns work as in `.gitignore`: a name without `/` matches at any depth, `**` 
 ```yaml
 repos:
   - repo: https://github.com/qshiftlabs/qshift
-    rev: v0.2.24
+    rev: v0.2.25
     hooks:
       - id: qshift
 ```
