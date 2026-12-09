@@ -7,7 +7,7 @@ import { Resvg } from "@resvg/resvg-js";
 const [site = "https://qshiftlabs.com", out = "cards"] = process.argv.slice(2);
 const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 const fonts = ["sora-400.ttf", "sora-700.ttf"].map((f) => path.join(here, "fonts", f));
-const logo = fs.readFileSync(path.join(here, "..", "web", "public", "favicon.svg"), "utf8").replace("<svg ", '<svg x="80" y="64" width="52" height="52" ');
+const logo = fs.readFileSync(path.join(here, "logo.svg"), "utf8").replace("<svg ", '<svg x="80" y="64" width="52" height="52" ');
 
 const colors = { "A+": ["#0F3B33", "#5EE0A8"], A: ["#0F3B33", "#5EE0A8"], B: ["#16392F", "#7FD9A3"], C: ["#3D2F10", "#FFC861"], D: ["#43260F", "#FFA15C"], F: ["#45182A", "#FF7A85"] };
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
