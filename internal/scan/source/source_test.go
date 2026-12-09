@@ -585,6 +585,7 @@ var ruleCases = []ruleCase{
 	{"js math random delay", "a.js", "javascript", "const delay = Math.random() * 1000;\nconst id = 'x' + Math.random();\n", nil, ""},
 	{"java random string token", "A.java", "java", "String resetToken = RandomStringUtils.randomAlphanumeric(32);\n", []string{"java-insecure-random-secret"}, ""},
 	{"java new random iv", "A.java", "java", "byte[] iv = new byte[16];\nnew Random().nextBytes(iv);\n", []string{"java-insecure-random-secret"}, ""},
+	{"java random wipe of a secret", "A.java", "java", "for (int i = 0; i < n; i++) {\n    this.secretArray[i] = (char) ThreadLocalRandom.current().nextInt();\n}\n", nil, ""},
 	{"java random field salt", "A.java", "java", "import java.util.Random;\nprivate final Random rnd = new Random();\nrnd.nextBytes(salt);\n", nil, ""},
 	{"java secure random salt", "A.java", "java", "import java.security.SecureRandom;\nSecureRandom random = new SecureRandom();\nrandom.nextBytes(salt);\nString code = String.valueOf(new Random().nextInt(6));\n", nil, ""},
 	{"cs random key", "a.cs", "csharp", "var rng = new Random();\nrng.NextBytes(aesKey);\n", []string{"cs-insecure-random-secret"}, model.LevelHigh},

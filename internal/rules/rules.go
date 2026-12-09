@@ -203,6 +203,16 @@ func (r *Rule) Gate(content []byte) bool {
 
 // MatchLine returns the 0-based byte offset of the first pattern match, or -1.
 func (r *Rule) MatchLine(line string) int {
+	//the words every match holds, checked first: far cheaper than the patterns
+	if r.hasNeedles {
+		lower := ""
+		if len(r.needles.fold) > 0 {
+			lower = strings.ToLower(line)
+		}
+		if !r.needles.anyIn(line, lower) {
+			return -1
+		}
+	}
 	at := -1
 	for _, re := range r.patterns {
 		if loc := re.FindStringIndex(line); loc != nil {

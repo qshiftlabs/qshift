@@ -8,6 +8,7 @@ match:
   not_patterns:
     - '{{not_secret}}'
     - '(?i)secure'
+    - '^\s*(?:this\.)?\w+\s*\[[^\]]+\]\s*=[^=]'
 finding:
   algorithm: java.util.Random
   primitive: drbg
