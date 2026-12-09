@@ -1,0 +1,65 @@
+id: py-secp256k1
+language: python
+description: "secp256k1 keys and signatures (electrum_ecc, coincurve, eth_keys, secp256k1-py)"
+match:
+  requires_import:
+    - "electrum_ecc"
+    - "coincurve"
+    - "eth_keys"
+    - "import secp256k1"
+    - "from secp256k1"
+  patterns:
+    - '\bECPrivkey(\.(from_secret_scalar|from_arbitrary_size_secret|generate_random_key|normalize_secret_bytes))?\s*\('
+    - '\.(ecdsa_sign|ecdsa_sign_recoverable|schnorr_sign|sign_recoverable|sign_msg|sign_msg_hash|sign_schnorr|ecdsa_recover)\s*\('
+    - '\bkeys\.(PrivateKey|PublicKey|Signature)\s*\('
+    - '\bKeyAPI\s*\('
+    - '\b(coincurve|secp256k1)\.(PrivateKey|PublicKey)\s*\('
+    - '\bPublicKey\.from_signature_and_message\s*\('
+  not_patterns:
+    - '^\s*(def|from|import|class)\s'
+finding:
+  algorithm: ECDSA secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the chain protocol (Bitcoin script, Lightning, ecrecover): keep keys off reused addresses and follow the chain's post-quantum account plans. ML-DSA-87 for signatures outside the chain."
+---
+id: py-eth-account
+language: python
+description: "Ethereum account keys and signatures with eth_account (secp256k1)"
+match:
+  requires_import:
+    - "eth_account"
+  patterns:
+    - '\b([Aa]ccount|acct)\.(from_key|create|create_with_mnemonic|from_mnemonic|decrypt|sign_transaction|sign_message|sign_typed_data|unsafe_sign_hash|sign_authorization|recover_message|recover_transaction)\s*\('
+  not_patterns:
+    - '^\s*(def|from|import|class)\s'
+finding:
+  algorithm: ECDSA secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain."
+  fix: "Set by the Ethereum protocol (ecrecover, EOAs): keep keys off reused addresses and follow Ethereum's post-quantum account plans (smart accounts can verify other schemes). ML-DSA-87 for signatures outside the chain."
+---
+id: py-ecdsa-package
+language: python
+description: "ECDSA keys with the python-ecdsa package"
+match:
+  requires_import:
+    - "import ecdsa"
+    - "from ecdsa"
+  patterns:
+    - '\bSigningKey\.(generate|from_string|from_secret_exponent|from_pem|from_der)\s*\('
+    - '\bVerifyingKey\.(from_string|from_pem|from_der|from_public_point|from_public_key_recovery\w*)\s*\('
+    - '\becdsa\.(SigningKey|VerifyingKey)\.\w+\s*\('
+  not_patterns:
+    - '^\s*(def|from|import|class)\s'
+finding:
+  algorithm: ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacement: ML-DSA-87."
+  fix: "python-ecdsa has no post-quantum algorithms and is pure Python (its own docs warn about side channels); move to cryptography>=48 and plan ML-DSA-87."

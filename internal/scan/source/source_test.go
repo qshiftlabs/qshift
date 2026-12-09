@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 54 {
-		t.Errorf("files scanned = %d, want 54", files)
+	if files != 55 {
+		t.Errorf("files scanned = %d, want 55", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -165,6 +165,11 @@ func TestCorpus(t *testing.T) {
 		"php/vulnerable.php:20 php-phpseclib-ec-dh-dsa",
 		"php/vulnerable.php:21 php-sodium-x25519-ed25519",
 		"php/vulnerable.php:22 php-jwt-classic-alg",
+		"python/chains.py:6 py-secp256k1",
+		"python/chains.py:7 py-secp256k1",
+		"python/chains.py:8 py-eth-account",
+		"python/chains.py:9 py-eth-account",
+		"python/chains.py:10 py-ecdsa-package",
 		"python/pycryptodome_sample.py:4 py-pycryptodome-rsa 1024",
 		"python/pycryptodome_sample.py:5 py-pycryptodome-ecc",
 		"python/pycryptodome_sample.py:6 py-pycryptodome-weak-cipher",
