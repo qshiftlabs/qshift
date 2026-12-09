@@ -46,7 +46,7 @@ inputs:
     description: More qshift flags, e.g. --no-default-ignores or --rules .qshift/rules
     default: ""
   version:
-    description: qshift release to use, e.g. v0.2.26, or latest. Default is the release of this action's tag (vX.Y.Z), else the one in action/VERSION. "source" builds this action's own commit with Go
+    description: qshift release to use, e.g. v0.2.27, or latest. Default is the release of this action's tag (vX.Y.Z), else the one in action/VERSION. "source" builds this action's own commit with Go
     default: ""
   fix-pr:
     description: "true rewrites weak TLS lines in the repository's server configs (nginx, Apache, HAProxy, Caddy, Dovecot, Postfix, OpenSSL) with qshift fix and opens one pull request with them. Needs permissions contents write and pull-requests write. Not on pull_request runs"
