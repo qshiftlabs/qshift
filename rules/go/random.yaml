@@ -1,6 +1,6 @@
 id: go-insecure-random-secret
 language: go
-description: Key, token, password, salt, nonce or IV made with math/rand
+description: Key, token, password or IV made with math/rand
 match:
   requires_import:
     - '"math/rand'
@@ -15,5 +15,25 @@ finding:
   primitive: drbg
   level: high
   confidence: medium
-  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  cnsa2: 'Keys, tokens, passwords and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use crypto/rand: rand.Read(key), or rand.Text() (Go 1.24+) for tokens.'
+---
+id: go-insecure-random-nonce
+language: go
+description: Salt or nonce made with math/rand
+match:
+  requires_import:
+    - '"math/rand'
+  patterns:
+    - '{{nonce}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?\brand\.(?:Int\d*n?|Int\d*N|IntN|N|Uint\d*N?|Float\d+|Perm)\s*\('
+  not_patterns:
+    - '{{not_secret}}'
+    - '\brand\.Reader\b'
+    - '\brand\.Text\s*\('
+finding:
+  algorithm: math/rand
+  primitive: drbg
+  level: info
+  confidence: low
+  cnsa2: 'A salt or nonce from a predictable generator is fine when it only has to be unique (a request id, a proof-of-work start, a cache key). When it must be unpredictable (a nonce in a signature, a cipher or a login flow, a salt that protects passwords), use a secure generator.'
   fix: 'Use crypto/rand: rand.Read(key), or rand.Text() (Go 1.24+) for tokens.'

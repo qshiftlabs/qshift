@@ -100,11 +100,13 @@ func (r *Rule) DowngradeFor(line string) (model.Level, string, bool) {
 	return d.level, d.Note, true
 }
 
-// macros a pattern may use; {{secret}} is a name that holds a token, secret, password, salt, nonce, IV,
-// OTP or CSRF value, or a key with a word that makes it a secret one (apiKey, AES_KEY, session_key), in
-// snake, camel or upper case; a bare key is mostly a map or list key, and keyboard or private never match
+// macros a pattern may use; {{secret}} is a name that holds a token, secret, password, IV, OTP or CSRF
+// value, or a key with a word that makes it a secret one (apiKey, AES_KEY, session_key), in snake, camel
+// or upper case; a bare key is mostly a map or list key, and keyboard or private never match. {{nonce}}
+// is a salt or nonce name: often only unique, not secret (request ids, proof-of-work starts)
 var macros = strings.NewReplacer(
-	"{{secret}}", `(?:\b(?:\w*[_.])?(?:token|secret|passw(?:or)?d|pwd|salt|nonce|iv|otp|csrf)s?(?:[_.A-Z0-9]\w*)?\b|\b\w*[a-z0-9](?:Token|Secret|Passw(?:or)?d|Pwd|Salt|Nonce|Iv|IV|Otp|OTP|Csrf|CSRF)s?(?:[_A-Z0-9]\w*)?\b|\b(?:\w*_)?(?:TOKEN|SECRET|PASSW(?:OR)?D|PWD|SALT|NONCE|IV|OTP|CSRF)S?(?:_\w*)?\b|\b\w*?(?i:api|secret|private|priv|encryption|enc|aes|des|hmac|signing|session|master|crypto|cipher|auth|access|shared|wrap|jwt|license|activation)_?(?:[Kk]eys?|KEYS?)(?:[_.A-Z0-9]\w*)?\b)`,
+	"{{secret}}", `(?:\b(?:\w*[_.])?(?:token|secret|passw(?:or)?d|pwd|iv|otp|csrf)s?(?:[_.A-Z0-9]\w*)?\b|\b\w*[a-z0-9](?:Token|Secret|Passw(?:or)?d|Pwd|Iv|IV|Otp|OTP|Csrf|CSRF)s?(?:[_A-Z0-9]\w*)?\b|\b(?:\w*_)?(?:TOKEN|SECRET|PASSW(?:OR)?D|PWD|IV|OTP|CSRF)S?(?:_\w*)?\b|\b\w*?(?i:api|secret|private|priv|encryption|enc|aes|des|hmac|signing|session|master|crypto|cipher|auth|access|shared|wrap|jwt|license|activation)_?(?:[Kk]eys?|KEYS?)(?:[_.A-Z0-9]\w*)?\b)`,
+	"{{nonce}}", `(?:\b(?:\w*[_.])?(?:salt|nonce)s?(?:[_.A-Z0-9]\w*)?\b|\b\w*[a-z0-9](?:Salt|Nonce)s?(?:[_A-Z0-9]\w*)?\b|\b(?:\w*_)?(?:SALT|NONCE)S?(?:_\w*)?\b)`,
 	"{{not_secret}}", `(?i)(?:key|token|secret|salt|nonce|iv|otp)s?_?(?:len|length|size|count|num|number|index|idx|id|name|type|bits|delay|timeout|ttl|offset|pos|position|interval|age|version|time|expir\w*)\b`,
 )
 
@@ -195,6 +197,10 @@ func (r *Rule) Gate(content []byte) bool {
 	}
 	for _, s := range r.Match.RequiresImport {
 		if bytes.Contains(content, []byte(s)) {
+			return true
+		}
+		//a leading newline means start of a line, and the file's first line has none
+		if rest, ok := strings.CutPrefix(s, "\n"); ok && bytes.HasPrefix(content, []byte(rest)) {
 			return true
 		}
 	}

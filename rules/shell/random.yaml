@@ -11,5 +11,21 @@ finding:
   primitive: drbg
   level: high
   confidence: medium
-  cnsa2: 'Keys, tokens, salts, nonces and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  cnsa2: 'Keys, tokens, passwords and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use openssl rand -hex 32, or head -c 32 /dev/urandom | base64.'
+---
+id: shell-insecure-random-nonce
+language: shell
+description: Salt or nonce made with $RANDOM
+match:
+  patterns:
+    - '{{nonce}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?\$\{?RANDOM\b'
+  not_patterns:
+    - '{{not_secret}}'
+finding:
+  algorithm: $RANDOM
+  primitive: drbg
+  level: info
+  confidence: low
+  cnsa2: 'A salt or nonce from a predictable generator is fine when it only has to be unique (a request id, a proof-of-work start, a cache key). When it must be unpredictable (a nonce in a signature, a cipher or a login flow, a salt that protects passwords), use a secure generator.'
   fix: 'Use openssl rand -hex 32, or head -c 32 /dev/urandom | base64.'
