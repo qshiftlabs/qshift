@@ -12,6 +12,7 @@ import (
 
 	"github.com/qshiftlabs/qshift/internal/baseline"
 	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/report/markdown"
 	"github.com/qshiftlabs/qshift/internal/report/text"
 )
 
@@ -155,7 +156,8 @@ func orDash(s string) string {
 func cmdDiff(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	format := fs.String("format", "text", "output: text or json")
+	format := fs.String("format", "text", "output: text, json or markdown (the pull request comment of the action)")
+	linkBase := fs.String("link-base", "", "markdown links file places to this URL plus the path")
 	failOn := fs.String("fail-on", "", "exit 1 when a new finding at this level or worse appeared: critical, high or medium")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
@@ -165,7 +167,7 @@ func cmdDiff(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	if len(pos) != 2 {
-		fmt.Fprintln(stderr, "usage: qshift diff OLD.json NEW.json [--format text|json] [--fail-on LEVEL]\n(write the results with qshift scan --json FILE or --format json)")
+		fmt.Fprintln(stderr, "usage: qshift diff OLD.json NEW.json [--format text|json|markdown] [--link-base URL] [--fail-on LEVEL]\n(write the results with qshift scan --json FILE or --format json)")
 		return exitError
 	}
 	var threshold model.Level
@@ -198,6 +200,18 @@ func cmdDiff(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return exitError
 		}
+	case "markdown":
+		//the comment lists what needs work; notes stay in the reports
+		var serious []model.Finding
+		for _, f := range d.Added {
+			if f.Level.Rank() >= model.LevelMedium.Rank() {
+				serious = append(serious, f)
+			}
+		}
+		if err := markdown.PRComment(stdout, serious, d.OldGrade, d.NewGrade, markdown.Options{LinkBase: *linkBase}); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
 	case "text":
 		fmt.Fprintln(stdout, d.Summary)
 		list := func(title string, fs []model.Finding) {
@@ -218,7 +232,7 @@ func cmdDiff(args []string, stdout, stderr io.Writer) int {
 		list("New", d.Added)
 		list("Fixed", d.Fixed)
 	default:
-		fmt.Fprintf(stderr, "unknown --format %q (text or json)\n", *format)
+		fmt.Fprintf(stderr, "unknown --format %q (text, json or markdown)\n", *format)
 		return exitError
 	}
 	if threshold != "" {

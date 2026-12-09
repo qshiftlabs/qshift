@@ -48,6 +48,13 @@ func Write(w io.Writer, res *model.ScanResult, o Options) error {
 	fmt.Fprintf(&b, "Graded against the %s profile. %s.\n\n", profileName(res.Profile), scope(res))
 	b.WriteString("| Quantum-vulnerable | Weak today | Below profile | Note | Ready | Waiting on others | Ignored |\n|---:|---:|---:|---:|---:|---:|---:|\n")
 	fmt.Fprintf(&b, "| %d | %d | %d | %d | %d | %d | %d |\n\n", c[model.LevelCritical], c[model.LevelHigh], c[model.LevelMedium], c[model.LevelInfo], c[model.LevelOK], res.Waiting(), suppressed(res))
+	if lines := res.Coverage.Lines(); len(lines) > 1 {
+		fmt.Fprintf(&b, "**Coverage:** %s.\n\n", esc(lines[0]))
+		for _, l := range lines[1:] {
+			fmt.Fprintf(&b, "- %s\n", esc(l))
+		}
+		b.WriteString("\n")
+	}
 	if changed := levelChanges(res); len(res.Excluded)+changed+len(res.Warnings) > 0 {
 		b.WriteString("**Settings and warnings**\n\n")
 		if len(res.Excluded) > 0 {
@@ -239,4 +246,61 @@ func levelChanges(res *model.ScanResult) int {
 		}
 	}
 	return n
+}
+
+// PRMarker starts every pull request comment, so the action finds its own comment to update.
+const PRMarker = "<!-- qshift-pr-comment -->"
+
+// maxPRRows bounds the comment; the job summary and the reports have the rest
+const maxPRRows = 25
+
+// PRComment writes the pull request comment: the findings a pull request adds against its base
+// branch, or, when added is empty, a short note that the latest push adds none any more.
+func PRComment(w io.Writer, added []model.Finding, oldGrade, newGrade string, o Options) error {
+	var b strings.Builder
+	b.WriteString(PRMarker + "\n")
+	grades := ""
+	if oldGrade != "" && newGrade != "" {
+		if oldGrade == newGrade {
+			grades = fmt.Sprintf(" The grade stays %s.", newGrade)
+		} else {
+			grades = fmt.Sprintf(" Grade %s on the base branch, %s with this pull request.", oldGrade, newGrade)
+		}
+	}
+	if len(added) == 0 {
+		fmt.Fprintf(&b, "### qshift: no new quantum-vulnerable or weak cryptography\n\nThe latest push no longer adds any finding the base branch does not have.%s\n", grades)
+		_, err := io.WriteString(w, b.String())
+		return err
+	}
+	counts := map[model.Level]int{}
+	for _, f := range added {
+		counts[f.Level]++
+	}
+	var parts []string
+	for _, l := range []model.Level{model.LevelCritical, model.LevelHigh, model.LevelMedium} {
+		if n := counts[l]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n, strings.ToLower(levelName(l))))
+		}
+	}
+	fmt.Fprintf(&b, "### qshift: this pull request adds %d %s\n\n%s.%s\n\n", len(added), plural(len(added), "finding", "findings"), strings.Join(parts, ", "), grades)
+	b.WriteString("| Level | Where | Algorithm | Fix |\n|---|---|---|---|\n")
+	for i, f := range added {
+		if i == maxPRRows {
+			break
+		}
+		alg := f.Algorithm
+		if f.KeySize > 0 && !strings.Contains(alg, strconv.Itoa(f.KeySize)) {
+			alg = fmt.Sprintf("%s-%d", alg, f.KeySize)
+		}
+		if f.Package != nil {
+			alg += " (" + f.Package.Name + " " + f.Package.Version + ")"
+		}
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", levelName(f.Level), place(f, o), esc(strings.TrimSpace(alg)), esc(f.Fix))
+	}
+	if n := len(added) - maxPRRows; n > 0 {
+		fmt.Fprintf(&b, "\nAnd %d more: see the job summary or the reports artifact.\n", n)
+	}
+	b.WriteString("\nFindings the base branch already has are not listed. This comment is updated on every push.\n")
+	_, err := io.WriteString(w, b.String())
+	return err
 }

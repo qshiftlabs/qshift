@@ -154,6 +154,8 @@ type ScanResult struct {
 	Excluded []string `json:"excluded,omitempty"`
 	// Warnings are things the reader should know: files that could not be read, nothing scanned
 	Warnings []string `json:"warnings,omitempty"`
+	// Coverage says what a folder scan did not look at, so a clean result is not read as "no cryptography"
+	Coverage *Coverage `json:"coverage,omitempty"`
 	// Profile and Grade are set by the grader (internal/grade)
 	Profile   string    `json:"profile,omitempty"`
 	Grade     string    `json:"grade,omitempty"`
@@ -164,6 +166,83 @@ type ScanResult struct {
 	// BaselineFile is the baseline the findings were compared with, NewFindings how many it does not list
 	BaselineFile string `json:"baselineFile,omitempty"`
 	NewFindings  int    `json:"newFindings,omitempty"`
+}
+
+// Coverage counts the files a folder scan found and what it left out.
+type Coverage struct {
+	// FilesFound are the files below the root after .gitignore and the config ignores, FilesAnalyzed those read by a scan
+	FilesFound    int `json:"filesFound"`
+	FilesAnalyzed int `json:"filesAnalyzed"`
+	// NotAnalyzed are code files in languages that have no rules yet, most files first
+	NotAnalyzed []CoverageCount `json:"notAnalyzed,omitempty"`
+	// NotRead counts files and folders that could not be read or were too large (named in Warnings)
+	NotRead int `json:"notRead,omitempty"`
+	// SkippedFolders are folders left out by the default ignores (tests, vendor, node_modules...), by name
+	SkippedFolders []CoverageCount `json:"skippedFolders,omitempty"`
+	// TestFiles are test files left out of the scan (--tests scans them without grading them)
+	TestFiles int `json:"testFiles,omitempty"`
+	// Partial is true when code was found that no rule could read, or files could not be read
+	Partial bool `json:"partial"`
+}
+
+// CoverageCount is a language or folder name and how many files or folders it has.
+type CoverageCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// Lines describes the coverage in plain words, one line per part, for the text, Markdown and HTML reports.
+func (c *Coverage) Lines() []string {
+	if c == nil {
+		return nil
+	}
+	out := []string{fmt.Sprintf("%d of %d files analyzed", c.FilesAnalyzed, c.FilesFound)}
+	if len(c.NotAnalyzed) > 0 {
+		n := 0
+		for _, x := range c.NotAnalyzed {
+			n += x.Count
+		}
+		out = append(out, fmt.Sprintf("%d code %s not analyzed, no rules for the language yet: %s", n, plural(n, "file", "files"), countList(c.NotAnalyzed, "")))
+	}
+	if c.NotRead > 0 {
+		out = append(out, fmt.Sprintf("not read: %d %s (see the warnings)", c.NotRead, plural(c.NotRead, "file or folder", "files or folders")))
+	}
+	if len(c.SkippedFolders) > 0 || c.TestFiles > 0 {
+		var parts []string
+		if len(c.SkippedFolders) > 0 {
+			parts = append(parts, "folders "+countList(c.SkippedFolders, "/"))
+		}
+		if c.TestFiles > 0 {
+			parts = append(parts, fmt.Sprintf("%d test %s", c.TestFiles, plural(c.TestFiles, "file", "files")))
+		}
+		out = append(out, "left out on purpose: "+strings.Join(parts, ", ")+" (--tests or --no-default-ignores to include)")
+	}
+	return out
+}
+
+// countList writes "Dart (40), Lua (3)" with at most 8 names, the rest as "and N more"
+func countList(cs []CoverageCount, suffix string) string {
+	const shown = 8
+	var parts []string
+	for i, x := range cs {
+		if i == shown {
+			parts = append(parts, fmt.Sprintf("and %d more", len(cs)-shown))
+			break
+		}
+		if x.Count > 1 {
+			parts = append(parts, fmt.Sprintf("%s%s (%d)", x.Name, suffix, x.Count))
+		} else {
+			parts = append(parts, x.Name+suffix)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // Waits is true for a quantum-vulnerable finding that nobody can fix yet. Only critical findings

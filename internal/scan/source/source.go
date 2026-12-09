@@ -79,6 +79,46 @@ var extLang = map[string]string{
 	".mk":   "shell",
 }
 
+// otherLang names code files of languages without rules, so a scan can say what it could not read.
+// Only extensions that are clearly program code; .m (Objective-C or MATLAB) and .v (Verilog or V) are left out.
+var otherLang = map[string]string{
+	".dart":  "Dart",
+	".ex":    "Elixir",
+	".exs":   "Elixir",
+	".erl":   "Erlang",
+	".hrl":   "Erlang",
+	".lua":   "Lua",
+	".pl":    "Perl",
+	".pm":    "Perl",
+	".hs":    "Haskell",
+	".ml":    "OCaml",
+	".mli":   "OCaml",
+	".clj":   "Clojure",
+	".cljs":  "Clojure",
+	".cljc":  "Clojure",
+	".zig":   "Zig",
+	".nim":   "Nim",
+	".jl":    "Julia",
+	".fs":    "F#",
+	".fsx":   "F#",
+	".vb":    "Visual Basic",
+	".ps1":   "PowerShell",
+	".psm1":  "PowerShell",
+	".sol":   "Solidity",
+	".vy":    "Vyper",
+	".move":  "Move",
+	".cairo": "Cairo",
+	".cr":    "Crystal",
+	".pas":   "Pascal",
+	".tf":    "Terraform",
+	".r":     "R",
+}
+
+// OtherLanguage is the name of the language of a code file that has no rules, or "".
+func OtherLanguage(rel string) string {
+	return otherLang[strings.ToLower(path.Ext(rel))]
+}
+
 // ConfLanguage is the rule language of server and library config files (nginx, Apache, HAProxy, Caddy,
 // OpenSSH, OpenSSL, Postfix, Dovecot). They are told apart by their directives, not by the file name.
 const ConfLanguage = "conf"

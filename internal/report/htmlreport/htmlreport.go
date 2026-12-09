@@ -113,6 +113,8 @@ type view struct {
 	Servers                                                []server
 	Ignored                                                []ignored
 	Scope                                                  []string
+	// Coverage after its first line: what the scan left out
+	Coverage []string
 	// what the config changed and what could not be scanned, so a reader sees it next to the grade
 	Excluded, Warnings []string
 	LevelChanges       []levelChange
@@ -255,6 +257,9 @@ func Write(w io.Writer, res *model.ScanResult, o Options) error {
 		v.Milestones = append(v.Milestones, milestone{Label: m.Label, Text: m.Text, Source: m.Source, Past: m.At().Before(o.Now)})
 	}
 	v.Scope = scope(res)
+	if lines := res.Coverage.Lines(); len(lines) > 1 {
+		v.Coverage = lines[1:]
+	}
 	return tmpl.Execute(w, v)
 }
 
@@ -363,7 +368,7 @@ func certLine(c certs.Info) string {
 func scope(res *model.ScanResult) []string {
 	var what []string
 	if res.FilesScanned > 0 {
-		what = append(what, fmt.Sprintf("%d %s in %s (source code in Python, JavaScript/TypeScript, Java/Kotlin, Go, C#, C/C++, Rust, PHP, Ruby and Swift, server config files, dependency manifests and lock files, and certificate and key files)", res.FilesScanned, plural(res.FilesScanned, "file", "files"), res.Root))
+		what = append(what, fmt.Sprintf("%d %s in %s (source code in Python, JavaScript/TypeScript, Java/Kotlin, Go, C#, C/C++, Rust, PHP, Ruby and Swift, key generation commands in scripts, Dockerfiles and CI workflows, Kubernetes manifests, server config files, dependency manifests and lock files, and certificate and key files)", res.FilesScanned, plural(res.FilesScanned, "file", "files"), res.Root))
 	}
 	if n := len(res.Endpoints); n > 0 {
 		what = append(what, fmt.Sprintf("%d live %s", n, plural(n, "server", "servers")))

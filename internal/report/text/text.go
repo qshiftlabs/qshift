@@ -60,6 +60,12 @@ func Write(w io.Writer, res *model.ScanResult) error {
 	if err != nil {
 		return err
 	}
+	if lines := res.Coverage.Lines(); len(lines) > 0 {
+		fmt.Fprintf(w, "Coverage: %s\n", lines[0])
+		for _, l := range lines[1:] {
+			fmt.Fprintf(w, "  %s\n", l)
+		}
+	}
 	if res.BaselineFile != "" {
 		if _, err := fmt.Fprintf(w, "%d new %s not in the baseline %s\n", res.NewFindings, plural(res.NewFindings, "finding", "findings"), res.BaselineFile); err != nil {
 			return err

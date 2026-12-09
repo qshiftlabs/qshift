@@ -91,3 +91,41 @@ func TestExplain(t *testing.T) {
 		t.Errorf("near miss: %s", errb.String())
 	}
 }
+
+func TestDiffMarkdown(t *testing.T) {
+	dir := t.TempDir()
+	rsa := model.Finding{RuleID: "py-rsa-keygen", Level: model.LevelCritical, Algorithm: "RSA", KeySize: 2048, Location: model.Location{Path: "src/a b.py", Line: 3}, Snippet: "rsa.generate_private_key(65537, 2048)", Fix: "Use ML-KEM"}
+	dep := model.Finding{RuleID: "dep-node-forge", Kind: model.KindDependency, Level: model.LevelHigh, Algorithm: "RSA/MD5", Location: model.Location{Path: "package.json", Line: 4}, Package: &model.PackageInfo{Ecosystem: "npm", Name: "node-forge", Version: "1.3.1"}}
+	note := model.Finding{RuleID: "py-note", Level: model.LevelInfo, Algorithm: "X", Location: model.Location{Path: "n.py", Line: 1}, Snippet: "x"}
+	old := model.Finding{RuleID: "py-md5", Level: model.LevelHigh, Algorithm: "MD5", Location: model.Location{Path: "b.py", Line: 9}, Snippet: "hashlib.md5(x)"}
+
+	base := writeResult(t, dir, "base.json", "C", old)
+	head := writeResult(t, dir, "head.json", "D", old, rsa, dep, note)
+	var out, errb bytes.Buffer
+	if code := run([]string{"diff", base, head, "--format", "markdown", "--link-base", "https://github.com/o/r/blob/abc/"}, &out, &errb); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	md := out.String()
+	for _, want := range []string{
+		"<!-- qshift-pr-comment -->\n",
+		"### qshift: this pull request adds 2 findings",
+		"1 quantum-vulnerable, 1 weak today. Grade C on the base branch, D with this pull request.",
+		"| Quantum-vulnerable | [`src/a b.py:3`](https://github.com/o/r/blob/abc/src/a%20b.py#L3) | RSA-2048 | Use ML-KEM |",
+		"| Weak today | [`package.json:4`](https://github.com/o/r/blob/abc/package.json#L4) | RSA/MD5 (node-forge 1.3.1) |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q in\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "b.py:9") || strings.Contains(md, "n.py") {
+		t.Errorf("lists a base finding or a note:\n%s", md)
+	}
+
+	out.Reset()
+	if code := run([]string{"diff", head, head, "--format", "markdown"}, &out, &errb); code != exitOK {
+		t.Fatalf("exit %d", code)
+	}
+	if want := "<!-- qshift-pr-comment -->\n### qshift: no new quantum-vulnerable or weak cryptography\n\nThe latest push no longer adds any finding the base branch does not have. The grade stays D.\n"; out.String() != want {
+		t.Errorf("got %q", out.String())
+	}
+}

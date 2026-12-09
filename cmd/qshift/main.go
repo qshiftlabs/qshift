@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime/debug"
 	"sort"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -171,6 +173,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	linkBase := fs.String("link-base", "", "Markdown summary links files to this URL plus the path, e.g. https://github.com/OWNER/REPO/blob/SHA/")
 	rulesDir := fs.String("rules", "", "folder with extra rule files (*.yaml)")
 	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
+	failOnPartial := fs.Bool("fail-on-partial", false, "exit 1 when code in a language without rules was found or files could not be read")
 	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	noIgnores := fs.Bool("no-default-ignores", false, "also scan test, vendor, node_modules and similar folders")
 	tests := fs.Bool("tests", false, "also scan test and example code; its findings are shown but not graded")
@@ -302,7 +305,9 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		return cfg.ExcludedPath(rel, dir) || (gitignore != nil && gitignore.Ignored(rel, dir))
 	}
 	skipped := map[string]bool{}
+	notRead := map[string]bool{}
 	onSkip := func(rel string, err error) {
+		notRead[rel] = true
 		msg := err.Error()
 		if errors.Is(err, os.ErrPermission) {
 			msg = "permission denied"
@@ -328,8 +333,20 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	} else {
 		ignoreDirs = source.DefaultIgnoreDirs
 	}
+	var ignoredMu sync.Mutex
+	ignoredDirs := map[string]int{}
+	onIgnoredDir := func(rel string) {
+		name := strings.ToLower(path.Base(rel))
+		//.git, .idea and the like hold no project code
+		if strings.HasPrefix(name, ".") {
+			return
+		}
+		ignoredMu.Lock()
+		ignoredDirs[name]++
+		ignoredMu.Unlock()
+	}
 	//one walk for the three scans
-	list, err := walk.List(root, walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip})
+	list, err := walk.List(root, walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip, OnIgnoredDir: onIgnoredDir})
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitError
@@ -363,6 +380,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		res.Findings = []model.Finding{}
 	}
 	res.FilesScanned = files
+	res.Coverage = coverageOf(list, files, len(notRead), ignoredDirs, !*noIgnores && !*tests)
 	for l := range langs {
 		res.Languages = append(res.Languages, l)
 	}
@@ -415,7 +433,47 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		noGrade(res)
 	}
 
-	return emit(res, set, outputOpts{format: *format, jsonPath: *jsonPath, sarifPath: *sarifPath, cbomPath: *cbomPath, cbomVersion: *cbomVersion, htmlPath: *htmlPath, title: *title, mdPath: *mdPath, linkBase: *linkBase, threshold: threshold}, stdout, stderr)
+	code := emit(res, set, outputOpts{format: *format, jsonPath: *jsonPath, sarifPath: *sarifPath, cbomPath: *cbomPath, cbomVersion: *cbomVersion, htmlPath: *htmlPath, title: *title, mdPath: *mdPath, linkBase: *linkBase, threshold: threshold}, stdout, stderr)
+	if code == exitOK && *failOnPartial && res.Coverage.Partial {
+		fmt.Fprintln(stderr, "partial scan: "+strings.Join(res.Coverage.Lines()[1:], "; "))
+		return exitFindings
+	}
+	return code
+}
+
+// coverageOf counts what the walk found against what the scans read; testsLeftOut when test files were not scanned
+func coverageOf(list []walk.File, analyzed, notRead int, ignoredDirs map[string]int, testsLeftOut bool) *model.Coverage {
+	c := &model.Coverage{FilesFound: len(list), FilesAnalyzed: analyzed, NotRead: notRead}
+	other := map[string]int{}
+	for _, f := range list {
+		if l := source.OtherLanguage(f.Rel); l != "" {
+			other[l]++
+		} else if testsLeftOut && source.LanguageOf(f.Rel) != "" && source.IsTestFile(f.Entry.Name()) {
+			c.TestFiles++
+		}
+	}
+	c.NotAnalyzed = sortedCounts(other)
+	c.SkippedFolders = sortedCounts(ignoredDirs)
+	c.Partial = len(c.NotAnalyzed) > 0 || c.NotRead > 0
+	return c
+}
+
+// sortedCounts lists the names by count, most first, then by name
+func sortedCounts(m map[string]int) []model.CoverageCount {
+	out := make([]model.CoverageCount, 0, len(m))
+	for k, v := range m {
+		out = append(out, model.CoverageCount{Name: k, Count: v})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Name < out[j].Name
+	})
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 type outputOpts struct {
@@ -489,6 +547,16 @@ func noGrade(res *model.ScanResult) {
 func summarize(res *model.ScanResult, profile string) {
 	sum := grade.Summarize(profile, res.Findings)
 	res.Profile, res.Grade, res.NextSteps = sum.Profile, sum.Grade, sum.Next
+	//a grade over a small part of the code must not read as the grade of the project
+	if c := res.Coverage; c != nil && len(c.NotAnalyzed) > 0 {
+		n := 0
+		for _, x := range c.NotAnalyzed {
+			n += x.Count
+		}
+		if n > c.FilesAnalyzed {
+			res.NextSteps = append([]string{fmt.Sprintf("Most code here is in %s, which qshift has no rules for yet: the grade covers only the %d %s it could read. Check the cryptography of the rest by hand.", c.NotAnalyzed[0].Name, c.FilesAnalyzed, plural(c.FilesAnalyzed, "file", "files"))}, res.NextSteps...)
+		}
+	}
 }
 
 func writeFile(path string, fn func(io.Writer) error) error {

@@ -34,6 +34,12 @@ type bom struct {
 	Version      int         `json:"version"`
 	Metadata     metadata    `json:"metadata"`
 	Components   []component `json:"components"`
+	// Compositions says the list of crypto assets is incomplete when code went unread
+	Compositions []composition `json:"compositions,omitempty"`
+}
+
+type composition struct {
+	Aggregate string `json:"aggregate"`
 }
 
 type metadata struct {
@@ -229,6 +235,15 @@ func Write(w io.Writer, res *model.ScanResult, version string) error {
 	}
 	if res.Root != "" && res.FilesScanned > 0 {
 		out.Metadata.Component = &component{Type: "application", Name: filepath.Base(res.Root)}
+	}
+	//a scanner cannot claim a complete list, so only the known gap is stated
+	if res.Coverage != nil && res.Coverage.Partial {
+		out.Compositions = []composition{{Aggregate: "incomplete"}}
+		if out.Metadata.Component != nil {
+			for _, l := range res.Coverage.Lines()[1:] {
+				out.Metadata.Component.Properties = append(out.Metadata.Component.Properties, property{"qshift:coverage", l})
+			}
+		}
 	}
 	for _, ref := range b.order {
 		c := *b.comps[ref]

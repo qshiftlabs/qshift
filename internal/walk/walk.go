@@ -24,6 +24,9 @@ type Options struct {
 	Exclude func(rel string, dir bool) bool
 	// OnSkip is told about folders and files that could not be read; the walk goes on without them
 	OnSkip func(rel string, err error)
+	// OnIgnoredDir is told about each folder left out by IgnoreDirs, with its slash path; it may be
+	// called from several goroutines at once
+	OnIgnoredDir func(rel string)
 }
 
 // File is a regular file found by List.
@@ -110,7 +113,13 @@ func (l *lister) Entries(p, prefix string, entries []fs.DirEntry) {
 		rel := prefix + d.Name()
 		full := filepath.Join(p, d.Name())
 		if d.IsDir() {
-			if l.ignored(d.Name()) || (l.o.Exclude != nil && l.o.Exclude(rel, true)) {
+			if l.o.Exclude != nil && l.o.Exclude(rel, true) {
+				continue
+			}
+			if l.ignored(d.Name()) {
+				if l.o.OnIgnoredDir != nil {
+					l.o.OnIgnoredDir(rel)
+				}
 				continue
 			}
 			l.wg.Add(1)

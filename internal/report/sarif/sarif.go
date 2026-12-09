@@ -29,6 +29,8 @@ type log struct {
 type run struct {
 	Tool    tool     `json:"tool"`
 	Results []result `json:"results"`
+	// properties.coverage says what the scan left out (model.Coverage)
+	Properties map[string]any `json:"properties,omitempty"`
 }
 
 type tool struct {
@@ -247,6 +249,9 @@ func Write(w io.Writer, res *model.ScanResult, set *rules.Set) error {
 			Tool:    tool{Driver: driver{Name: res.Tool, Version: res.Version, InformationURI: infoURI, Rules: descriptors}},
 			Results: results,
 		}},
+	}
+	if res.Coverage != nil {
+		out.Runs[0].Properties = map[string]any{"coverage": res.Coverage}
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

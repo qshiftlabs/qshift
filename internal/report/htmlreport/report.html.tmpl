@@ -107,6 +107,7 @@ a{color:var(--brand)}
     <dt>Date</dt><dd>{{.Date}}</dd>
     <dt>Graded against</dt><dd>{{.ProfileName}}</dd>
     <dt>Scanned</dt><dd>{{range $i, $s := .Scope}}{{if $i}}; {{end}}{{$s}}{{end}}</dd>
+    {{if .Coverage}}<dt>Not covered</dt><dd>{{range $i, $s := .Coverage}}{{if $i}}; {{end}}{{$s}}{{end}}</dd>{{end}}
   </dl>
 </header>
 
