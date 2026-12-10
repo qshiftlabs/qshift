@@ -141,6 +141,7 @@
     { "repo": "google/boringssl", "name": "BoringSSL", "category": "infra" },
     { "repo": "rustls/rustls", "name": "rustls", "category": "infra" },
     { "repo": "Mbed-TLS/mbedtls", "name": "Mbed TLS", "category": "infra" },
+    { "repo": "Mbed-TLS/TF-PSA-Crypto", "name": "TF-PSA-Crypto (Mbed TLS crypto)", "category": "infra" },
     { "repo": "wolfSSL/wolfssl", "name": "wolfSSL", "category": "infra" },
     { "repo": "quic-go/quic-go", "name": "quic-go", "category": "infra" },
     { "repo": "cloudflare/quiche", "name": "quiche", "category": "infra" },
