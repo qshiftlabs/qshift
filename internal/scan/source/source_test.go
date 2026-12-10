@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 56 {
-		t.Errorf("files scanned = %d, want 56", files)
+	if files != 61 {
+		t.Errorf("files scanned = %d, want 61", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -104,6 +104,8 @@ func TestCorpus(t *testing.T) {
 		"conf/ssh/sshd_config.d/old.conf:2 conf-ssh-weak-hostkey-alg",
 		"conf/ssh/sshd_config.d/old.conf:3 conf-ssh-legacy-mac",
 		"conf/ssh/sshd_config.d/old.conf:4 conf-ssh-weak-kex",
+		"csharp/XmlSign.cs:5 cs-xmldsig-weak",
+		"csharp/XmlSign.cs:6 cs-xmldsig-classic",
 		"csharp/Wallet.cs:8 cs-secp256k1",
 		"csharp/Wallet.cs:9 cs-secp256k1",
 		"csharp/Wallet.cs:10 cs-secp256k1",
@@ -126,6 +128,11 @@ func TestCorpus(t *testing.T) {
 		"go/vulnerable.go:19 go-tls-old-version",
 		"go/vulnerable.go:21 go-mlkem-1024",
 		"java/Digests.java:6 java-weak-hash",
+		"java/XmlSign.java:5 java-xmldsig-weak",
+		"java/XmlSign.java:6 java-xmldsig-classic",
+		"java/XmlSign.java:7 java-xmldsig-weak",
+		"java/XmlSign.java:8 java-xmldsig-classic",
+		"java/XmlSign.java:9 java-xmldsig-classic",
 		"java/Digests.java:7 java-guava-weak-hash",
 		"java/Digests.java:8 java-commons-codec-weak-hash",
 		"java/Wallet.java:7 java-secp256k1",
@@ -147,6 +154,8 @@ func TestCorpus(t *testing.T) {
 		"javascript/stark.ts:3 js-stark-ecdsa",
 		"javascript/stark.ts:4 js-stark-ecdsa",
 		"javascript/stark.ts:5 js-stark-ecdsa",
+		"javascript/tokens.js:4 js-jwt-none",
+		"javascript/tokens.js:5 js-jwt-none",
 		"javascript/vulnerable.js:5 js-node-keypair-classic 2048",
 		"javascript/vulnerable.js:6 js-node-ecdh-dh",
 		"javascript/vulnerable.js:7 js-node-weak-hash",
@@ -155,6 +164,7 @@ func TestCorpus(t *testing.T) {
 		"javascript/vulnerable.js:10 js-jwt-classic-alg",
 		"javascript/webcrypto.ts:2 js-webcrypto-classic",
 		"javascript/webcrypto.ts:4 js-webcrypto-classic 4096",
+		"php/legacy.php:2 php-mcrypt",
 		"php/vulnerable.php:9 php-openssl-rsa 2048",
 		"php/vulnerable.php:10 php-openssl-ec-ecx",
 		"php/vulnerable.php:11 php-openssl-weak-digest",
@@ -179,6 +189,10 @@ func TestCorpus(t *testing.T) {
 		"python/pycryptodome_sample.py:7 py-pycryptodome-weak-cipher",
 		"python/stark.py:4 py-stark-ecdsa",
 		"python/stark.py:5 py-stark-ecdsa",
+		"python/tokens.py:4 py-jwt-none",
+		"python/tokens.py:5 py-jwt-none",
+		"python/tokens.py:7 py-rsa-package 2048",
+		"python/tokens.py:8 py-rsa-package",
 		"python/vulnerable.py:7 py-cryptography-rsa-keygen 2048",
 		"python/vulnerable.py:8 py-cryptography-ec-keygen",
 		"python/vulnerable.py:9 py-cryptography-ed-x25519",

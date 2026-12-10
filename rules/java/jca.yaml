@@ -115,6 +115,44 @@ finding:
   cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
   fix: "Use DigestUtils.sha384Hex / sha512Hex (or getSha384Digest / getSha512Digest)."
 ---
+id: java-xmldsig-weak
+language: java
+description: XML signature with SHA-1 or DSA (javax.xml.crypto.dsig, Apache Santuario)
+match:
+  requires_import:
+    - "javax.xml.crypto.dsig"
+    - "org.apache.xml.security"
+  patterns:
+    - '\bSignatureMethod\.(RSA_SHA1|DSA_SHA1|HMAC_SHA1)\b'
+    - '\bXMLSignature\.ALGO_ID_(SIGNATURE_RSA|SIGNATURE_RSA_SHA1|SIGNATURE_DSA|SIGNATURE_ECDSA_SHA1|MAC_HMAC_SHA1)\b'
+    - 'http://www\.w3\.org/2000/09/xmldsig#(rsa-sha1|dsa-sha1|hmac-sha1)'
+finding:
+  algorithm: SHA-1 (XML signature)
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today: SHA-1 signatures can be forged with collisions (SAML, WS-Security). CNSA 2.0: ML-DSA-87 with SHA-384 or SHA-512."
+  fix: "Sign with SignatureMethod.RSA_SHA256 or stronger now (SHA-384/512), and plan ML-DSA once XML-DSig defines it."
+---
+id: java-xmldsig-classic
+language: java
+description: XML signature with RSA or ECDSA (javax.xml.crypto.dsig, Apache Santuario)
+match:
+  requires_import:
+    - "javax.xml.crypto.dsig"
+    - "org.apache.xml.security"
+  patterns:
+    - '\bSignatureMethod\.(RSA_SHA(224|256|384|512)|ECDSA_SHA(224|256|384|512)|SHA(256|384|512)_RSA_MGF1|DSA_SHA256)\b'
+    - '\bXMLSignature\.ALGO_ID_SIGNATURE_(RSA_SHA(224|256|384|512)|ECDSA_SHA(224|256|384|512)|RSA_PSS)\w*'
+    - 'http://www\.w3\.org/2001/04/xmldsig-more#(rsa|ecdsa)-sha(256|384|512)'
+finding:
+  algorithm: RSA/ECDSA (XML signature)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "Keep the signature algorithm configurable (SAML metadata, WS-Security policy) so it can move to ML-DSA when XML-DSig and the partners support it."
+---
 id: java-weak-cipher
 language: java
 description: DES, 3DES, RC4, RC2 or Blowfish Cipher

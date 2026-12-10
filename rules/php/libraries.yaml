@@ -83,3 +83,19 @@ finding:
   confidence: medium
   cnsa2: "Quantum-vulnerable signature. JOSE ML-DSA algorithms are still being standardized; plan ML-DSA-87."
   fix: "Keep the algorithm configurable and tokens short-lived; switch to ML-DSA when your JWT library supports it."
+---
+id: php-mcrypt
+language: php
+description: mcrypt extension (removed in PHP 7.2)
+match:
+  patterns:
+    - '\bmcrypt_(encrypt|decrypt|module_open|generic_init|create_iv|cbc|ecb|cfb|ofb)\s*\('
+  not_patterns:
+    - '\bfunction\s+mcrypt_'
+finding:
+  algorithm: mcrypt (DES/3DES/Blowfish/Rijndael)
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today: unmaintained since 2007 and removed from PHP; its padding and modes are unsafe. CNSA 2.0 cipher: AES-256."
+  fix: "Use openssl_encrypt() with aes-256-gcm or sodium_crypto_aead_aes256gcm_encrypt()."

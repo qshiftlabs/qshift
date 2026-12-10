@@ -134,3 +134,22 @@ finding:
   confidence: medium
   cnsa2: "Quantum-vulnerable signature. JOSE ML-DSA algorithms are still being standardized; plan ML-DSA-87."
   fix: "Keep the algorithm configurable and tokens short-lived; switch to ML-DSA when your JOSE library supports it."
+---
+id: js-jwt-none
+language: javascript
+description: JWT accepted or made without a signature (alg none)
+match:
+  requires_import:
+    - "jsonwebtoken"
+    - "jose"
+  patterns:
+    - '\balgorithms\s*:\s*\[[^\]\n]*[''"]none[''"]'
+    - '\balg(orithm)?\s*:\s*[''"]none[''"]'
+    - '\b(new\s+UnsecuredJWT\b|UnsecuredJWT\.decode\s*\()'
+finding:
+  algorithm: none (JWT)
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today: anyone can make a token that passes. CNSA 2.0 signatures: ML-DSA-87."
+  fix: "Verify with an explicit algorithms list that holds only the issuer's algorithm, never none."

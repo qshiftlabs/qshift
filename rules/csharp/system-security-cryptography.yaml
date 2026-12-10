@@ -219,3 +219,37 @@ finding:
   confidence: high
   cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
   fix: "BouncyCastle C# 2.5+ has MLDsaSigner and MLKemGenerator; .NET 10 has MLDsa and MLKem built in."
+---
+id: cs-xmldsig-weak
+language: csharp
+description: XML signature (SignedXml) with SHA-1, DSA or HMAC-SHA1
+match:
+  requires_import:
+    - "System.Security.Cryptography.Xml"
+  patterns:
+    - '\bSignedXml\.XmlDsig(RSASHA1|DSA|SHA1|HMACSHA1)Url\b'
+    - 'http://www\.w3\.org/2000/09/xmldsig#(rsa-sha1|dsa-sha1|hmac-sha1)'
+finding:
+  algorithm: SHA-1 (XML signature)
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today: SHA-1 signatures can be forged with collisions (SAML, WS-Security). CNSA 2.0: ML-DSA-87 with SHA-384 or SHA-512."
+  fix: "Sign with SignedXml.XmlDsigRSASHA256Url or stronger now (SHA-384/512), and plan ML-DSA once XML-DSig defines it."
+---
+id: cs-xmldsig-classic
+language: csharp
+description: XML signature (SignedXml) with RSA or ECDSA
+match:
+  requires_import:
+    - "System.Security.Cryptography.Xml"
+  patterns:
+    - '\bSignedXml\.XmlDsigRSASHA(256|384|512)Url\b'
+    - 'http://www\.w3\.org/2001/04/xmldsig-more#(rsa|ecdsa)-sha(256|384|512)'
+finding:
+  algorithm: RSA/ECDSA (XML signature)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "Keep the signature algorithm configurable (SAML metadata, WS-Security policy) so it can move to ML-DSA when XML-DSig and the partners support it."

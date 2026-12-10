@@ -114,3 +114,41 @@ finding:
   cnsa2: "Quantum-vulnerable SSH key. CNSA 2.0 has no SSH signature yet; plan ML-DSA keys as OpenSSH adds them."
   fix: "Prefer Ed25519 short term only where required; make sure the SSH key exchange is hybrid (mlkem768x25519-sha256, OpenSSH 10+)."
   key_size_capture: 'bits\s*=\s*(\d+)'
+---
+id: py-jwt-none
+language: python
+description: JWT accepted without a signature (PyJWT alg none or verification off)
+match:
+  requires_import:
+    - "import jwt"
+    - "from jwt"
+  patterns:
+    - 'algorithms?\s*=\s*\[?[^\]\n]*[''"]none[''"]'
+    - '[''"]verify_signature[''"]\s*:\s*False'
+    - '\bjwt\.decode\s*\(.*\bverify\s*=\s*False'
+finding:
+  algorithm: none (JWT)
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today: anyone can make a token that passes. CNSA 2.0 signatures: ML-DSA-87."
+  fix: "Always pass algorithms=[...] with the one algorithm the issuer uses and keep signature verification on."
+---
+id: py-rsa-package
+language: python
+description: RSA from the pure-Python rsa package
+match:
+  requires_import:
+    - "import rsa"
+    - "from rsa"
+  patterns:
+    - '\brsa\.newkeys\s*\('
+    - '\brsa\.(sign|verify|encrypt|decrypt)\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Move to the cryptography package (or liboqs-python) so the code can switch to ML-DSA and ML-KEM; the rsa package has no post-quantum algorithms."
+  key_size_capture: 'newkeys\s*\(\s*(\d+)'
