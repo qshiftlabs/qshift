@@ -1,6 +1,7 @@
 package source
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"strconv"
@@ -14,12 +15,19 @@ import (
 const (
 	ConfigCipherRule = "java-config-weak-cipher"
 	ConfigHashRule   = "java-config-weak-hash"
+	ConfigKeyRule    = "java-config-classic-key"
 )
 
 var (
 	propLine   = regexp.MustCompile(`^\s*([\w.\-]+)\s*[=:]\s*(\S+)`)
 	weakCipher = regexp.MustCompile(`(?i)^(DESede|DES|TripleDES|3DES|RC4|ARCFOUR|RC2|Blowfish|PBEWith\w*(DES|RC2|RC4)\w*|PBEWithMD5\w*)\b`)
 	weakHash   = regexp.MustCompile(`(?i)^(MD2|MD4|MD5|SHA1|SHA-1|SHA)$`)
+	//a public key algorithm, only under a key that names an algorithm (country=EC is not one)
+	classicKey = regexp.MustCompile(`^(RSA|EC|ECDSA|ECDH|DSA|DH|DiffieHellman|EdDSA|Ed25519|Ed448|XDH|X25519|X448)$`)
+	algKey     = regexp.MustCompile(`(?i)(alg|algorithm|keytype|key-type|key_type)$`)
+	//and only where the code makes or reads a key with it
+	keyAPI   = regexp.MustCompile(`\b(KeyPairGenerator|KeyFactory|KeyAgreement|Signature)\.getInstance\s*\(`)
+	sizeProp = regexp.MustCompile(`^\d{3,5}$`)
 	//getProperty("key"...), @Value("${key}"), env.getProperty("key")
 	propRead = regexp.MustCompile(`(?:getProperty\s*\(\s*|\$\{)"?([\w.\-]+)`)
 )
@@ -29,7 +37,7 @@ var jvmExts = map[string]bool{".java": true, ".kt": true, ".kts": true, ".scala"
 type propValue struct {
 	value, file string
 	line        int
-	hash        bool
+	hash, key   bool
 }
 
 // ConfigAlgorithms finds Java and Kotlin code that reads a weak cipher or hash name from a .properties
@@ -49,6 +57,7 @@ func ConfigAlgorithms(list []walk.File, opts Options) []model.Finding {
 		return nil
 	}
 	weak := map[string]propValue{}
+	sizes := map[string]int{}
 	walk.Read(props, maxFileBytes, opts.OnSkip, func(f walk.File, content []byte) {
 		for i, l := range SplitLines(Decode(content)) {
 			m := propLine.FindStringSubmatch(l)
@@ -58,9 +67,13 @@ func ConfigAlgorithms(list []walk.File, opts Options) []model.Finding {
 			v := strings.TrimSpace(m[2])
 			switch {
 			case weakCipher.MatchString(v):
-				weak[m[1]] = propValue{v, f.Rel, i + 1, false}
+				weak[m[1]] = propValue{v, f.Rel, i + 1, false, false}
 			case weakHash.MatchString(v):
-				weak[m[1]] = propValue{v, f.Rel, i + 1, true}
+				weak[m[1]] = propValue{v, f.Rel, i + 1, true, false}
+			case classicKey.MatchString(v) && algKey.MatchString(m[1]):
+				weak[m[1]] = propValue{v, f.Rel, i + 1, false, true}
+			case sizeProp.MatchString(v):
+				sizes[m[1]], _ = strconv.Atoi(v)
 			}
 		}
 	})
@@ -74,7 +87,7 @@ func ConfigAlgorithms(list []walk.File, opts Options) []model.Finding {
 		for i, l := range lines {
 			for _, m := range propRead.FindAllStringSubmatch(l, -1) {
 				p, ok := weak[m[1]]
-				if !ok {
+				if !ok || (p.key && !keyAPI.MatchString(l)) {
 					continue
 				}
 				fd := model.Finding{
@@ -96,6 +109,18 @@ func ConfigAlgorithms(list []walk.File, opts Options) []model.Finding {
 					fd.CNSA2 = "Broken or weak hash, not allowed. CNSA 2.0 hashes: SHA-384 or SHA-512."
 					fd.Fix = "Set " + m[1] + " in " + p.file + " to SHA-384 or SHA-512."
 				}
+				if p.key {
+					fd.RuleID, fd.Primitive, fd.Level = ConfigKeyRule, "signature-or-kem", model.LevelCritical
+					fd.Description = "Reads the key algorithm " + p.value + " from " + p.file + " (" + m[1] + ", line " + strconv.Itoa(p.line) +
+						"): quantum-vulnerable"
+					fd.CNSA2 = "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+					fd.Fix = "Plan the move of " + m[1] + " in " + p.file + " to ML-DSA-87 or ML-KEM-1024 once the code and its peers support them."
+					fd.KeySize = configKeySize(lines, i, sizes)
+					if model.WeakKeySize(fd.Algorithm, fd.KeySize) {
+						fd.Level = model.LevelHigh
+						fd.Description += fmt.Sprintf(" (%d bits: weak today)", fd.KeySize)
+					}
+				}
 				if comments == nil {
 					comments = commentLines("java", lines)
 				}
@@ -110,4 +135,17 @@ func ConfigAlgorithms(list []walk.File, opts Options) []model.Finding {
 		}
 	})
 	return out
+}
+
+// configKeySize is the size a getProperty on the key line or the next lines reads from the .properties
+// files (kpg.initialize(Integer.parseInt(props.getProperty("keypair.size")))), 0 when none
+func configKeySize(lines []string, i int, sizes map[string]int) int {
+	for j := i; j < len(lines) && j <= i+keySizeLookdown; j++ {
+		for _, m := range propRead.FindAllStringSubmatch(lines[j], -1) {
+			if n, ok := sizes[m[1]]; ok {
+				return n
+			}
+		}
+	}
+	return 0
 }

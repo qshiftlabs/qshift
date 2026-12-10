@@ -213,7 +213,7 @@ func LanguageOf(rel string) string {
 	}
 	dir := strings.ToLower(path.Base(path.Dir(rel)))
 	ext := path.Ext(name)
-	if confNames[name] || confExts[ext] || (confDirs[dir] && !notConfExts[ext]) || dotnetConfig(name) {
+	if confNames[name] || confExts[ext] || (confDirs[dir] && !notConfExts[ext]) || dotnetConfig(name) || sshConfig(name, ext) {
 		return ConfLanguage
 	}
 	if ext == ".yaml" || ext == ".yml" {
@@ -228,6 +228,11 @@ func dotnetConfig(name string) bool {
 		return false
 	}
 	return strings.HasPrefix(name, "web.") || strings.HasPrefix(name, "app.") || strings.HasSuffix(name, ".exe.config") || strings.HasSuffix(name, ".dll.config")
+}
+
+// sshConfig reports a copy or variant of an OpenSSH config: sshd_config_bastion, sshd_config.hardened
+func sshConfig(name, ext string) bool {
+	return (strings.HasPrefix(name, "sshd_config") || strings.HasPrefix(name, "ssh_config")) && !notConfExts[ext]
 }
 
 // springConfig matches Spring Boot's own YAML files, which take the k8s rules too (ssl settings)
@@ -474,15 +479,37 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		}
 	}
 	text := string(content)
-	var lines, consts []string
-	var comments []bool
-	//constants are only looked for in files that import a crypto API
+	var lines, consts, sizeLines []string
+	var comments, usedConsts []bool
+	var calls map[int][]variant
+	//constants and parameters are only followed in files that import a crypto API
 	if imports && constLangs[lang] {
 		lines = SplitLines(content)
 		comments = commentLines(lang, lines)
-		if consts = withConstants(lang, lines, comments); consts != nil {
+		//key sizes are read from the lines with the constants put in, and parameters followed there
+		sizeLines = lines
+		var used map[int]bool
+		if consts, used = withConstants(lang, lines, comments); consts != nil {
 			//rules are picked on the text with the constants put in as well
 			text += "\n" + strings.Join(consts, "\n")
+			sizeLines = make([]string, len(lines))
+			usedConsts = make([]bool, len(lines))
+			for i := range lines {
+				sizeLines[i] = lines[i]
+				if consts[i] != "" {
+					sizeLines[i] = consts[i]
+				}
+				usedConsts[i] = used[i]
+			}
+		}
+		if calls = withParams(lang, sizeLines, comments); calls != nil {
+			var b strings.Builder
+			for _, vs := range calls {
+				for _, v := range vs {
+					b.WriteString("\n" + v.text)
+				}
+			}
+			text += b.String()
 		}
 	}
 	lower := ""
@@ -500,17 +527,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	if lines == nil {
 		lines = SplitLines(content)
 		comments = commentLines(lang, lines)
-	}
-	//key sizes are read from the lines with the constants put in
-	sizeLines := lines
-	if consts != nil {
-		sizeLines = make([]string, len(lines))
-		for i := range lines {
-			sizeLines[i] = lines[i]
-			if consts[i] != "" {
-				sizeLines[i] = consts[i]
-			}
-		}
+		sizeLines = lines
 	}
 
 	var out []model.Finding
@@ -529,7 +546,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			command = continuedCommand(lines, comments, i)
 		}
 		for _, r := range active {
-			col, text, viaConst := -1, line, false
+			col, text, viaConst, via := -1, line, false, ""
 			switch {
 			case command != "":
 				//only matches that start on this line; the continued lines report their own
@@ -548,8 +565,16 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 						col, text, viaConst = min(c, max(len(line)-1, 0)), consts[i], true
 					}
 				}
+				if col < 0 {
+					for _, v := range calls[i] {
+						if c := r.MatchLine(v.text); c >= 0 {
+							col, text, via = len(line)-len(strings.TrimLeft(line, " \t")), v.text, v.note
+							break
+						}
+					}
+				}
 			}
-			if col < 0 {
+			if col < 0 || (r.Match.Setting && usedConsts != nil && usedConsts[i]) {
 				continue
 			}
 			if r.Match.Block && r.BlockCancelled(block(lines, i)) {
@@ -577,9 +602,16 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Snippet = Snippet(line)
 				f.Description += " (algorithm or size from a constant in this file)"
 			}
-			if command != "" {
+			if via != "" {
+				f.Snippet = Snippet(line)
+				f.Description += via
+			}
+			switch {
+			case command != "":
 				f.KeySize = r.KeySize(command)
-			} else {
+			case via != "":
+				f.KeySize = r.KeySize(text)
+			default:
 				f.KeySize = r.KeySize(keySizeWindow(sizeLines, i, r))
 			}
 			if f.Level == model.LevelCritical && model.WeakKeySize(f.Algorithm, f.KeySize) {

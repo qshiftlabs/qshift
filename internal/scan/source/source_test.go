@@ -105,6 +105,7 @@ func TestCorpus(t *testing.T) {
 		"conf/ssh/sshd_config:3 conf-ssh-weak-cipher",
 		"conf/ssh/sshd_config:5 conf-ssh-legacy-mac",
 		"conf/ssh/sshd_config:6 conf-ssh-weak-hostkey-alg",
+		"conf/ssh/sshd_config:6 conf-ssh-hostkey-classic",
 		"conf/ssh/sshd_config.d/old.conf:1 conf-ssh-weak-cipher",
 		"conf/ssh/sshd_config.d/old.conf:2 conf-ssh-weak-hostkey-alg",
 		"conf/ssh/sshd_config.d/old.conf:3 conf-ssh-legacy-mac",
@@ -481,6 +482,9 @@ func TestLanguageOf(t *testing.T) {
 		"bin/MyApp.exe.config":               ConfLanguage,
 		"src/App.config":                     ConfLanguage,
 		"tools/nuget.config":                 "",
+		"bastion/sshd_config_pq":             ConfLanguage,
+		"etc/ssh/ssh_config.hardened":        ConfLanguage,
+		"docs/sshd_config.md":                "",
 	}
 	for rel, want := range cases {
 		if got := LanguageOf(rel); got != want {
@@ -729,6 +733,17 @@ var ruleCases = []ruleCase{
 	{"py lms params", "a.py", "python", "import hashlib\nLMS_SHA256_M32_H5 = 0x00000005\n", []string{"py-lms-params"}, model.LevelOK},
 	{"py xmss params", "a.py", "python", "PARAMS = \"XMSS-SHA2_10_256\"\n", []string{"py-xmss-params"}, model.LevelOK},
 	{"py pyca getattr", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric import mlkem\ncls = getattr(mlkem, f\"MLKEM{LEVEL}PrivateKey\")\n", []string{"py-pyca-pq-runtime-size"}, model.LevelInfo},
+	{"py md5 in a dispatch table", "a.py", "python", "import hashlib\nCHECKSUMS = {\n    \"legacy\": hashlib.md5,\n    \"default\": hashlib.sha256,\n}\n", []string{"py-hashlib-md5"}, model.LevelHigh},
+	{"py hmac sha1 by name", "a.py", "python", "import hashlib, hmac\nmac = hmac.new(key, msg, hashlib.sha1)\nt = pyotp.TOTP(s, digest=hashlib.sha1)\nm = hmac.new(key, msg, digestmod=hashlib.md5)\n", nil, ""},
+	{"py pyca getattr sha1", "a.py", "python", "from cryptography.hazmat.primitives import hashes\nh = hashes.Hash(getattr(hashes, \"SHA1\")())\nk = hashes.Hash(getattr(hashes, \"SHA384\")())\n", []string{"py-cryptography-weak-hash"}, ""},
+	{"cs md5 factory by name", "a.cs", "csharp", "using System.Security.Cryptography;\nvar d = new Dictionary<string, Func<HashAlgorithm>> {\n    [\"legacy\"] = MD5.Create,\n    [\"modern\"] = SHA512.Create,\n};\nvar n = new HashAlgorithmName(\"SHA1\");\n", []string{"cs-weak-hash", "cs-weak-hash"}, ""},
+	{"c getters in a table", "a.c", "c", "#include <openssl/evp.h>\nstatic const struct p P = {\"ledger\", EVP_sha1};\nstatic const struct c C = {\"pin\", EVP_des_ede3_ecb};\nstatic const struct g G = {\"ok\", EVP_sha384};\n", []string{"c-openssl-weak-hash", "c-openssl-weak-cipher"}, ""},
+	{"go constructors as values", "a.go", "go", "import (\n\t\"crypto\"\n\t\"crypto/des\"\n\t\"crypto/mlkem\"\n)\nvar newBlock = des.NewTripleDESCipher\nvar gen = mlkem.GenerateKey768\nvar h = crypto.SHA1\nvar k = mlkem.GenerateKey1024\n", []string{"go-weak-cipher", "go-mlkem-768", "go-weak-hash", "go-mlkem-1024"}, ""},
+	{"go crypto hash in a switch", "a.go", "go", "import \"crypto\"\nswitch h {\ncase crypto.SHA1:\n}\nvar ok = crypto.SHA384\n", nil, ""},
+	{"go crypto hash compared to refuse it", "a.go", "go", "import \"crypto\"\nif h == crypto.SHA1 || crypto.MD5 != g {\n\treturn errWeak\n}\n", nil, ""},
+	{"py hash setting", "settings.py", "python", "TOKEN_DIGEST = \"sha1\"\nSESSION_HASH = \"sha256\"\ndigest = \"md5\"\nLABEL = \"MD5\"\n", []string{"py-weak-hash-setting"}, model.LevelHigh},
+	{"java hash setting", "CryptoConfig.java", "java", "public final class CryptoConfig {\n    public static final String TOKEN_DIGEST = \"SHA-1\";\n    public static final String SESSION_TRANSFORM = \"AES/GCM/NoPadding\";\n    static final String LABEL = \"MD5\";\n    static final String AUDIT_HASH = \"SHA-384\";\n}\n", []string{"java-weak-hash-setting"}, model.LevelHigh},
+	{"ssh host keys", "sshd_config_pq", "conf", "HostKey /etc/ssh/ssh_host_ed25519_key\nHostKeyAlgorithms ssh-ed25519\nKexAlgorithms mlkem768x25519-sha256\n", []string{"conf-ssh-hostkey-classic", "conf-ssh-hostkey-classic", "conf-ssh-kex-mlkem768"}, model.LevelInfo},
 	{"py from import md5", "a.py", "python", "from hashlib import md5\nh = md5(b'x')\n", []string{"py-hashlib-md5"}, ""},
 	{"py def md5", "a.py", "python", "import hashlib\ndef md5(x):\n    return hashlib.sha256(x)\n", nil, ""},
 	{"js webcrypto sha1", "a.mjs", "javascript", "const { subtle } = globalThis.crypto;\nconst d = await subtle.digest(\"SHA-1\", data);\n", []string{"js-webcrypto-weak-hash"}, ""},
@@ -1005,6 +1020,12 @@ func TestConstants(t *testing.T) {
 		{"py hash constant", "a.py", "python", "import hashlib\nHASH_ALG = \"sha1\"\nh = hashlib.new(HASH_ALG)\n", []string{"py-hashlib-sha1"}, 0},
 		{"java dsa constant", "A.java", "java", "import java.security.KeyPairGenerator;\nprivate static final String KEY_ALG = \"DSA\";\nprivate static final int KEY_BITS = 1024;\nKeyPairGenerator kpg = KeyPairGenerator.getInstance(KEY_ALG);\nkpg.initialize(KEY_BITS);\n", []string{"java-keypair-classic"}, 1024},
 		{"assigned twice", "a.py", "python", "import hashlib\nALG = \"sha1\"\nALG = \"sha256\"\nh = hashlib.new(ALG)\n", nil, 0},
+		{"py import alias", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric import rsa as kp\nKEY_BITS = 1024\nk = kp.generate_private_key(public_exponent=65537, key_size=KEY_BITS)\n", []string{"py-cryptography-rsa-keygen"}, 1024},
+		{"py env default", "a.py", "python", "import os\nfrom cryptography.hazmat.primitives import hashes\nDIGEST_NAME = os.environ.get(\"APP_DIGEST\", \"SHA1\")\nh = hashes.Hash(getattr(hashes, DIGEST_NAME)())\n", []string{"py-cryptography-weak-hash"}, 0},
+		{"ts object property", "a.ts", "javascript", "import { createCipheriv } from \"node:crypto\";\nconst CIPHERS = {\n  legacyPinBlock: \"des-ede3-cbc\",\n} as const;\nconst c = createCipheriv(CIPHERS.legacyPinBlock, k, iv);\n", []string{"js-node-weak-cipher"}, 0},
+		{"js env default", "a.js", "javascript", "const crypto = require('crypto');\nconst ALG = process.env.HASH_ALG || 'md5';\nconst h = crypto.createHash(ALG);\n", []string{"js-node-weak-hash"}, 0},
+		{"c const pointer", "a.c", "c", "#include <openssl/evp.h>\nstatic const char *const policy_obj = \"DES-EDE3-CBC\";\nEVP_CIPHER *c = EVP_CIPHER_fetch(NULL, policy_obj, NULL);\n", []string{"c-openssl-weak-cipher"}, 0},
+		{"cs const name", "a.cs", "csharp", "using System.Security.Cryptography;\nclass P {\n    const string Fingerprint = \"SHA1\";\n    void M() { using var h = IncrementalHash.CreateHash(new HashAlgorithmName(Fingerprint)); }\n}\n", []string{"cs-weak-hash"}, 0},
 	}
 	for _, c := range cases {
 		got := ScanFile(c.file, c.lang, []byte(c.src), set.ForLanguage(c.lang))

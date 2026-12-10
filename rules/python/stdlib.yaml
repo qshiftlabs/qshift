@@ -6,10 +6,15 @@ match:
     - "hashlib"
   patterns:
     - '\bhashlib\.md5\s*\('
+    #passed or stored by name: {"legacy": hashlib.md5}, f(mode=hashlib.md5)
+    - '\bhashlib\.md5\s*([,;)}\]]|$)'
     - '(?i)\bhashlib\.new\s*\(\s*[''"]md5[''"]'
     - '(^|[^\w.])md5\s*\('
   not_patterns:
     - '\bdef\s+md5\s*\('
+    #the hash of an HMAC (hmac.new(k, m, hashlib.md5), digestmod=, a TOTP digest=) is not a plain hash use
+    - '\bhmac\.(new|HMAC|digest)\s*\([^)]*\bhashlib\.md5\s*[,)]'
+    - '(^|[(,])\s*digest(mod)?\s*=\s*hashlib\.md5\s*([,)]|$)'
 finding:
   algorithm: MD5
   primitive: hash
@@ -30,10 +35,13 @@ match:
     - "hashlib"
   patterns:
     - '\bhashlib\.sha1\s*\('
+    - '\bhashlib\.sha1\s*([,;)}\]]|$)'
     - '(?i)\bhashlib\.new\s*\(\s*[''"]sha-?1[''"]'
     - '(^|[^\w.])sha1\s*\('
   not_patterns:
     - '\bdef\s+sha1\s*\('
+    - '\bhmac\.(new|HMAC|digest)\s*\([^)]*\bhashlib\.sha1\s*[,)]'
+    - '(^|[(,])\s*digest(mod)?\s*=\s*hashlib\.sha1\s*([,)]|$)'
 finding:
   algorithm: SHA-1
   primitive: hash
@@ -180,3 +188,18 @@ finding:
   confidence: medium
   cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
   fix: "None needed for the algorithm choice; keep the private key state in one place (an HSM) so no one-time key is used twice."
+---
+id: py-weak-hash-setting
+language: python
+description: MD5 or SHA-1 named in a hash setting constant (read by other modules)
+match:
+  setting: true
+  patterns:
+    - '^[A-Z][A-Z0-9_]*(DIGEST|HASH|ALG)[A-Z0-9_]*\s*(:\s*\w+\s*)?=\s*[''"](?i:md5|md4|sha-?1)[''"]\s*(#.*)?$'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Set it to sha384 or sha512. If the hash is only a non-security checksum, mark the line with # qshift:ignore and the reason."

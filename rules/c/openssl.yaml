@@ -78,6 +78,8 @@ match:
     - "openssl/"
   patterns:
     - '\b(EVP_md4|EVP_md5|EVP_md5_sha1|EVP_sha1|MD4|MD5|MD5_Init|MD5_Update|SHA1|SHA1_Init|SHA1_Update)\s*\('
+    #the getter stored or passed as a function pointer: {"ledger", EVP_sha1}
+    - '\bEVP_(md4|md5|md5_sha1|sha1)\s*[,;)}]'
     - '\bEVP_MD_fetch\s*\([^)]*"(MD4|MD5|SHA1|SHA-1)"'
 finding:
   algorithm: MD5/SHA-1
@@ -95,6 +97,7 @@ match:
     - "openssl/"
   patterns:
     - '\bEVP_(des|des_ede|des_ede3|rc2|rc4|bf)(_[a-z0-9_]+)?\s*\('
+    - '\bEVP_(des|des_ede|des_ede3|rc2|rc4|bf)(_[a-z0-9_]+)?\s*[,;)}]'
     - '\b(DES_ecb_encrypt|DES_ncbc_encrypt|DES_ede3_cbc_encrypt|DES_set_key(_checked|_unchecked)?|RC4|RC4_set_key|BF_set_key|BF_ecb_encrypt)\s*\('
     - '\bEVP_CIPHER_fetch\s*\([^)]*"(DES|RC4|RC2|BF)'
 finding:

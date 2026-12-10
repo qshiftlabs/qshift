@@ -97,13 +97,22 @@ finding:
 ---
 id: go-weak-hash
 language: go
-description: MD5 or SHA-1 from crypto/md5 / crypto/sha1
+description: MD5 or SHA-1 from crypto/md5 / crypto/sha1 or as a crypto.Hash value
 match:
   requires_import:
     - '"crypto/md5"'
     - '"crypto/sha1"'
+    - '"crypto"'
   patterns:
     - '\b(md5|sha1)\.(New|Sum)\s*\('
+    #a crypto.Hash value: var digestAlgorithm = crypto.SHA1, rsa.SignPKCS1v15(r, k, crypto.SHA1, h)
+    - '\bcrypto\.(MD4|MD5|SHA1)\b'
+  not_patterns:
+    #a switch over hash values names them without using them
+    - '^\s*case\b'
+    #a comparison, often to refuse it: if h == crypto.SHA1 { return errWeak }
+    - '[=!]=\s*crypto\.(MD4|MD5|SHA1)\b'
+    - '\bcrypto\.(MD4|MD5|SHA1)\s*[=!]='
 finding:
   algorithm: MD5/SHA-1
   primitive: hash
@@ -121,6 +130,8 @@ match:
     - '"crypto/rc4"'
   patterns:
     - '\bdes\.(NewCipher|NewTripleDESCipher)\s*\('
+    #the constructor stored or passed as a value: var newBlock = des.NewTripleDESCipher
+    - '\bdes\.(NewCipher|NewTripleDESCipher)\s*([,;)}\]]|$)'
     - '\brc4\.NewCipher\s*\('
 finding:
   algorithm: DES/3DES/RC4
@@ -253,6 +264,7 @@ match:
     - '"crypto/mlkem"'
   patterns:
     - '\bmlkem\.(GenerateKey768|NewEncapsulationKey768|NewDecapsulationKey768)\s*\('
+    - '\bmlkem\.(GenerateKey768|NewEncapsulationKey768|NewDecapsulationKey768)\s*([,;)}\]]|$)'
 finding:
   algorithm: ML-KEM-768
   primitive: kem
@@ -269,6 +281,7 @@ match:
     - '"crypto/mlkem"'
   patterns:
     - '\bmlkem\.(GenerateKey1024|NewEncapsulationKey1024|NewDecapsulationKey1024)\s*\('
+    - '\bmlkem\.(GenerateKey1024|NewEncapsulationKey1024|NewDecapsulationKey1024)\s*([,;)}\]]|$)'
 finding:
   algorithm: ML-KEM-1024
   primitive: kem

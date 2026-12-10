@@ -91,6 +91,8 @@ match:
     - "cryptography.hazmat"
   patterns:
     - '\bhashes\.(MD5|SHA1)\s*\('
+    #picked by name: getattr(hashes, "SHA1")()
+    - '\bgetattr\s*\(\s*hashes\s*,\s*[''"](MD5|SHA1)[''"]\s*\)'
 finding:
   algorithm: MD5/SHA-1
   primitive: hash

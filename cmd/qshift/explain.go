@@ -74,6 +74,7 @@ var builtin = map[string]struct {
 	"go-mod-pq-tls-off":          {model.LevelMedium, "go.mod has a go line before 1.24, which keeps the hybrid ML-KEM key exchange of crypto/tls off for programs built from the module.", "Set the go line to 1.24 or newer.", ""},
 	"java-config-weak-cipher":    {model.LevelHigh, "Java or Kotlin code reads its cipher name from a .properties file (getProperty, Spring @Value), and the file sets DES, 3DES, RC4, RC2 or Blowfish.", "Set the key in the .properties file to AES/GCM/NoPadding with a 256-bit key.", ""},
 	"java-config-weak-hash":      {model.LevelHigh, "Java or Kotlin code reads its hash name from a .properties file, and the file sets MD5 or SHA-1.", "Set the key in the .properties file to SHA-384 or SHA-512.", ""},
+	"java-config-classic-key":    {model.LevelCritical, "Java or Kotlin code makes or reads a key (KeyPairGenerator, KeyFactory, KeyAgreement, Signature) with an algorithm name from a .properties file, and the file sets RSA, EC, DSA, DH or an Edwards curve: quantum-vulnerable. Under 2048 bits RSA is weak today (high).", "Plan the move to ML-DSA-87 or ML-KEM-1024 once the code and its peers support them.", ""},
 	"dep-end-of-support":         {model.LevelHigh, "A pinned OpenSSL or Mbed TLS version from a release branch that no longer gets security fixes.", "Move to a supported branch: OpenSSL 3.5 LTS, Mbed TLS 4.1 LTS or 3.6 LTS.", ""},
 }
 

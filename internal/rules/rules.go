@@ -47,6 +47,9 @@ type Match struct {
 	// Block extends a match that opens a bracket to the lines up to the closing one (at most
 	// MaxBlockLines), and checks NotPatterns against that whole block: a list written over many lines.
 	Block bool `yaml:"block"`
+	// Setting marks a rule that reports a constant definition (TOKEN_DIGEST = "sha1"): it is left out
+	// when the file itself uses the constant, since the line that uses it is reported then.
+	Setting bool `yaml:"setting"`
 }
 
 // Languages are the rule languages the scanner runs; a rule for any other language would never fire.

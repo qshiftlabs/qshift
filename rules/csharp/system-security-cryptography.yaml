@@ -80,6 +80,9 @@ match:
     - '\b(MD5|SHA1)\.(Create|HashData|TryHashData)\s*\('
     - '\bnew\s+(MD5CryptoServiceProvider|SHA1Managed|SHA1CryptoServiceProvider)\s*\('
     - '\bHashAlgorithmName\.(MD5|SHA1)\b'
+    - '\bnew\s+HashAlgorithmName\s*\(\s*"(MD5|SHA1)"\s*\)'
+    #a factory stored or passed by name: ["legacy"] = MD5.Create,
+    - '\b(MD5|SHA1)\.Create\s*([,;)}\]]|$)'
 finding:
   algorithm: MD5/SHA-1
   primitive: hash

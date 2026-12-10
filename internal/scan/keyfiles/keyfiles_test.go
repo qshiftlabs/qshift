@@ -238,6 +238,11 @@ func TestFile(t *testing.T) {
 		{"public xmss isara", "update_xmss.pem", oidPublicPEM(t, "0.4.0.127.0.15.1.1.13.0"), []string{"key-lms-xmss"}},
 		{"public mlkem", "kem.pem", oidPublicPEM(t, "2.16.840.1.101.3.4.4.3"), []string{"key-mlkem-cnsa2"}},
 		{"public unknown", "odd.pem", oidPublicPEM(t, "1.2.3.4"), nil},
+		{"sec1 secp256k1", "wallet.key", pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: mustDER(t, struct {
+			Version    int
+			PrivateKey []byte
+			Curve      asn1.ObjectIdentifier `asn1:"optional,explicit,tag:0"`
+		}{1, make([]byte, 32), asn1.ObjectIdentifier{1, 3, 132, 0, 10}})}), []string{"key-ecc", "key-private-in-repo"}},
 		{"k8s secret", "deploy/tls-secret.yaml", []byte("apiVersion: v1\nkind: Secret\ntype: kubernetes.io/tls\ndata:\n  tls.crt: " + base64.StdEncoding.EncodeToString(certPEM(t, rsaKey)) + "\n  tls.key: \"\"\n"), []string{"cert-key-rsa"}},
 		{"plain yaml", "values.yml", []byte("image: nginx\ntls:\n  enabled: true\n"), nil},
 		{"garbage", "notes.pem", []byte("-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n"), nil},

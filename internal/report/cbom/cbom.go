@@ -753,6 +753,7 @@ func curveOf(name string) string {
 	for _, c := range []struct{ match, curve string }{
 		{"p-256", "secp256r1"}, {"p-384", "secp384r1"}, {"p-521", "secp521r1"},
 		{"nistp256", "secp256r1"}, {"nistp384", "secp384r1"}, {"nistp521", "secp521r1"},
+		{"secp256k1", "secp256k1"},
 	} {
 		if strings.Contains(l, c.match) {
 			return c.curve

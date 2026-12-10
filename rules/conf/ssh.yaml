@@ -116,3 +116,18 @@ finding:
   confidence: high
   cnsa2: "Weak today (SHA-1 signatures). CNSA 2.0 signatures: ML-DSA-87."
   fix: "Remove ssh-rsa and ssh-dss; rsa-sha2-512 and ssh-ed25519 stay until post-quantum host keys are available."
+---
+id: conf-ssh-hostkey-classic
+language: conf
+description: SSH host key with a classic signature algorithm (RSA, ECDSA, Ed25519)
+match:
+  patterns:
+    - '(?i)^\s*HostKeyAlgorithms\s+([^\s\-#][^#]*[\s,])?[+^]?(ssh-ed25519|ssh-ed448|ecdsa-sha2-nistp\d+|rsa-sha2-(256|512))(-cert-v01@openssh\.com)?(,|\s|$)'
+    - '(?i)^\s*HostKey\s+\S*ssh_host_(rsa|ecdsa|ed25519)_key\b'
+finding:
+  algorithm: RSA/ECDSA/Ed25519
+  primitive: signature
+  level: info
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. OpenSSH has no post-quantum host key yet; CNSA 2.0 signatures: ML-DSA-87."
+  fix: "Nothing to change today (no post-quantum SSH host key exists yet); listed for the inventory so the host keys are known when one does."

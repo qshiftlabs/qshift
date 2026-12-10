@@ -242,6 +242,9 @@ func pemBlock(loc model.Location, b *pem.Block, now time.Time) []model.Finding {
 		if err != nil {
 			//Go does not parse every PKCS#8 layout (OpenSSL writes ML-DSA keys as seed plus expanded key), so name it by its OID
 			alg := pkcs8AlgName(b.Bytes)
+			if alg == "" && b.Type == "EC PRIVATE KEY" {
+				alg = sec1AlgName(b.Bytes)
+			}
 			if alg == "DSA" {
 				return []model.Finding{dsa(loc), certs.PrivateKeyFinding(loc, "DSA", "private key")}
 			}
@@ -321,6 +324,12 @@ func spkiAlgName(der []byte) string {
 	if _, err := asn1.Unmarshal(der, &k); err != nil {
 		return ""
 	}
+	if k.Algo.Algorithm.String() == ecPublicKeyOID {
+		var curve asn1.ObjectIdentifier
+		if _, err := asn1.Unmarshal(k.Algo.Parameters.FullBytes, &curve); err == nil {
+			return ecCurveAlg(curve.String())
+		}
+	}
 	return oidAlgName(k.Algo.Algorithm.String())
 }
 
@@ -337,7 +346,43 @@ func pkcs8AlgName(der []byte) string {
 	if _, err := asn1.Unmarshal(der, &k); err != nil {
 		return ""
 	}
+	if k.Algo.Algorithm.String() == ecPublicKeyOID {
+		var curve asn1.ObjectIdentifier
+		if _, err := asn1.Unmarshal(k.Algo.Parameters.FullBytes, &curve); err == nil {
+			return ecCurveAlg(curve.String())
+		}
+	}
 	return oidAlgName(k.Algo.Algorithm.String())
+}
+
+// id-ecPublicKey, and the named curves Go does not parse (it knows only the NIST P curves)
+const ecPublicKeyOID = "1.2.840.10045.2.1"
+
+var otherCurves = map[string]string{
+	"1.3.132.0.10":          "secp256k1",
+	"1.3.36.3.3.2.8.1.1.7":  "brainpoolP256r1",
+	"1.3.36.3.3.2.8.1.1.11": "brainpoolP384r1",
+	"1.3.36.3.3.2.8.1.1.13": "brainpoolP512r1",
+}
+
+func ecCurveAlg(oid string) string {
+	if c, ok := otherCurves[oid]; ok {
+		return "ECDSA " + c
+	}
+	return ""
+}
+
+// sec1AlgName names an EC PRIVATE KEY (SEC 1) on a curve Go does not parse, from its curve OID
+func sec1AlgName(der []byte) string {
+	var k struct {
+		Version    int
+		PrivateKey []byte
+		Curve      asn1.ObjectIdentifier `asn1:"optional,explicit,tag:0"`
+	}
+	if _, err := asn1.Unmarshal(der, &k); err != nil {
+		return ""
+	}
+	return ecCurveAlg(k.Curve.String())
 }
 
 func oidAlgName(oid string) string {

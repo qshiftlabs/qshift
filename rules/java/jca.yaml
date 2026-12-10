@@ -328,3 +328,18 @@ finding:
   confidence: high
   cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
   fix: "None needed for the algorithm choice; keep the private key state in one place (an HSM) so no one-time key is used twice."
+---
+id: java-weak-hash-setting
+language: java
+description: MD5 or SHA-1 named in a hash setting constant (read by other classes)
+match:
+  setting: true
+  patterns:
+    - '^\s*((public|protected|private|static|final)\s+)*String\s+[A-Z][A-Z0-9_]*(DIGEST|HASH|ALG)[A-Z0-9_]*\s*=\s*"(?i:md5|md2|sha-?1)"\s*;'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Set it to SHA-384 or SHA-512. If the hash is only a non-security checksum, mark the line with // qshift:ignore and the reason."
