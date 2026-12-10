@@ -71,6 +71,12 @@ Exit codes: 0 no finding at or above `--fail-on`, 1 findings at or above it (or 
 
 Every folder scan says what it did not look at, so a clean result over code qshift cannot read is not taken for "no cryptography": the files found and analyzed, code files in languages without rules yet (Dart, Elixir, Lua, Perl, Vyper, Move and others, by count), files that could not be read, and the folders and test files left out on purpose. It is the `Coverage` lines of the text report, the coverage part of the Markdown summary and the HTML report, `coverage` in the JSON and in the SARIF run properties, and `compositions` with aggregate `incomplete` in the CBOM when code went unread. When most of the code is in a language without rules, the first next step says the grade covers only the files that were read.
 
+## Dashboard and Team plan
+
+The scanner and the GitHub Action are free and open source, and so is the dashboard at [qshiftlabs.com](https://qshiftlabs.com): grades and history per repository, the server check, the badge and a readiness page for your customers.
+
+If customers send you security questionnaires, the Team plan ($49 a month per workspace) adds a customer pack (readiness report, migration plan, CBOM and draft answers in one download), up to 10 people, and a daily check of up to 10 servers with an alert when something gets worse. See [pricing](https://qshiftlabs.com/pricing).
+
 ## Upload results to qshiftlabs.com
 
 The dashboard on qshiftlabs.com keeps the grade and findings of every scan over time. To send a result from your own machine or any CI:

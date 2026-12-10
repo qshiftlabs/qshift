@@ -1,0 +1,32 @@
+name: Bug
+description: qshift, the Action or a report does not work as it should
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: qshift version
+      description: Output of `qshift version`, or the Action version you use.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Where it runs
+      description: For example Linux amd64, macOS arm64, Windows, GitHub Actions ubuntu-latest.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you ran and what happened
+      description: The command or workflow step, and the output or error.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

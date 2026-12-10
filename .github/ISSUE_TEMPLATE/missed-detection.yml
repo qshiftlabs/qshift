@@ -1,0 +1,33 @@
+name: Missed detection
+description: qshift does not see cryptography that it should
+labels: ["missed detection"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: qshift version
+      description: Output of `qshift version`, or the Action version you use.
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Language, library or config file
+      description: For example Java with Bouncy Castle, Python cryptography, an nginx config.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Smallest example that should be flagged
+      description: A few lines of code or config. Leave out keys, tokens and private code.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What qshift should report
+      description: The algorithm, key size or protocol, and why it matters.
+    validations:
+      required: true

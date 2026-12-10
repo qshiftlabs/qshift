@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/qshiftlabs/qshift/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
+  - name: Questions about the dashboard, the server check or the Team plan
+    url: https://qshiftlabs.com/faq
+    about: The FAQ, or write to hello@qshiftlabs.com.

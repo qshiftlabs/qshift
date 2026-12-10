@@ -1,0 +1,32 @@
+name: False alarm
+description: qshift flags code or config that is fine
+labels: ["false alarm"]
+body:
+  - type: input
+    id: rule
+    attributes:
+      label: Rule id
+      description: The rule id shown with the finding.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: qshift version
+      description: Output of `qshift version`, or the Action version you use.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Smallest example that is flagged
+      description: A few lines of code or config. Leave out keys, tokens and private code.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is fine
+    validations:
+      required: true
