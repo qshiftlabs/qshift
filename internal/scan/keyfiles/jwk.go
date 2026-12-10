@@ -58,10 +58,11 @@ func ktyLines(content []byte) []int {
 func jwkFindings(loc model.Location, k jose.Key) []model.Finding {
 	const what = "JSON Web Key"
 	if k.Kty == "oct" {
-		return []model.Finding{{Kind: model.KindCertificate, Location: loc, Confidence: "high", Snippet: what,
-			RuleID: "key-private-in-repo", Level: model.LevelHigh, Algorithm: "shared secret (oct)", Primitive: "mac",
-			Description: "Shared secret key (JWK kty oct) stored in the repository: anyone with read access can make valid tokens or MACs",
-			Fix:         "Move the secret to a secret store, rotate it, and remove it from the history. If it is a test key, keep it under testdata/ or test/, which are skipped by default."}}
+		f := certs.PrivateKeyFinding(loc, "shared secret (oct)", what)
+		f.Primitive = "mac"
+		f.Description = "Shared secret key (JWK kty oct) stored in the repository: anyone with read access can make valid tokens or MACs"
+		f.Fix = "Move the secret to a secret store, rotate it, and remove it from the history. " + certs.TestKeyHint
+		return []model.Finding{f}
 	}
 	alg, bits := k.Algorithm()
 	if alg == "" {

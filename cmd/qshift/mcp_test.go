@@ -71,7 +71,7 @@ func TestMCP(t *testing.T) {
 	if got[0].Result.ProtocolVersion != "2025-06-18" {
 		t.Errorf("initialize: %+v", got[0])
 	}
-	if len(got[1].Result.Tools) != 3 {
+	if len(got[1].Result.Tools) != 4 {
 		t.Errorf("tools/list: %+v", got[1].Result.Tools)
 	}
 	if txt := got[2].Result.Content[0].Text; !strings.Contains(txt, "app.py:2") || !strings.Contains(txt, "NIST") || got[2].Result.IsError {
@@ -246,5 +246,34 @@ func TestMCPCancelAndPingDuringCall(t *testing.T) {
 	}
 	if len(rest) != 1 || !strings.Contains(rest[0], `"id":3`) || !strings.Contains(rest[0], "done") {
 		t.Errorf("want only the answer to call 3, got %q", rest)
+	}
+}
+
+func TestDeadlines(t *testing.T) {
+	var out, errb strings.Builder
+	if code := run([]string{"deadlines", "--where", "NIST", "--all"}, &out, &errb); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "NIST IR 8547") || strings.Contains(out.String(), "Netherlands") {
+		t.Errorf("--where NIST:\n%s", out.String())
+	}
+	out.Reset()
+	run([]string{"deadlines", "--kind", "vendor goal", "--all", "--format", "json"}, &out, &errb)
+	var got struct {
+		Checked string
+		Items   []struct{ Kind string }
+	}
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil || got.Checked == "" || len(got.Items) == 0 {
+		t.Fatalf("json: %v %s", err, out.String())
+	}
+	for _, it := range got.Items {
+		if it.Kind != "vendor goal" {
+			t.Errorf("kind %s", it.Kind)
+		}
+	}
+	for d, want := range map[string]string{"2027": "2027-12-31", "2026-04": "2026-04-31", "2026-03-15": "2026-03-15"} {
+		if got := periodEnd(d); got != want {
+			t.Errorf("periodEnd(%s) = %s", d, got)
+		}
 	}
 }

@@ -294,18 +294,11 @@ func (s *probeServer) routes() http.Handler {
 
 // load tells the website how busy the checker is; with ?ticket= also whether that check waits in line and how many are before it
 func (s *probeServer) load(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
-		writeJSONError(w, http.StatusUnauthorized, "missing or wrong token")
+	if !s.authorized(w, r) {
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	ticket := r.URL.Query().Get("ticket")
-	if !ticketRe.MatchString(ticket) {
-		ticket = ""
-	}
-	inLine, ahead, all := s.line.where(ticket)
-	json.NewEncoder(w).Encode(map[string]any{"max": cap(s.slots), "running": len(s.slots), "waiting": all, "inLine": inLine, "ahead": ahead})
+	inLine, ahead, all := s.line.where(validTicket(r.URL.Query().Get("ticket")))
+	writeJSON(w, map[string]any{"max": cap(s.slots), "running": len(s.slots), "waiting": all, "inLine": inLine, "ahead": ahead})
 }
 
 // maxPageHosts is how many hosts one /v1/hosts call checks
@@ -324,8 +317,7 @@ type hostKex struct {
 // hosts does one browser-like handshake on port 443 with each host a web page loads:
 // GET /v1/hosts?hosts=a.example,b.example (names only, at most maxPageHosts), one check slot for all of them
 func (s *probeServer) hosts(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
-		writeJSONError(w, http.StatusUnauthorized, "missing or wrong token")
+	if !s.authorized(w, r) {
 		return
 	}
 	port := s.hostsPort
@@ -352,14 +344,11 @@ func (s *probeServer) hosts(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("give 1 to %d host names in hosts", maxPageHosts))
 		return
 	}
-	deny, err := parseDeny(r.Header.Get("X-Qshift-Deny"))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+	deny, ok := readDeny(w, r)
+	if !ok {
 		return
 	}
-	if !s.takeSlot(r.Context(), "") {
-		w.Header().Set("Retry-After", "10")
-		writeJSONError(w, http.StatusServiceUnavailable, "busy, try again in a few seconds")
+	if !s.slotOrBusy(w, r, "") {
 		return
 	}
 	defer func() { <-s.slots }()
@@ -372,14 +361,8 @@ func (s *probeServer) hosts(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			d := guardDialer()
-			if s.allowPrivate {
-				d = &net.Dialer{}
-			}
-			d.Resolver = s.resolver
-			d = stopWith(r.Context(), d)
 			var denied atomic.Bool
-			d = denyWith(d, deny, &denied)
+			d := s.dialer(r.Context(), deny, &denied)
 			k, err := tlsprobe.QuickKex(net.JoinHostPort(h, port), tlsprobe.Options{Timeout: s.timeout, Dialer: d})
 			out[i] = hostKex{Host: h, Kex: k}
 			switch {
@@ -397,9 +380,63 @@ func (s *probeServer) hosts(w http.ResponseWriter, r *http.Request) {
 	if r.Context().Err() != nil {
 		return
 	}
+	writeJSON(w, map[string]any{"hosts": out})
+}
+
+// authorized checks the bearer token and answers 401 when it is wrong
+func (s *probeServer) authorized(w http.ResponseWriter, r *http.Request) bool {
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {
+		writeJSONError(w, http.StatusUnauthorized, "missing or wrong token")
+		return false
+	}
+	return true
+}
+
+// readDeny reads the opted-out networks the website sends, answering 400 when the header is bad
+func readDeny(w http.ResponseWriter, r *http.Request) ([]netip.Prefix, bool) {
+	deny, err := parseDeny(r.Header.Get("X-Qshift-Deny"))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	return deny, true
+}
+
+// slotOrBusy takes a check slot, or answers 503 when none frees up in time
+func (s *probeServer) slotOrBusy(w http.ResponseWriter, r *http.Request, ticket string) bool {
+	if !s.takeSlot(r.Context(), ticket) {
+		w.Header().Set("Retry-After", "10")
+		writeJSONError(w, http.StatusServiceUnavailable, "busy, try again in a few seconds")
+		return false
+	}
+	return true
+}
+
+// validTicket is the queue ticket, or "" when it is not one
+func validTicket(t string) string {
+	if !ticketRe.MatchString(t) {
+		return ""
+	}
+	return t
+}
+
+// dialer is the dialer of one check: public addresses only (unless allowPrivate), stopped with the request,
+// and refusing the opted-out networks (hit is set when it did)
+func (s *probeServer) dialer(ctx context.Context, deny []netip.Prefix, hit *atomic.Bool) *net.Dialer {
+	d := guardDialer()
+	if s.allowPrivate {
+		d = &net.Dialer{}
+	}
+	d.Timeout = s.timeout
+	d.Resolver = s.resolver
+	return denyWith(stopWith(ctx, d), deny, hit)
+}
+
+// writeJSON answers with v as JSON, not cached
+func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(map[string]any{"hosts": out})
+	json.NewEncoder(w).Encode(v)
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
@@ -410,9 +447,7 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 
 // probe checks one target: GET /v1/probe?target=host[:port]|tls://host:port|ssh://host[:port]|smtp://host[:port]...&profile=cnsa2|nist|eu
 func (s *probeServer) probe(w http.ResponseWriter, r *http.Request) {
-	auth := r.Header.Get("Authorization")
-	if subtle.ConstantTimeCompare([]byte(auth), []byte("Bearer "+s.token)) != 1 {
-		writeJSONError(w, http.StatusUnauthorized, "missing or wrong token")
+	if !s.authorized(w, r) {
 		return
 	}
 	q := r.URL.Query()
@@ -438,9 +473,8 @@ func (s *probeServer) probe(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "not a host name: "+host)
 		return
 	}
-	deny, err := parseDeny(r.Header.Get("X-Qshift-Deny"))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+	deny, ok := readDeny(w, r)
+	if !ok {
 		return
 	}
 	if a, err := netip.ParseAddr(host); err == nil {
@@ -459,26 +493,13 @@ func (s *probeServer) probe(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ticket := r.Header.Get("X-Qshift-Ticket")
-	if !ticketRe.MatchString(ticket) {
-		ticket = ""
-	}
-	if !s.takeSlot(r.Context(), ticket) {
-		w.Header().Set("Retry-After", "10")
-		writeJSONError(w, http.StatusServiceUnavailable, "busy, try again in a few seconds")
+	if !s.slotOrBusy(w, r, validTicket(r.Header.Get("X-Qshift-Ticket"))) {
 		return
 	}
 	defer func() { <-s.slots }()
 
-	d := guardDialer()
-	if s.allowPrivate {
-		d = &net.Dialer{}
-	}
-	d.Timeout = s.timeout
-	d.Resolver = s.resolver
-	d = stopWith(r.Context(), d)
 	var denied atomic.Bool
-	d = denyWith(d, deny, &denied)
+	d := s.dialer(r.Context(), deny, &denied)
 	now := time.Now()
 	res := &model.ScanResult{Tool: "qshift", Version: version, Root: t.scheme + "://" + t.addr, StartedAt: now.UTC(), Findings: []model.Finding{}}
 	if t.scheme == "ssh" {
@@ -493,10 +514,7 @@ func (s *probeServer) probe(w http.ResponseWriter, r *http.Request) {
 		}
 		res.Findings, res.Endpoints = pr.Findings(), []any{pr}
 	} else {
-		o := tlsprobe.Options{Timeout: s.timeout, Now: now, Dialer: d}
-		if t.scheme != "tls" {
-			o.StartTLS = t.scheme
-		}
+		o := tlsprobe.Options{Timeout: s.timeout, Now: now, Dialer: d, StartTLS: t.startTLS()}
 		pr, err := tlsprobe.Probe(t.addr, o)
 		if denied.Load() {
 			writeJSONError(w, http.StatusForbidden, errOptedOut.Error())

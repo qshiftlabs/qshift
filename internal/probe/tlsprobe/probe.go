@@ -496,6 +496,9 @@ func (r *Result) Findings(now time.Time) []model.Finding {
 	}
 	if r.Trusted {
 		out = append(out, certs.ChromeP256CA(r.verified, loc)...)
+		if len(r.chain) > 0 {
+			out = append(out, certs.Lifetime(r.chain[0], loc, now)...)
+		}
 	}
 	return out
 }

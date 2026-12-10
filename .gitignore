@@ -6,3 +6,4 @@ coverage.out
 /out/
 node_modules/
 /web/
+__pycache__/

@@ -128,6 +128,9 @@ func parserFor(rel string) parser {
 	name := path.Base(rel)
 	lower := strings.ToLower(name)
 	dir := strings.ToLower(path.Base(path.Dir(rel)))
+	if p := osPackageFile(rel); p != nil {
+		return p
+	}
 	switch {
 	case lower == "pyproject.toml":
 		return parsePyproject
@@ -294,7 +297,12 @@ func evaluate(files []*file, libs []*Library, now time.Time) []model.Finding {
 				found = append(found, fd)
 			}
 			for _, fd := range found {
-				id := fd.RuleID + "\x00" + f.rel + "\x00" + d.name + "\x00" + d.version
+				//libssl3 and openssl of one system are one finding
+				who := d.name
+				if osEcosystems[d.eco] {
+					who = lib.ID
+				}
+				id := fd.RuleID + "\x00" + f.rel + "\x00" + who + "\x00" + d.version
 				if seen[id] {
 					continue
 				}
@@ -383,7 +391,7 @@ func check(lib *Library, d dep) (model.Finding, bool) {
 
 // endOfSupport is a finding for a pinned version whose release branch gets no more security fixes.
 func endOfSupport(lib *Library, d dep, now time.Time) (model.Finding, bool) {
-	if lib.Support == "" || d.version == "" || !d.exact {
+	if lib.Support == "" || d.version == "" || !d.exact || osEcosystems[d.eco] {
 		return model.Finding{}, false
 	}
 	st, ok := support.Check(lib.Support, d.version, now)

@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/qshiftlabs/qshift/internal/grade"
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/probe/sshprobe"
 	"github.com/qshiftlabs/qshift/internal/probe/tlsprobe"
@@ -23,6 +22,14 @@ import (
 type target struct {
 	scheme string // tls, ssh, or the mail protocol smtp, imap, pop3 reached with STARTTLS
 	addr   string // host:port
+}
+
+// startTLS is the protocol to switch to TLS with, "" for a server that starts with TLS (or ssh)
+func (t target) startTLS() string {
+	if t.scheme == "tls" || t.scheme == "ssh" {
+		return ""
+	}
+	return t.scheme
 }
 
 const maxParallelProbes = 16
@@ -74,16 +81,7 @@ func parseTarget(s string) (target, error) {
 func cmdProbe(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("probe", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	format := fs.String("format", "text", "stdout format: text, json, sarif, cbom or markdown")
-	jsonPath := fs.String("json", "", "also write JSON to this file")
-	sarifPath := fs.String("sarif", "", "also write SARIF 2.1.0 to this file")
-	cbomPath := fs.String("cbom", "", "also write a CycloneDX CBOM to this file")
-	cbomVersion := fs.String("cbom-version", "1.6", "CycloneDX version of the CBOM: 1.6 or 1.7")
-	htmlPath := fs.String("html", "", "also write a self-contained HTML report to this file")
-	title := fs.String("title", "", "name shown on the HTML report (default: the folder or the servers)")
-	mdPath := fs.String("markdown", "", "also write a short Markdown summary to this file")
-	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
-	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
+	rf := addReportFlags(fs)
 	timeout := fs.Duration("timeout", 8*time.Second, "time limit per connection")
 	sni := fs.String("sni", "", "server name to send and check in the certificate (default: the host)")
 	nmapFile := fs.String("nmap", "", "also probe the TLS, mail and SSH ports an nmap XML file (nmap -sV -oX) lists as open")
@@ -98,21 +96,10 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: qshift probe [--nmap FILE] TARGET... (host[:port], tls://host:port, ssh://host[:port], smtp://, imap://, pop3://host[:port])")
 		return exitError
 	}
-	profile, err := grade.ParseProfile(*profileName)
+	profile, threshold, err := rf.check()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitError
-	}
-	var threshold model.Level
-	if *failOn != "" {
-		threshold, err = model.ParseLevel(*failOn)
-		if err == nil && threshold != model.LevelCritical && threshold != model.LevelHigh && threshold != model.LevelMedium {
-			err = fmt.Errorf("--fail-on must be critical, high or medium, not %s", *failOn)
-		}
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitError
-		}
 	}
 	var targets []target
 	for _, p := range pos {
@@ -171,10 +158,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 				}
 				outs[i] = outcome{findings: r.Findings(), detail: r, summary: sshSummary(r)}
 			default:
-				o := tlsprobe.Options{Timeout: *timeout, ServerName: *sni, Now: now}
-				if t.scheme != "tls" {
-					o.StartTLS = t.scheme
-				}
+				o := tlsprobe.Options{Timeout: *timeout, ServerName: *sni, Now: now, StartTLS: t.startTLS()}
 				r, err := tlsprobe.Probe(t.addr, o)
 				if err != nil {
 					outs[i].err = err
@@ -203,7 +187,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 		}
 		res.Findings = append(res.Findings, o.findings...)
 		res.Endpoints = append(res.Endpoints, o.detail)
-		if *format == "text" {
+		if *rf.format == "text" {
 			fmt.Fprintln(stdout, o.summary)
 		}
 	}
@@ -212,7 +196,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 	if len(res.Endpoints) == 0 {
 		noGrade(res)
 	}
-	code := emit(res, set, outputOpts{format: *format, jsonPath: *jsonPath, sarifPath: *sarifPath, cbomPath: *cbomPath, cbomVersion: *cbomVersion, htmlPath: *htmlPath, title: *title, mdPath: *mdPath, threshold: threshold}, stdout, stderr)
+	code := emit(res, set, rf.opts(threshold, ""), stdout, stderr)
 	//a server that could not be checked is an error, even when the others hit --fail-on
 	if failed > 0 {
 		return exitError

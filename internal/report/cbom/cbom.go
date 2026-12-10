@@ -290,7 +290,7 @@ func assetKind(c component) string {
 // Findings about storage or dates, not about an algorithm in use.
 var notAlgorithm = map[string]bool{
 	"key-private-in-repo": true, "key-encrypted-in-repo": true, "keystore-in-repo": true,
-	"cert-expired": true, "cert-expires-soon": true,
+	"cert-expired": true, "cert-expires-soon": true, "cert-lifetime-shrinks": true, "cert-lifetime-over-limit": true,
 }
 
 func (b *builder) finding(f model.Finding) {

@@ -60,7 +60,7 @@ func (k Key) Name() string {
 		if k.Crv != "" {
 			return k.Crv
 		}
-	case k.Kty == "AKP" || strings.HasPrefix(k.Alg, "ML-DSA"):
+	case k.PostQuantum():
 		if k.Alg != "" {
 			return k.Alg
 		}

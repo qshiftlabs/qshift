@@ -429,7 +429,7 @@ func opensshPrivate(loc model.Location, b []byte) []model.Finding {
 		s := opensshScheme(string(cipher), string(kdf))
 		f := encryptedKey(loc)
 		f.Algorithm = alg
-		f.Snippet = "encrypted private key (" + s.name + ")"
+		f.Snippet = s.snippet()
 		f.Description = fmt.Sprintf("Password protected SSH private key (%s, %s) in the repository", alg, s.name)
 		f.Fix = "Keep private keys in a secret store, not in the repository."
 		out := append(sshFindings(loc, alg, bits, "SSH private key", false), f)

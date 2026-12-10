@@ -150,3 +150,49 @@ func TestExpiredRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestLifetime(t *testing.T) {
+	day := func(s string) time.Time { v, _ := time.Parse("2006-01-02", s); return v }
+	cert := func(from, to time.Time) *x509.Certificate {
+		return &x509.Certificate{NotBefore: from, NotAfter: to, PublicKey: &ecdsa.PublicKey{Curve: elliptic.P256()}}
+	}
+	loc := model.Location{Endpoint: "tls://h:443"}
+	cases := []struct {
+		name     string
+		c        *x509.Certificate
+		now      time.Time
+		want     string
+		wantDays int
+	}{
+		//398 days issued before the first step, renewed after it
+		{"old 398 days", cert(day("2026-02-01"), day("2027-03-06").Add(-time.Second)), day("2026-12-10"), "cert-lifetime-shrinks", 398},
+		{"200 days renewed before the 100 day step", cert(day("2026-04-01"), day("2026-10-18").Add(-time.Second)), day("2026-06-01"), "", 200},
+		{"200 days renewed after the 100 day step", cert(day("2026-12-01"), day("2027-06-19").Add(-time.Second)), day("2026-12-10"), "cert-lifetime-shrinks", 200},
+		{"90 days", cert(day("2026-12-01"), day("2027-03-01").Add(-time.Second)), day("2026-12-10"), "", 90},
+		{"over the limit", cert(day("2026-06-01"), day("2027-06-01")), day("2026-12-10"), "cert-lifetime-over-limit", 366},
+		{"47 days in 2029", cert(day("2029-04-01"), day("2029-05-18").Add(-time.Second)), day("2029-04-10"), "", 47},
+		{"48 days in 2029", cert(day("2029-04-01"), day("2029-05-19").Add(-time.Second)), day("2029-04-10"), "cert-lifetime-over-limit", 48},
+		{"expired", cert(day("2026-01-01"), day("2026-06-01")), day("2026-12-10"), "", 152},
+	}
+	for _, tc := range cases {
+		if got := LifetimeDays(tc.c); got != tc.wantDays {
+			t.Errorf("%s: %d days, want %d", tc.name, got, tc.wantDays)
+		}
+		fs := Lifetime(tc.c, loc, tc.now)
+		got := ""
+		if len(fs) > 0 {
+			got = fs[0].RuleID
+		}
+		if got != tc.want || len(fs) > 1 {
+			t.Errorf("%s: got %+v, want %q", tc.name, fs, tc.want)
+		}
+	}
+	ca := cert(day("2020-01-01"), day("2030-01-01"))
+	ca.IsCA = true
+	if fs := Lifetime(ca, loc, day("2026-12-10")); len(fs) != 0 {
+		t.Errorf("CA certificate graded: %+v", fs)
+	}
+	if d, from := MaxLifetime(day("2027-03-14")); d != 200 || from != "2026-03-15" {
+		t.Errorf("MaxLifetime 2027-03-14 = %d %s", d, from)
+	}
+}

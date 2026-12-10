@@ -109,17 +109,23 @@ func parsePyproject(f *file, content []byte) {
 	}
 }
 
-func addPoetry(f *file, e tomlEntry) {
-	if strings.EqualFold(e.key, "python") {
-		return
-	}
+// pyVersion is the version of a Poetry or Pipfile entry: "1.2" or { version = "1.2" }; "*" (any) gives ""
+func (e tomlEntry) pyVersion() string {
 	v, ok := e.str()
 	if !ok {
 		v, _ = e.inlineField("version")
 	}
 	if v == "*" {
-		v = ""
+		return ""
 	}
+	return v
+}
+
+func addPoetry(f *file, e tomlEntry) {
+	if strings.EqualFold(e.key, "python") {
+		return
+	}
+	v := e.pyVersion()
 	//a bare version in Poetry means exactly that version
 	f.add("pypi", e.key, v, isPlainVersion(v), false, e.line)
 }
@@ -129,13 +135,7 @@ func parsePipfile(f *file, content []byte) {
 		if e.table != "packages" && e.table != "dev-packages" {
 			continue
 		}
-		v, ok := e.str()
-		if !ok {
-			v, _ = e.inlineField("version")
-		}
-		if v == "*" {
-			v = ""
-		}
+		v := e.pyVersion()
 		exact := strings.HasPrefix(v, "==")
 		if exact {
 			v = strings.TrimLeft(v, "=")

@@ -17,6 +17,11 @@ type scheme struct {
 	why  string
 }
 
+// snippet is the snippet of a finding about a key protected this way
+func (s scheme) snippet() string {
+	return "encrypted private key (" + s.name + ")"
+}
+
 var pbes1 = map[string]string{
 	"1.2.840.113549.1.5.1":    "PBES1 MD2 and DES",
 	"1.2.840.113549.1.5.3":    "PBES1 MD5 and DES",
@@ -154,7 +159,7 @@ func encryptedFindings(loc model.Location, s scheme, known bool) []model.Finding
 	if !known {
 		return []model.Finding{f}
 	}
-	f.Snippet = "encrypted private key (" + s.name + ")"
+	f.Snippet = s.snippet()
 	f.Description = fmt.Sprintf("Password protected private key in the repository (%s): its algorithm was not read", s.name)
 	if !s.weak {
 		return []model.Finding{f}

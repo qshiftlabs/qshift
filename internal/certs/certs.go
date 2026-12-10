@@ -119,7 +119,7 @@ func KeyAlgorithm(pub any) (string, int) {
 // Findings grades one certificate. what says where it was seen, for example "server certificate".
 func Findings(c *x509.Certificate, loc model.Location, what string, now time.Time) []model.Finding {
 	in := Describe(c)
-	base := model.Finding{Kind: model.KindCertificate, Location: loc, Primitive: "signature", Confidence: "high"}
+	base := certFinding(loc)
 	var out []model.Finding
 	add := func(id string, lvl model.Level, alg, desc, fix string, bits int) {
 		f := base
@@ -205,16 +205,26 @@ func KeyGradeFindings(alg string, bits int, loc model.Location, what string) []m
 	if !ok {
 		return nil
 	}
-	return []model.Finding{{Kind: model.KindCertificate, Location: loc, Primitive: "signature", Confidence: "high", Snippet: what,
-		RuleID: g.id, Level: g.level, Algorithm: g.alg, Description: g.desc, Fix: g.fix, KeySize: g.bits}}
+	f := certFinding(loc)
+	f.Snippet, f.RuleID, f.Level, f.Algorithm, f.Description, f.Fix, f.KeySize = what, g.id, g.level, g.alg, g.desc, g.fix, g.bits
+	return []model.Finding{f}
+}
+
+// TestKeyHint ends the fix of a key stored in the repository
+const TestKeyHint = "If it is a test key, keep it under testdata/ or test/, which are skipped by default."
+
+// certFinding is the base of every certificate and key finding
+func certFinding(loc model.Location) model.Finding {
+	return model.Finding{Kind: model.KindCertificate, Location: loc, Primitive: "signature", Confidence: "high"}
 }
 
 // PrivateKeyFinding reports a private key stored unencrypted in the repository.
 func PrivateKeyFinding(loc model.Location, alg, what string) model.Finding {
-	return model.Finding{Kind: model.KindCertificate, Location: loc, Confidence: "high", Snippet: what,
-		RuleID: "key-private-in-repo", Level: model.LevelHigh, Algorithm: alg, Primitive: "signature",
-		Description: "Unencrypted private key stored in the repository: anyone with read access has the key",
-		Fix:         "Move the key to a secret store, rotate it, and remove it from the history. If it is a test key, keep it under testdata/ or test/, which are skipped by default."}
+	f := certFinding(loc)
+	f.Snippet, f.RuleID, f.Level, f.Algorithm = what, "key-private-in-repo", model.LevelHigh, alg
+	f.Description = "Unencrypted private key stored in the repository: anyone with read access has the key"
+	f.Fix = "Move the key to a secret store, rotate it, and remove it from the history. " + TestKeyHint
+	return f
 }
 
 func capital(s string) string {
@@ -227,6 +237,77 @@ func capital(s string) string {
 // ChromeDistrustP256 is when Chrome stops trusting certificate authorities with an ECDSA P-256 key
 // (blog.google/security/keeping-https-connections-safe-in-chrome, 2026-12-03)
 const ChromeDistrustP256 = "2027-03-15"
+
+// lifetimeSteps are the most days a publicly trusted TLS certificate may last, by issue date
+// (CA/Browser Forum ballot SC-081, Baseline Requirements 6.3.2)
+var lifetimeSteps = []struct {
+	from string
+	days int
+}{
+	{"", 398},
+	{"2026-03-15", 200},
+	{"2027-03-15", 100},
+	{"2029-03-15", 47},
+}
+
+// MaxLifetime is the most days a publicly trusted TLS certificate issued at t may last, and the date that limit starts
+func MaxLifetime(t time.Time) (int, string) {
+	days, from := lifetimeSteps[0].days, ""
+	for _, s := range lifetimeSteps[1:] {
+		if at, _ := time.Parse("2006-01-02", s.from); !t.Before(at) {
+			days, from = s.days, s.from
+		}
+	}
+	return days, from
+}
+
+// LifetimeDays is how many days a certificate lasts, counted as the Baseline Requirements do:
+// notBefore through notAfter inclusive, any part of a day counting as a day
+func LifetimeDays(c *x509.Certificate) int {
+	secs := int64(c.NotAfter.Sub(c.NotBefore)/time.Second) + 1
+	return int((secs + 86399) / 86400)
+}
+
+// Lifetime grades how long the server certificate of a publicly trusted chain lasts against the CA/Browser Forum limits
+func Lifetime(c *x509.Certificate, loc model.Location, now time.Time) []model.Finding {
+	if c.IsCA || c.NotAfter.Before(now) {
+		return nil
+	}
+	in := Describe(c)
+	days := LifetimeDays(c)
+	f := certFinding(loc)
+	f.Algorithm, f.Cert = in.KeyAlg, &in
+	f.Snippet = "server certificate: " + in.Subject + ", issued by " + in.Issuer
+	issuedMax, issuedFrom := MaxLifetime(c.NotBefore)
+	if days > issuedMax {
+		since := "issued then"
+		if issuedFrom != "" {
+			since = "issued from " + issuedFrom
+		}
+		f.RuleID, f.Level = "cert-lifetime-over-limit", model.LevelMedium
+		f.Description = fmt.Sprintf("The server certificate lasts %d days, more than the %d days the CA/Browser Forum allows for certificates %s, so browsers may refuse it", days, issuedMax, since)
+		f.Fix = "Reissue it from a public CA, which keeps to the limit, and automate the renewal."
+		return []model.Finding{f}
+	}
+	//its renewal is issued by NotAfter at the latest and falls under the limit of that date
+	nextMax, nextFrom := MaxLifetime(c.NotAfter)
+	if days <= nextMax || nextFrom == "" {
+		return nil
+	}
+	f.RuleID, f.Level = "cert-lifetime-shrinks", model.LevelInfo
+	f.Description = fmt.Sprintf("The server certificate lasts %d days, and its renewal (due by %s) can last at most %d days: public certificates get shorter, %s", days, c.NotAfter.Format("2006-01-02"), nextMax, lifetimeSchedule())
+	f.Fix = "Automate the renewal (ACME, for example certbot or your host's or load balancer's managed certificates). Automatic renewal also makes the later move to post-quantum certificates a normal renewal."
+	return []model.Finding{f}
+}
+
+// lifetimeSchedule is the coming limits in words
+func lifetimeSchedule() string {
+	var parts []string
+	for _, s := range lifetimeSteps[1:] {
+		parts = append(parts, fmt.Sprintf("%d days from %s", s.days, s.from))
+	}
+	return strings.Join(parts, ", ")
+}
 
 // ChromeP256CA reports the CA certificates of a verified public chain (intermediates and root) that
 // have an ECDSA P-256 key: fixable today by moving to a CA with a P-384 or RSA key.
@@ -241,13 +322,12 @@ func ChromeP256CA(chain []*x509.Certificate, loc model.Location) []model.Finding
 			continue
 		}
 		in := Describe(c)
-		out = append(out, model.Finding{
-			RuleID: "cert-ca-p256-chrome", Kind: model.KindCertificate, Location: loc, Primitive: "signature", Confidence: "high",
-			Level: model.LevelMedium, Algorithm: in.KeyAlg, KeySize: in.KeyBits, Cert: &in,
-			Description: "The certificate chains to a certificate authority with an ECDSA P-256 key (" + in.Subject + "): Chrome stops trusting these on " + ChromeDistrustP256 + " and shows a full-page warning",
-			Fix:         "Get a certificate from a CA whose keys are ECDSA P-384 or RSA (ask your CA or hosting provider for such a chain) and install it before " + ChromeDistrustP256 + ".",
-			Snippet:     "CA certificate: " + in.Subject,
-		})
+		f := certFinding(loc)
+		f.RuleID, f.Level, f.Algorithm, f.KeySize, f.Cert = "cert-ca-p256-chrome", model.LevelMedium, in.KeyAlg, in.KeyBits, &in
+		f.Snippet = "CA certificate: " + in.Subject
+		f.Description = "The certificate chains to a certificate authority with an ECDSA P-256 key (" + in.Subject + "): Chrome stops trusting these on " + ChromeDistrustP256 + " and shows a full-page warning"
+		f.Fix = "Get a certificate from a CA whose keys are ECDSA P-384 or RSA (ask your CA or hosting provider for such a chain) and install it before " + ChromeDistrustP256 + "."
+		out = append(out, f)
 	}
 	return out
 }

@@ -16,6 +16,28 @@ const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric",
 /** font size that keeps a bold line inside the given width (Sora bold is about 0.62 em per character) */
 const fit = (text, width, max, min) => Math.max(min, Math.min(max, Math.floor(width / (text.length * 0.62))));
 
+const glowA = `<radialGradient id="a" cx="1" cy="0" r="0.9"><stop offset="0" stop-color="#7F97FF" stop-opacity="0.16"/><stop offset="1" stop-color="#7F97FF" stop-opacity="0"/></radialGradient>`;
+const glowB = `<radialGradient id="b" cx="0" cy="1" r="0.7"><stop offset="0" stop-color="#3FD0C9" stop-opacity="0.10"/><stop offset="1" stop-color="#3FD0C9" stop-opacity="0"/></radialGradient>`;
+
+/** the 1200x630 card every preview shares: background, logo and heading line; def goes into defs, layer over the background */
+const frame = (tagline, def, layer, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Sora">
+<defs>${glowA}
+${def}</defs>
+<rect width="1200" height="630" fill="#0E1A2B"/><rect width="1200" height="630" fill="url(#a)"/>${layer}
+${logo}<text x="150" y="101" font-size="28" font-weight="700" fill="#E3EAF5">QShift Labs</text><text x="1120" y="101" font-size="24" fill="#8296B3" text-anchor="end">${tagline}</text>
+${body}
+</svg>`;
+
+/** a row of big numbers with a label under each */
+const statRow = (stats, step, y, size, labelY, labelSize) =>
+  stats
+    .map(([n, label], i) => `<text x="${80 + i * step}" y="${y}" font-size="${size}" font-weight="700" fill="#E3EAF5">${n}</text><text x="${80 + i * step}" y="${labelY}" font-size="${labelSize}" fill="#AFC0D8">${label}</text>`)
+    .join("");
+
+/** link on the left, scan date on the right */
+const footer = (y, link, scannedAt) => `<text x="80" y="${y}" font-size="24" font-weight="700" fill="#E3EAF5">${link}</text>
+<text x="1120" y="${y}" font-size="24" fill="#8296B3" text-anchor="end">Graded against CNSA 2.0, ${day(scannedAt)}</text>`;
+
 export function cardSvg(p) {
   const none = !p.grade;
   const [bg, fg] = none ? ["#1B2A40", "#AFC0D8"] : colors[p.grade] ?? colors.C;
@@ -28,28 +50,16 @@ export function cardSvg(p) {
         [p.quantumVulnerable, "quantum-vulnerable"],
         [p.belowProfile, "below the profile"],
       ];
-  const statSvg = stats
-    .map(
-      ([n, label], i) =>
-        `<text x="${80 + i * 270}" y="430" font-size="64" font-weight="700" fill="#E3EAF5">${n}</text><text x="${80 + i * 270}" y="468" font-size="24" fill="#AFC0D8">${label}</text>`,
-    )
-    .join("");
+  const statSvg = statRow(stats, 270, 430, 64, 468, 24);
   const lead = none
     ? `<text x="80" y="420" font-size="30" fill="#AFC0D8">No cryptography found, so no grade</text>`
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Sora">
-<defs><radialGradient id="a" cx="1" cy="0" r="0.9"><stop offset="0" stop-color="#7F97FF" stop-opacity="0.16"/><stop offset="1" stop-color="#7F97FF" stop-opacity="0"/></radialGradient>
-<radialGradient id="b" cx="0" cy="1" r="0.7"><stop offset="0" stop-color="#3FD0C9" stop-opacity="0.10"/><stop offset="1" stop-color="#3FD0C9" stop-opacity="0"/></radialGradient></defs>
-<rect width="1200" height="630" fill="#0E1A2B"/><rect width="1200" height="630" fill="url(#a)"/><rect width="1200" height="630" fill="url(#b)"/>
-${logo}<text x="150" y="101" font-size="28" font-weight="700" fill="#E3EAF5">QShift Labs</text><text x="1120" y="101" font-size="24" fill="#8296B3" text-anchor="end">Post-quantum readiness</text>
-<text x="80" y="250" font-size="${nameSize}" font-weight="700" fill="#E3EAF5">${esc(p.name)}</text>
+  return frame("Post-quantum readiness", glowB, `<rect width="1200" height="630" fill="url(#b)"/>`, `<text x="80" y="250" font-size="${nameSize}" font-weight="700" fill="#E3EAF5">${esc(p.name)}</text>
 <text x="80" y="300" font-size="28" fill="#8296B3">github.com/${esc(p.repo)}</text>
 ${statSvg}${lead}
 <rect x="870" y="170" width="250" height="250" rx="44" fill="${bg}" stroke="${fg}" stroke-opacity="0.35" stroke-width="4"/>
 <text x="995" y="${none ? 345 : 340}" font-size="${mark.length > 1 ? 120 : 150}" font-weight="700" fill="${fg}" text-anchor="middle">${esc(mark)}</text>
-<text x="80" y="566" font-size="24" font-weight="700" fill="#E3EAF5">qshiftlabs.com/open-source</text>
-<text x="1120" y="566" font-size="24" fill="#8296B3" text-anchor="end">Graded against CNSA 2.0, ${day(p.scannedAt)}</text>
-</svg>`;
+${footer(566, "qshiftlabs.com/open-source", p.scannedAt)}`);
 }
 
 const gradeOrder = ["A+", "A", "B", "C", "D", "F"];
@@ -77,18 +87,11 @@ export function groupCardSvg(g) {
       return seg;
     })
     .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Sora">
-<defs><radialGradient id="a" cx="1" cy="0" r="0.9"><stop offset="0" stop-color="#7F97FF" stop-opacity="0.16"/><stop offset="1" stop-color="#7F97FF" stop-opacity="0"/></radialGradient>
-<clipPath id="c"><rect x="80" y="470" width="1040" height="18" rx="9"/></clipPath></defs>
-<rect width="1200" height="630" fill="#0E1A2B"/><rect width="1200" height="630" fill="url(#a)"/>
-${logo}<text x="150" y="101" font-size="28" font-weight="700" fill="#E3EAF5">QShift Labs</text><text x="1120" y="101" font-size="24" fill="#8296B3" text-anchor="end">Open-source tracker</text>
-<text x="80" y="200" font-size="30" fill="#8296B3">Post-quantum readiness of</text>
+  return frame("Open-source tracker", `<clipPath id="c"><rect x="80" y="470" width="1040" height="18" rx="9"/></clipPath>`, "", `<text x="80" y="200" font-size="30" fill="#8296B3">Post-quantum readiness of</text>
 <text x="80" y="${200 + titleSize + 8}" font-size="${titleSize}" font-weight="700" fill="#E3EAF5">${esc(g.title)}</text>
-${stats.map(([n, label], i) => `<text x="${80 + i * 265}" y="390" font-size="56" font-weight="700" fill="#E3EAF5">${n}</text><text x="${80 + i * 265}" y="424" font-size="20" fill="#AFC0D8">${label}</text>`).join("")}
+${statRow(stats, 265, 390, 56, 424, 20)}
 <rect x="80" y="470" width="1040" height="18" rx="9" fill="#1B2A40"/><g clip-path="url(#c)">${bar.replace(/<text[^>]*>[^<]*<\/text>/g, "")}</g>${(bar.match(/<text[^>]*>[^<]*<\/text>/g) ?? []).join("")}
-<text x="80" y="580" font-size="24" font-weight="700" fill="#E3EAF5">qshiftlabs.com${esc(g.path)}</text>
-<text x="1120" y="580" font-size="24" fill="#8296B3" text-anchor="end">Graded against CNSA 2.0, ${day(g.scannedAt)}</text>
-</svg>`;
+${footer(580, `qshiftlabs.com${esc(g.path)}`, g.scannedAt)}`);
 }
 
 export function render(svg) {

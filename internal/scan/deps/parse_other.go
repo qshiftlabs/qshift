@@ -38,22 +38,21 @@ func (f *file) godebugOff(line string) bool {
 	return goGodebugPQ.MatchString(line)
 }
 
+// classicKex is a dependency config finding about TLS key exchange that stays classic
+func classicKex(rule string, level model.Level, confidence string) model.Finding {
+	return model.Finding{RuleID: rule, Kind: model.KindConfig, Algorithm: "classic ECDHE groups only", Primitive: "key-agreement", Level: level, Confidence: confidence}
+}
+
 // oldGoDefault reports a go line or godebug default older than Go 1.24, which keeps tlsmlkem=0
 func (f *file) oldGoDefault(v, what string, line int) {
 	if compareVersions(v, goFirstHybridTLS) >= 0 {
 		return
 	}
-	f.finding(model.Finding{
-		RuleID:      GoDirectiveRule,
-		Kind:        model.KindConfig,
-		Algorithm:   "classic ECDHE groups only",
-		Primitive:   "key-agreement",
-		Level:       model.LevelMedium,
-		Confidence:  "medium",
-		Description: what + " in go.mod keeps the hybrid ML-KEM key exchange of crypto/tls off for programs built from this module (GODEBUG default tlsmlkem=0)",
-		CNSA2:       "Hybrid key exchange is the step towards ML-KEM-1024. A library module's go line does not change the programs that import it.",
-		Fix:         "Raise the go line and any godebug default to 1.24 or later (go mod edit -go=1.24), or add godebug tlsmlkem=1 to go.mod.",
-	}, line)
+	fd := classicKex(GoDirectiveRule, model.LevelMedium, "medium")
+	fd.Description, fd.CNSA2, fd.Fix = what+" in go.mod keeps the hybrid ML-KEM key exchange of crypto/tls off for programs built from this module (GODEBUG default tlsmlkem=0)",
+		"Hybrid key exchange is the step towards ML-KEM-1024. A library module's go line does not change the programs that import it.",
+		"Raise the go line and any godebug default to 1.24 or later (go mod edit -go=1.24), or add godebug tlsmlkem=1 to go.mod."
+	f.finding(fd, line)
 }
 
 // parseGodebugEnv reads GODEBUG settings in Dockerfiles, .env files and Kubernetes or Compose YAML
@@ -113,17 +112,10 @@ func parseGoMod(f *file, _ []byte) {
 
 // godebug reports tlsmlkem=0 in go.mod with the same rule as in source files
 func (f *file) godebug(line int) {
-	fd := model.Finding{
-		RuleID:      GodebugRule,
-		Kind:        model.KindConfig,
-		Algorithm:   "classic ECDHE groups only",
-		Primitive:   "key-agreement",
-		Level:       model.LevelCritical,
-		Confidence:  "high",
-		Description: "GODEBUG setting that switches off hybrid ML-KEM in crypto/tls",
-		CNSA2:       "Disables the post-quantum hybrid key exchange. CNSA 2.0 key establishment: ML-KEM-1024.",
-		Fix:         "Remove tlsmlkem=0 / tlssecpmlkem=0 (//go:debug, go.mod godebug, GODEBUG env) once peers are fixed.",
-	}
+	fd := classicKex(GodebugRule, model.LevelCritical, "high")
+	fd.Description = "GODEBUG setting that switches off hybrid ML-KEM in crypto/tls"
+	fd.CNSA2 = "Disables the post-quantum hybrid key exchange. CNSA 2.0 key establishment: ML-KEM-1024."
+	fd.Fix = "Remove tlsmlkem=0 / tlssecpmlkem=0 (//go:debug, go.mod godebug, GODEBUG env) once peers are fixed."
 	if f.set != nil {
 		if r := f.set.Get(GodebugRule); r != nil {
 			fd.Algorithm, fd.Primitive, fd.Level = r.Finding.Algorithm, r.Finding.Primitive, r.Level()
@@ -282,17 +274,11 @@ func parseCargoToml(f *file, content []byte) {
 		//Cargo reads "1.2.3" as ^1.2.3, so a bare version is a range
 		f.add("cargo", name, d.version, strings.HasPrefix(d.version, "="), false, d.line)
 		if name == "rustls" && rustlsRingOnly(d.version, d.noDefault, d.features) {
-			f.finding(model.Finding{
-				RuleID:      RustlsRule,
-				Kind:        model.KindConfig,
-				Algorithm:   "classic ECDHE groups only",
-				Primitive:   "key-agreement",
-				Level:       model.LevelMedium,
-				Confidence:  "medium",
-				Description: "rustls with only the ring crypto provider has no post-quantum key exchange",
-				CNSA2:       "Hybrid key exchange is the step towards ML-KEM-1024 in TLS.",
-				Fix:         `Use the aws-lc-rs provider: add "aws_lc_rs" (and "prefer-post-quantum" before 0.23.27) to the rustls features, or keep the default features.`,
-			}, d.line)
+			fd := classicKex(RustlsRule, model.LevelMedium, "medium")
+			fd.Description = "rustls with only the ring crypto provider has no post-quantum key exchange"
+			fd.CNSA2 = "Hybrid key exchange is the step towards ML-KEM-1024 in TLS."
+			fd.Fix = `Use the aws-lc-rs provider: add "aws_lc_rs" (and "prefer-post-quantum" before 0.23.27) to the rustls features, or keep the default features.`
+			f.finding(fd, d.line)
 		}
 	}
 }

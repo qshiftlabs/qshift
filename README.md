@@ -27,6 +27,7 @@ Early development. Today it scans Python (cryptography, PyCryptodome, hashlib, P
 
 ```
 qshift scan [path]                 # scan a folder (default .): source code, server configs, dependencies, certificate and key files
+qshift scan app.tar                # a container image saved with docker save or podman save (.tar or .tar.gz)
   --format text|json|sarif|cbom|markdown # stdout format
   --json out.json --sarif out.sarif --cbom cbom.json
   --markdown summary.md --link-base URL # short summary for CI, file places linked to URL + path
@@ -304,10 +305,15 @@ The repository must allow it under Settings, Actions, General: "Allow GitHub Act
 | Rust | `Cargo.toml`, `Cargo.lock` |
 | PHP | `composer.json`, `composer.lock` |
 | C / C++ | `conanfile.txt`, `conanfile.py`, `vcpkg.json` |
+| Linux packages (container images) | `var/lib/dpkg/status` and `status.d/` (Debian, Ubuntu, distroless), `lib/apk/db/installed` (Alpine) |
 
 A lock file wins over the manifests in its folder and below, so the version reported is the one installed. A range such as `cryptography>=42` is reported when it still allows a version without post-quantum support (confidence medium); an unpinned name is not, because the newest release is installed. Versions with support are listed as `ok`, so the inventory and the CBOM show every crypto library.
 
 Levels: `medium` for a version that cannot do the migration yet (for example `cryptography` before 48, Bouncy Castle before 1.79, OpenSSL before 3.5, rustls before 0.23.27), `high` for an abandoned library with known flaws (PyCrypto), `info` for libraries with only classic algorithms or meant for prototypes (node-forge, ring, libsodium, liboqs). `go.mod` also gets two checks of its own: a `go` line before 1.24 keeps the hybrid ML-KEM key exchange of `crypto/tls` off for the programs built from the module (`go-mod-pq-tls-off`), and `godebug tlsmlkem=0` is reported like the same setting in code. Each library finding also says whether the code imports it (`usage` in JSON: `imported` or `not-imported`, looked up in the source files of that language). A library without post-quantum support that nothing imports came in with another package: it is reported as `info` and does not count for the grade; weak-today findings keep their level. A pinned OpenSSL or Mbed TLS version from a release branch that no longer gets security fixes is `high` (`dep-end-of-support`, for example OpenSSL 1.1.1 or 3.0); `qshift probe` reports the same for an OpenSSL version a web server names in its Server header (`tls-server-end-of-support`, `medium` for a distribution build such as `-fips`, which may still be patched). The library table is `internal/scan/deps/libraries.yaml`, the support dates `internal/support/support.go`.
+
+### Container images
+
+`qshift scan app.tar` takes an image saved with `docker save` or `podman save` (Docker or OCI archive, plain or gzipped, gzip layers). It unpacks the layers in order into a temporary folder, deleting what later layers delete, and scans the result like a folder: application code, configs (`/etc` included), certificate and key files, dependency manifests. The system folders (`/usr`, `/lib`, `/bin`, `/var`, the distribution's CA bundle and package signing keys) are not scanned file by file; the installed package list stands for them, so OpenSSL and OpenSSH are reported in the version the image ships (`dep-c-openssl`, `dep-os-openssh`: OpenSSH before 9.9 has no ML-KEM key exchange). `/usr/local` (without its libraries), `/usr/src` and `/var/www` are scanned. A distribution keeps its own security fixes in these builds, so they get no end-of-support finding. Symbolic links are not followed. Images with an rpm database (Red Hat, Fedora, SUSE) are scanned without their package list, and the output says so. A private key baked into an image is reported, since every container of that image shares it.
 
 ## Config file
 
@@ -362,11 +368,13 @@ Without pre-commit, put `qshift scan --staged --fail-on high` in `.git/hooks/pre
 
 ## AI coding tools (MCP)
 
-`qshift mcp` is a Model Context Protocol server on stdin and stdout, so an AI coding tool can scan the project it works on, explain a finding and check a server. Tools: `scan` (a folder or one file; profile, test code, staged files), `explain` (a rule id) and `probe` (up to 20 live servers). It writes no files and runs on your computer; nothing goes to us. Add it in the MCP settings of your tool:
+`qshift mcp` is a Model Context Protocol server on stdin and stdout, so an AI coding tool can scan the project it works on, explain a finding, check a server and look up deadlines. Tools: `scan` (a folder, one file or a saved container image; profile, test code, staged files), `explain` (a rule id), `probe` (up to 20 live servers) and `deadlines` (post-quantum dates of governments, standards bodies and vendors, each with its source; also `qshift deadlines` on the command line). It writes no files (an image is unpacked to a temporary folder that is removed after the scan) and runs on your computer; nothing goes to us. Add it in the MCP settings of your tool:
 
 ```json
 {"mcpServers": {"qshift": {"command": "qshift", "args": ["mcp"]}}}
 ```
+
+Without installing anything, `https://qshiftlabs.com/mcp` is a hosted MCP server (Streamable HTTP, no key) with the free server check, the deadlines and the grades of the [tracked open-source projects](https://qshiftlabs.com/open-source); it cannot scan code. Configuration: `{"mcpServers": {"qshiftlabs": {"type": "http", "url": "https://qshiftlabs.com/mcp"}}}`.
 
 Desktop apps that install MCP Bundles: download [`qshift_mcp.mcpb`](https://github.com/qshiftlabs/qshift/releases/latest/download/qshift_mcp.mcpb) and open it with the app. It holds qshift for Linux, macOS and Windows (amd64 and arm64) and needs no other install; it is listed in the signed `checksums.txt` like the archives.
 

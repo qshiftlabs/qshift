@@ -20,6 +20,7 @@ import (
 	"github.com/qshiftlabs/qshift/internal/config"
 	"github.com/qshiftlabs/qshift/internal/grade"
 	"github.com/qshiftlabs/qshift/internal/ignore"
+	"github.com/qshiftlabs/qshift/internal/image"
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/report/cbom"
 	"github.com/qshiftlabs/qshift/internal/report/htmlreport"
@@ -57,6 +58,8 @@ const usage = `qshift - post-quantum readiness scanner
 Usage:
   qshift scan [path] [flags]   scan a folder (default .) or one file: source code, dependencies,
                                certificate and key files; reads .qshift.yml from the folder
+                               a container image saved with docker save or podman save
+                               (.tar or .tar.gz) is unpacked and scanned with its packages
   qshift fix [path] [--write] [--backup DIR]
                                rewrite weak TLS lines in server configs (nginx, Apache,
                                HAProxy, Caddy, Dovecot, Postfix, OpenSSL); a change is kept
@@ -67,11 +70,13 @@ Usage:
                                mail through STARTTLS: smtp://, imap://, pop3://host[:port]
   qshift rules list [flags]    list rules
   qshift explain RULE-ID       what a finding means and how to fix it
+  qshift deadlines [--where TEXT] [--kind KIND] [--all] [--format json]
+                               post-quantum dates of governments, standards bodies and vendors
   qshift diff OLD.json NEW.json
                                compare two scans: what is new, what is fixed, better or worse
   qshift verify FILE|URL       check a signed readiness statement from qshiftlabs.com
   qshift mcp                   MCP server on stdin and stdout for AI coding tools
-                               (tools: scan, explain, probe; writes nothing)
+                               (tools: scan, explain, probe, deadlines; writes nothing)
   qshift serve [flags]         HTTP service that checks one public server per request
                                (for the website; needs QSHIFT_PROBE_TOKEN)
   qshift version
@@ -108,6 +113,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdDiff(args[1:], stdout, stderr)
 	case "explain":
 		return cmdExplain(args[1:], stdout, stderr)
+	case "deadlines":
+		return cmdDeadlines(args[1:], stdout, stderr)
 	case "mcp":
 		return cmdMCP(args[1:], os.Stdin, stdout, stderr)
 	case "version", "--version", "-v":
@@ -162,19 +169,10 @@ func loadRules(extraDir string) (*rules.Set, error) {
 func cmdScan(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	format := fs.String("format", "text", "stdout format: text, json, sarif, cbom or markdown")
-	jsonPath := fs.String("json", "", "also write JSON to this file")
-	sarifPath := fs.String("sarif", "", "also write SARIF 2.1.0 to this file")
-	cbomPath := fs.String("cbom", "", "also write a CycloneDX CBOM to this file")
-	cbomVersion := fs.String("cbom-version", "1.6", "CycloneDX version of the CBOM: 1.6 or 1.7")
-	htmlPath := fs.String("html", "", "also write a self-contained HTML report to this file")
-	title := fs.String("title", "", "name shown on the HTML report (default: the folder or the servers)")
-	mdPath := fs.String("markdown", "", "also write a short Markdown summary to this file")
+	rf := addReportFlags(fs)
 	linkBase := fs.String("link-base", "", "Markdown summary links files to this URL plus the path, e.g. https://github.com/OWNER/REPO/blob/SHA/")
 	rulesDir := fs.String("rules", "", "folder with extra rule files (*.yaml)")
-	failOn := fs.String("fail-on", "", "exit 1 when a finding at this level or worse exists: critical, high or medium")
 	failOnPartial := fs.Bool("fail-on-partial", false, "exit 1 when code in a language without rules was found or files could not be read")
-	profileName := fs.String("profile", grade.ProfileCNSA2, "grading profile: cnsa2 (NSA CNSA 2.0), nist (NIST IR 8547) or eu (ECCG Agreed Cryptographic Mechanisms 3.0)")
 	noIgnores := fs.Bool("no-default-ignores", false, "also scan test, vendor, node_modules and similar folders")
 	tests := fs.Bool("tests", false, "also scan test and example code; its findings are shown but not graded")
 	staged := fs.Bool("staged", false, "scan only the files staged for the next commit (git), for a pre-commit hook")
@@ -199,6 +197,31 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(pos) == 1 {
 		root = pos[0]
+	}
+	//a saved container image is unpacked to a temporary folder and scanned there
+	var img *image.Info
+	imageRoot := ""
+	if st, err := os.Stat(root); err == nil && st.Mode().IsRegular() && image.IsArchive(root) {
+		if *staged {
+			fmt.Fprintln(stderr, "--staged needs a folder, not an image")
+			return exitError
+		}
+		tmp, err := os.MkdirTemp("", "qshift-image-")
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		defer os.RemoveAll(tmp)
+		if img, err = image.Unpack(root, tmp); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		imageRoot, _ = filepath.Abs(root)
+		if len(img.Tags) > 0 {
+			imageRoot = img.Tags[0] + " (" + filepath.Base(root) + ")"
+		}
+		root = tmp
+		*noGitignore = true
 	}
 	//a single file scans its folder with only that file in it
 	var onlyFile string
@@ -236,10 +259,10 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 				return exitError
 			}
 			if !given["profile"] && cfg.Profile != "" {
-				*profileName = cfg.Profile
+				*rf.profile = cfg.Profile
 			}
 			if !given["fail-on"] && cfg.FailOn != "" {
-				*failOn = cfg.FailOn
+				*rf.failOn = cfg.FailOn
 			}
 			if !given["tests"] && cfg.Tests != nil {
 				*tests = *cfg.Tests
@@ -265,30 +288,9 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	profile, err := grade.ParseProfile(*profileName)
+	profile, threshold, err := rf.check()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
-		return exitError
-	}
-	var threshold model.Level
-	if *failOn != "" {
-		threshold, err = model.ParseLevel(*failOn)
-		if err == nil && threshold != model.LevelCritical && threshold != model.LevelHigh && threshold != model.LevelMedium {
-			err = fmt.Errorf("--fail-on must be critical, high or medium, not %s", *failOn)
-		}
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitError
-		}
-	}
-	switch *format {
-	case "text", "json", "sarif", "cbom", "markdown":
-	default:
-		fmt.Fprintf(stderr, "unknown format %q\n", *format)
-		return exitError
-	}
-	if *cbomVersion != "1.6" && *cbomVersion != "1.7" {
-		fmt.Fprintf(stderr, "unknown CBOM version %q: use 1.6 or 1.7\n", *cbomVersion)
 		return exitError
 	}
 	set, err := loadRules(*rulesDir)
@@ -298,7 +300,19 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	}
 
 	abs, _ := filepath.Abs(root)
+	if imageRoot != "" {
+		abs = imageRoot
+	}
 	res := &model.ScanResult{Tool: "qshift", Version: version, Root: abs, StartedAt: time.Now().UTC(), RulesLoaded: len(set.All())}
+	if img != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("container image: %d layers; system folders (/usr, /lib, /bin, /var) are judged by the installed package list, not file by file", img.Layers))
+		if img.RPM {
+			res.Warnings = append(res.Warnings, "container image: the rpm package database is not read, so OpenSSL and OpenSSH of this image were not checked")
+		}
+		if img.NotWritten > 0 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("container image: %d files could not be unpacked on this system (names it does not allow)", img.NotWritten))
+		}
+	}
 	var gitignore *ignore.Matcher
 	if !*noGitignore {
 		gitignore = ignore.New(root)
@@ -382,6 +396,14 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		findings = append(findings, depFindings...)
 		files += depFiles
 	}
+	if img != nil {
+		for i := range findings {
+			if f := &findings[i]; f.RuleID == "key-private-in-repo" {
+				f.Description = strings.Replace(f.Description, "in the repository", "in the image", 1)
+				f.Fix = "Make the key when the container starts, or mount it from a secret store, and rebuild the image without it: every container of this image shares the key."
+			}
+		}
+	}
 	if *tests {
 		for i := range findings {
 			if f := &findings[i]; !f.Suppressed && f.Location.Path != "" && source.IsTestPath(f.Location.Path) {
@@ -448,7 +470,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		noGrade(res)
 	}
 
-	code := emit(res, set, outputOpts{format: *format, jsonPath: *jsonPath, sarifPath: *sarifPath, cbomPath: *cbomPath, cbomVersion: *cbomVersion, htmlPath: *htmlPath, title: *title, mdPath: *mdPath, linkBase: *linkBase, threshold: threshold}, stdout, stderr)
+	code := emit(res, set, rf.opts(threshold, *linkBase), stdout, stderr)
 	if code == exitOK && *failOnPartial && res.Coverage.Partial {
 		fmt.Fprintln(stderr, "partial scan: "+strings.Join(res.Coverage.Lines()[1:], "; "))
 		return exitFindings

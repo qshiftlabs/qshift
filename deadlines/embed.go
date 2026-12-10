@@ -4,6 +4,7 @@ package deadlines
 import (
 	_ "embed"
 	"encoding/json"
+	"sort"
 	"time"
 )
 
@@ -36,4 +37,46 @@ func All() []Milestone {
 		panic("deadlines/milestones.json: " + err.Error())
 	}
 	return f.Milestones
+}
+
+//go:embed global.json
+var globalRaw []byte
+
+// Item is one dated post-quantum step of a government, standards body or vendor
+type Item struct {
+	Date         string `json:"date"`
+	Jurisdiction string `json:"jurisdiction"`
+	Body         string `json:"body"`
+	Document     string `json:"document"`
+	// Kind is requirement, in effect, recommendation or vendor goal
+	Kind  string `json:"kind"`
+	Scope string `json:"scope,omitempty"`
+	Text  string `json:"text"`
+	URL   string `json:"url"`
+}
+
+// sources of the milestones, by their Source
+var milestoneSources = map[string]Item{
+	"CNSSP 15":     {Jurisdiction: "United States", Body: "CNSS and NSA (CNSA 2.0)", Document: "CNSSP 15 and the CNSA 2.0 FAQ", Scope: "National Security Systems", URL: "https://www.cnss.gov/CNSS/issuances/Policies.cfm"},
+	"NIST IR 8547": {Jurisdiction: "United States", Body: "NIST", Document: "NIST IR 8547, Transition to Post-Quantum Cryptography Standards", Scope: "Systems that follow NIST standards", URL: "https://csrc.nist.gov/pubs/ir/8547/final"},
+}
+
+// Everything returns the milestones and the dates by country and vendor in date order, and the day the
+// country list was last checked against its sources
+func Everything() ([]Item, string) {
+	var g struct {
+		Checked string `json:"checked"`
+		Items   []Item `json:"items"`
+	}
+	if err := json.Unmarshal(globalRaw, &g); err != nil {
+		panic("deadlines/global.json: " + err.Error())
+	}
+	out := g.Items
+	for _, m := range All() {
+		it := milestoneSources[m.Source]
+		it.Date, it.Kind, it.Text = m.Date, "requirement", m.Text
+		out = append(out, it)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Date < out[j].Date })
+	return out, g.Checked
 }

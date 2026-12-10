@@ -170,16 +170,10 @@ func cmdDiff(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: qshift diff OLD.json NEW.json [--format text|json|markdown] [--link-base URL] [--fail-on LEVEL]\n(write the results with qshift scan --json FILE or --format json)")
 		return exitError
 	}
-	var threshold model.Level
-	if *failOn != "" {
-		threshold, err = model.ParseLevel(*failOn)
-		if err == nil && threshold.Rank() < model.LevelMedium.Rank() {
-			err = fmt.Errorf("--fail-on must be critical, high or medium, not %s", *failOn)
-		}
-		if err != nil {
-			fmt.Fprintln(stderr, err)
-			return exitError
-		}
+	threshold, err := parseFailOn(*failOn)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
 	}
 	oldRes, err := readResult(pos[0])
 	if err != nil {

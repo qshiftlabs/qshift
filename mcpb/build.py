@@ -81,6 +81,8 @@ server = {
         "fileSha256": sha,
         "transport": {"type": "stdio"},
     }],
+    #the hosted server: server check, deadlines and open-source grades, no code scanning
+    "remotes": [{"type": "streamable-http", "url": "https://qshiftlabs.com/mcp"}],
 }
 with open(os.path.join(dist, "server.json"), "w") as f:
     json.dump(server, f, indent=2)

@@ -501,6 +501,36 @@
    "scope": "US federal standards; widely followed by others",
    "text": "Quantum-vulnerable public-key cryptography disallowed under NIST standards and guidelines.",
    "url": "https://csrc.nist.gov/pubs/ir/8547/final"
+  },
+  {
+   "date": "2026-03-15",
+   "jurisdiction": "Global (public TLS certificates)",
+   "body": "CA/Browser Forum",
+   "document": "Ballot SC-081v3, TLS Baseline Requirements 6.3.2",
+   "kind": "in effect",
+   "scope": "Publicly trusted TLS server certificates (every website on HTTPS)",
+   "text": "Public TLS certificates issued from this date may last at most 200 days (398 before). Short lifetimes need automated renewal, which also makes the later move to post-quantum certificates a normal renewal.",
+   "url": "https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/"
+  },
+  {
+   "date": "2027-03-15",
+   "jurisdiction": "Global (public TLS certificates)",
+   "body": "CA/Browser Forum",
+   "document": "Ballot SC-081v3, TLS Baseline Requirements 6.3.2",
+   "kind": "requirement",
+   "scope": "Publicly trusted TLS server certificates (every website on HTTPS)",
+   "text": "Public TLS certificates issued from this date may last at most 100 days.",
+   "url": "https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/"
+  },
+  {
+   "date": "2029-03-15",
+   "jurisdiction": "Global (public TLS certificates)",
+   "body": "CA/Browser Forum",
+   "document": "Ballot SC-081v3, TLS Baseline Requirements 6.3.2",
+   "kind": "requirement",
+   "scope": "Publicly trusted TLS server certificates (every website on HTTPS)",
+   "text": "Public TLS certificates issued from this date may last at most 47 days, and domain validation can be reused for only 10 days.",
+   "url": "https://cabforum.org/2025/04/11/ballot-sc081v3-introduce-schedule-of-reducing-validity-and-data-reuse-periods/"
   }
  ]
 }

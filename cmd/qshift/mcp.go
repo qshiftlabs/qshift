@@ -62,10 +62,11 @@ var mcpTools = []mcpTool{
 		Name:  "scan",
 		Title: "Scan code for weak and quantum-vulnerable cryptography",
 		Description: "Scan a local folder or file for cryptography that is quantum-vulnerable or weak today: source code, " +
-			"dependency manifests and lock files, certificates and keys, server config files. Returns the grade (A+ to F), " +
-			"the findings with file and line, and how to fix each. Reads .qshift.yml from the folder. Writes nothing.",
+			"dependency manifests and lock files, certificates and keys, server config files. A container image saved with " +
+			"docker save or podman save (.tar) is unpacked to a temporary folder and scanned with its installed packages. " +
+			"Returns the grade (A+ to F), the findings with file and line, and how to fix each. Reads .qshift.yml from the folder.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
-			"path":    strProp("folder or file to scan: absolute, ~/..., or relative to where qshift runs"),
+			"path":    strProp("folder, file or saved container image to scan: absolute, ~/..., or relative to where qshift runs"),
 			"profile": profileProp,
 			"tests":   map[string]any{"type": "boolean", "description": "also show findings in test and example code (not graded)"},
 			"staged":  map[string]any{"type": "boolean", "description": "only the files staged for the next git commit"},
@@ -79,6 +80,19 @@ var mcpTools = []mcpTool{
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"rule": strProp("rule id, for example py-cryptography-rsa-keygen or tls-no-pq-kex"),
 		}, "required": []string{"rule"}},
+		Annotations: readOnly(false),
+	},
+	{
+		Name:  "deadlines",
+		Title: "Post-quantum deadlines",
+		Description: "List the dated post-quantum steps of governments, standards bodies and vendors (US CNSA 2.0 and NIST, EU, UK, " +
+			"Germany, Canada, Australia, Japan and more, plus browser and CA/Browser Forum dates), each with its source. " +
+			"Upcoming dates only unless all is true.",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
+			"where": strProp("only items whose country, region, body or vendor contains this text, e.g. European Union, NIST or Google"),
+			"kind":  map[string]any{"type": "string", "enum": []string{"requirement", "in effect", "recommendation", "vendor goal"}, "description": "only this kind of date"},
+			"all":   map[string]any{"type": "boolean", "description": "also list dates that have passed"},
+		}},
 		Annotations: readOnly(false),
 	},
 	{
@@ -100,7 +114,7 @@ func readOnly(openWorld bool) map[string]any {
 }
 
 // cmdMCP serves the Model Context Protocol over stdin and stdout, so an AI coding tool can run scan,
-// explain and probe. Messages are JSON-RPC 2.0, one per line.
+// explain, probe and deadlines. Messages are JSON-RPC 2.0, one per line.
 func cmdMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		fmt.Fprintln(stderr, "usage: qshift mcp (started by an MCP client, talks on stdin and stdout)")
@@ -287,6 +301,9 @@ func mcpArgs(tool string, raw json.RawMessage) ([]string, error) {
 		Staged  bool     `json:"staged"`
 		Rule    string   `json:"rule"`
 		Targets []string `json:"targets"`
+		Where   string   `json:"where"`
+		Kind    string   `json:"kind"`
+		All     bool     `json:"all"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &a); err != nil {
@@ -318,6 +335,12 @@ func mcpArgs(tool string, raw json.RawMessage) ([]string, error) {
 			return nil, fmt.Errorf("rule is required: the rule id in brackets in a finding, for example py-cryptography-rsa-keygen")
 		}
 		return []string{"explain", a.Rule}, nil
+	case "deadlines":
+		args := []string{"deadlines", "--where=" + a.Where, "--kind=" + a.Kind}
+		if a.All {
+			args = append(args, "--all")
+		}
+		return args, nil
 	case "probe":
 		if len(a.Targets) == 0 {
 			return nil, fmt.Errorf("targets is required: a list such as [\"example.com\", \"ssh://example.com\"]")
