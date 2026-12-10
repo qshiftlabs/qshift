@@ -3,18 +3,17 @@ package tlsprobe
 import (
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/qshiftlabs/qshift/internal/jose"
 	"github.com/qshiftlabs/qshift/internal/model"
 )
 
@@ -25,14 +24,7 @@ type JWKS struct {
 }
 
 // JWK is one key of a JWKS
-type JWK struct {
-	Kid     string `json:"kid,omitempty"`
-	Kty     string `json:"kty"`
-	Alg     string `json:"alg,omitempty"`
-	Crv     string `json:"crv,omitempty"`
-	Bits    int    `json:"bits,omitempty"`
-	Private bool   `json:"private,omitempty"`
-}
+type JWK = jose.Key
 
 // WaitJOSE is the Finding.WaitingOn of classic token signing keys: no post-quantum JWT signatures in common use yet.
 const WaitJOSE = "identity providers and JWT libraries"
@@ -88,7 +80,7 @@ func detectJWKS(res *Result, addr string, opts Options) {
 		if getJSON(client, u.String(), &set) != nil || len(set.Keys) == 0 {
 			continue
 		}
-		res.JWKS = &JWKS{URI: u.String(), Keys: readKeys(set.Keys)}
+		res.JWKS = &JWKS{URI: u.String(), Keys: jose.ReadKeys(set.Keys, maxJWKSKeys)}
 		return
 	}
 }
@@ -109,59 +101,6 @@ func getJSON(client *http.Client, u string, v any) error {
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, maxJWKSBytes)).Decode(v)
-}
-
-// private and secret parts a public key set must never carry
-var privateFields = []string{"d", "p", "q", "dp", "dq", "qi", "k", "priv"}
-
-func readKeys(raw []map[string]any) []JWK {
-	var out []JWK
-	for _, m := range raw {
-		if len(out) == maxJWKSKeys {
-			break
-		}
-		s := func(k string) string { v, _ := m[k].(string); return v }
-		k := JWK{Kid: s("kid"), Kty: s("kty"), Alg: s("alg"), Crv: s("crv")}
-		if k.Kty == "" {
-			continue
-		}
-		for _, f := range privateFields {
-			if _, ok := m[f]; ok {
-				k.Private = true
-			}
-		}
-		if k.Kty == "oct" {
-			k.Private = true
-		}
-		if k.Kty == "RSA" {
-			if b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(s("n"), "=")); err == nil {
-				k.Bits = new(big.Int).SetBytes(b).BitLen()
-			}
-		}
-		out = append(out, k)
-	}
-	return out
-}
-
-// name is a short label of a key: RSA-2048, EC P-256, Ed25519, ML-DSA-65
-func (k JWK) name() string {
-	switch {
-	case k.Kty == "RSA" && k.Bits > 0:
-		return fmt.Sprintf("RSA-%d", k.Bits)
-	case k.Kty == "EC" || k.Kty == "OKP":
-		if k.Crv != "" {
-			return k.Crv
-		}
-	case k.Kty == "AKP" || strings.HasPrefix(k.Alg, "ML-DSA"):
-		if k.Alg != "" {
-			return k.Alg
-		}
-	}
-	return k.Kty
-}
-
-func (k JWK) postQuantum() bool {
-	return k.Kty == "AKP" || strings.HasPrefix(k.Alg, "ML-DSA") || strings.HasPrefix(k.Alg, "SLH-DSA")
 }
 
 func uniq(xs []string) string {
@@ -185,13 +124,13 @@ func (r *Result) jwksFindings(add func(id string, lvl model.Level, alg, prim, de
 	for _, k := range r.JWKS.Keys {
 		switch {
 		case k.Private:
-			priv = append(priv, k.name())
-		case k.postQuantum():
-			pq = append(pq, k.name())
+			priv = append(priv, k.Name())
+		case k.PostQuantum():
+			pq = append(pq, k.Name())
 		case k.Kty == "RSA" && k.Bits > 0 && k.Bits < model.MinClassicKeyBits:
-			weak = append(weak, k.name())
+			weak = append(weak, k.Name())
 		default:
-			classic = append(classic, k.name())
+			classic = append(classic, k.Name())
 		}
 	}
 	at := " (published at " + r.JWKS.URI + ")"

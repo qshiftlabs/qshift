@@ -172,7 +172,7 @@ func gradeKey(alg string, bits int, what string) (keyGrade, bool) {
 	case alg == "DSA":
 		return keyGrade{"key-dsa", "DSA", fmt.Sprintf("%s has a DSA key: quantum-vulnerable, and DSA is no longer approved for new signatures", w),
 			"Replace it with an ECDSA P-384 or RSA 3072+ key now, and plan ML-DSA-87.", model.LevelHigh, bits}, true
-	case strings.HasPrefix(alg, "ECDSA"), alg == "Ed25519", alg == "X25519":
+	case strings.HasPrefix(alg, "ECDSA"), alg == "Ed25519", alg == "X25519", alg == "Ed448", alg == "X448":
 		return keyGrade{"key-ecc", alg, fmt.Sprintf("%s has an %s key: quantum-vulnerable", w, alg),
 			"Plan ML-DSA-87 (signatures) or ML-KEM-1024 (key exchange) once your software supports it; keep keys easy to rotate.", model.LevelCritical, 0}, true
 	case alg == "ML-DSA-87":

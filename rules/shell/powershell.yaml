@@ -1,0 +1,78 @@
+id: shell-ps-selfsigned-rsa
+language: shell
+description: RSA certificate made with the PowerShell cmdlet New-SelfSignedCertificate (RSA unless -KeyAlgorithm names an ECDSA or ECDH curve)
+match:
+  patterns:
+    - '(?i)\bNew-SelfSignedCertificate\b'
+  not_patterns:
+    - '(?i)-KeyAlgorithm\s+["'']?(ECDSA|ECDH)_'
+    - '(?i)\bGet-Command\b|\bGet-Help\b'
+finding:
+  algorithm: RSA
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the certificate."
+  fix: "Use -KeyAlgorithm ECDSA_nistP384 for now (or -KeyLength 3072 for RSA), keep the certificate short-lived, and plan ML-DSA-87 once Windows and the clients support it."
+  key_size_capture: '(?i)-KeyLength\s+(\d{3,5})\b'
+---
+id: shell-ps-selfsigned-ec
+language: shell
+description: Elliptic-curve certificate made with New-SelfSignedCertificate -KeyAlgorithm ECDSA_... or ECDH_...
+match:
+  patterns:
+    - '(?i)\bNew-SelfSignedCertificate\b.*-KeyAlgorithm\s+["'']?(ECDSA|ECDH)_'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Elliptic-curve keys are quantum-vulnerable: a large quantum computer could take the private key from the certificate."
+  fix: "Use ECDSA_nistP384 (CNSA 2.0 transition curve), keep the certificate short-lived, and plan ML-DSA-87 once Windows and the clients support it."
+---
+id: shell-ps-dotnet-rsa
+language: shell
+description: RSA key made from PowerShell through .NET ([RSA]::Create(), RSACryptoServiceProvider, RSACng)
+match:
+  patterns:
+    - '(?i)\[(System\.Security\.Cryptography\.)?(RSA|RSACryptoServiceProvider|RSACng|RSAOpenSsl)\]::(Create|new)\b'
+    - '(?i)\bNew-Object\s+(-TypeName\s+)?["'']?(System\.Security\.Cryptography\.)?(RSACryptoServiceProvider|RSACng|RSAOpenSsl)\b'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "When PowerShell runs on .NET 10 or later, [System.Security.Cryptography.MLDsa] and [MLKem] make ML-DSA-87 and ML-KEM-1024 keys where the other side supports them; until then use 3072-bit RSA or more."
+  key_size_capture: '(?i)(?:Create|new|RSACryptoServiceProvider|RSACng)\s*\(\s*(\d{3,5})\s*\)'
+---
+id: shell-ps-dotnet-ec
+language: shell
+description: Elliptic-curve key made from PowerShell through .NET ([ECDsa]::Create(), ECDiffieHellman)
+match:
+  patterns:
+    - '(?i)\[(System\.Security\.Cryptography\.)?(ECDsa|ECDsaCng|ECDsaOpenSsl|ECDiffieHellman|ECDiffieHellmanCng)\]::(Create|new)\b'
+    - '(?i)\bNew-Object\s+(-TypeName\s+)?["'']?(System\.Security\.Cryptography\.)?(ECDsaCng|ECDiffieHellmanCng)\b'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Elliptic-curve keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "When PowerShell runs on .NET 10 or later, [System.Security.Cryptography.MLDsa] and [MLKem] make ML-DSA-87 and ML-KEM-1024 keys where the other side supports them."
+---
+id: shell-ps-insecure-random-secret
+language: shell
+description: Key, token or password made with the PowerShell cmdlet Get-Random
+match:
+  patterns:
+    - '(?i){{secret}}[''"]?\s*=[^=].*\bGet-Random\b'
+  not_patterns:
+    - '{{not_secret}}'
+finding:
+  algorithm: Get-Random
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, passwords and IVs need a cryptographically secure random generator. Get-Random is not one: whoever sees a few outputs or guesses the seed can work out the value.'
+  fix: 'Use [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32) (PowerShell 7) or [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).'

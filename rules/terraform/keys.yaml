@@ -1,0 +1,182 @@
+id: tf-tls-private-key-rsa
+language: terraform
+description: RSA key made by the Terraform tls provider (tls_private_key algorithm RSA)
+match:
+  requires_import: ["tls_private_key"]
+  patterns:
+    - '^\s*algorithm\s*=\s*"RSA"'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the public key or certificate. The key also lands in the Terraform state in clear."
+  fix: "The tls provider makes only RSA, ECDSA and Ed25519 keys: keep rsa_bits at 3072 or more for now, make the key where it is used (or in a secret store) instead of in Terraform state, and plan ML-DSA-87 once the software that uses it supports it."
+---
+id: tf-tls-private-key-ec
+language: terraform
+description: Elliptic-curve key made by the Terraform tls provider (tls_private_key algorithm ECDSA or ED25519)
+match:
+  requires_import: ["tls_private_key"]
+  patterns:
+    - '^\s*algorithm\s*=\s*"(ECDSA|ED25519)"'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Elliptic-curve keys are quantum-vulnerable: a large quantum computer could take the private key from the public key. The key also lands in the Terraform state in clear."
+  fix: "Set ecdsa_curve to P384 (the default P224 is too small today), make the key where it is used instead of in Terraform state, and plan ML-DSA-87 once the software that uses it supports it."
+---
+id: tf-aws-kms-rsa
+language: terraform
+description: AWS KMS key with an RSA key spec (customer_master_key_spec RSA_2048, RSA_3072, RSA_4096)
+match:
+  requires_import: ["aws_kms"]
+  patterns:
+    - '\b(customer_master_key_spec|key_spec)\s*=\s*"RSA_\d+"'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "For signing, AWS KMS offers ML_DSA_87 (CNSA 2.0) as a key spec: make a new key with it where the verifying side supports ML-DSA. For encryption, keep RSA_3072 or more until KMS offers ML-KEM keys."
+  key_size_capture: 'RSA_(\d{4})'
+---
+id: tf-aws-kms-ecc
+language: terraform
+description: AWS KMS key with an elliptic-curve or SM2 key spec (ECC_NIST_P256, ECC_NIST_P384, ECC_NIST_P521, ECC_SECG_P256K1, ECC_NIST_EDWARDS25519, SM2)
+match:
+  requires_import: ["aws_kms"]
+  patterns:
+    - '\b(customer_master_key_spec|key_spec)\s*=\s*"(ECC_[A-Z0-9_]+|SM2)"'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Elliptic-curve keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "For signing, AWS KMS offers ML_DSA_87 (CNSA 2.0) as a key spec: make a new key with it where the verifying side supports ML-DSA."
+---
+id: tf-aws-kms-mldsa-below-cnsa2
+language: terraform
+description: AWS KMS key with ML-DSA-44 or ML-DSA-65 (CNSA 2.0 asks for ML-DSA-87)
+match:
+  requires_import: ["aws_kms"]
+  patterns:
+    - '\b(customer_master_key_spec|key_spec)\s*=\s*"ML_DSA_(44|65)"'
+finding:
+  algorithm: ML-DSA-44/65
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87."
+  fix: "Use the key spec ML_DSA_87 when CNSA 2.0 applies to you."
+---
+id: tf-aws-acm-classic-key
+language: terraform
+description: AWS ACM certificate with an RSA or elliptic-curve key (key_algorithm)
+match:
+  requires_import: ["aws_acm"]
+  patterns:
+    - '\bkey_algorithm\s*=\s*"(RSA|EC)'
+finding:
+  algorithm: RSA/ECDSA certificate
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Certificates with RSA or ECDSA keys are quantum-vulnerable signatures."
+  fix: "ACM issues only RSA and ECDSA certificates today: use EC_secp384r1 or RSA_3072 and keep renewal automatic, so moving to ML-DSA later is a normal renewal."
+---
+id: tf-gcp-kms-rsa
+language: terraform
+description: Google Cloud KMS key with an RSA algorithm (RSA_SIGN_..., RSA_DECRYPT_...)
+match:
+  requires_import: ["google_kms_crypto_key"]
+  patterns:
+    - '\balgorithm\s*=\s*"RSA_(SIGN|DECRYPT)_'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "Cloud KMS offers PQ_SIGN_ML_DSA_87 for signing and ML_KEM_1024 for key encapsulation (CNSA 2.0): make new keys with them where the other side supports them."
+  key_size_capture: '_(\d{4})(?:_|")'
+---
+id: tf-gcp-kms-ecc
+language: terraform
+description: Google Cloud KMS key with an elliptic-curve algorithm (EC_SIGN_..., KEM_ECDH_...)
+match:
+  requires_import: ["google_kms_crypto_key"]
+  patterns:
+    - '\balgorithm\s*=\s*"(EC_SIGN_|KEM_ECDH_)'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Elliptic-curve keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "Cloud KMS offers PQ_SIGN_ML_DSA_87 for signing and ML_KEM_1024 for key encapsulation (CNSA 2.0): make new keys with them where the other side supports them."
+---
+id: tf-gcp-kms-pq-below-cnsa2
+language: terraform
+description: Google Cloud KMS key with ML-DSA-44/65, SLH-DSA, ML-KEM-768 or X-Wing (CNSA 2.0 asks for ML-DSA-87 and ML-KEM-1024)
+match:
+  requires_import: ["google_kms_crypto_key"]
+  patterns:
+    - '\balgorithm\s*=\s*"(PQ_SIGN_ML_DSA_(44|65)|PQ_SIGN_(HASH_)?SLH_DSA_|ML_KEM_768|KEM_XWING)'
+finding:
+  algorithm: ML-DSA-44/65, SLH-DSA, ML-KEM-768 or X-Wing
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87 for signatures and ML-KEM-1024 for key establishment."
+  fix: "Use PQ_SIGN_ML_DSA_87 or ML_KEM_1024 when CNSA 2.0 applies to you."
+---
+id: tf-azure-key-vault-rsa
+language: terraform
+description: Azure Key Vault key of type RSA or RSA-HSM
+match:
+  requires_import: ["azurerm_key_vault"]
+  patterns:
+    - '\bkey_type\s*=\s*"RSA(-HSM)?"'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "Key Vault makes only RSA and EC keys today: use key_size 3072 or more, set a rotation_policy so the key can change without code changes, and plan ML-DSA once Key Vault offers it."
+---
+id: tf-azure-key-vault-ec
+language: terraform
+description: Azure Key Vault key of type EC or EC-HSM
+match:
+  requires_import: ["azurerm_key_vault"]
+  patterns:
+    - '\bkey_type\s*=\s*"EC(-HSM)?"'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Elliptic-curve keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
+  fix: "Key Vault makes only RSA and EC keys today: use curve P-384, set a rotation_policy so the key can change without code changes, and plan ML-DSA once Key Vault offers it."
+---
+id: tf-aws-elb-policy-no-pq
+language: terraform
+description: AWS load balancer listener (or module input) with a TLS security policy without post-quantum key exchange (ssl_policy without PQ in its name)
+match:
+  patterns:
+    - '\bssl_policy\s*=\s*"ELBSecurityPolicy-'
+  not_patterns:
+    - '-PQ-'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange: traffic recorded today can be decrypted once a large quantum computer exists. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Use a policy with PQ in its name, for example ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09 (the console default): it adds X25519MLKEM768, SecP256r1MLKEM768 and SecP384r1MLKEM1024 for TLS 1.3 clients and keeps classic groups for the rest."

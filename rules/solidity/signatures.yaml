@@ -1,0 +1,29 @@
+id: sol-ecdsa-secp256k1
+language: solidity
+description: secp256k1 ECDSA signature check in a contract (ecrecover, OpenZeppelin ECDSA.recover / tryRecover, SignatureChecker)
+match:
+  patterns:
+    - '\becrecover\s*\('
+    - '\bECDSA\.(recover|tryRecover)\s*\('
+    - '\bSignatureChecker\.isValidSignatureNow\s*\('
+finding:
+  algorithm: ECDSA secp256k1
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. A large quantum computer could take the private key from any public key or signature seen on chain and sign as that account."
+  fix: "The EVM has no post-quantum signature check yet. Keep the signer check replaceable (an upgradable verifier, or a smart account with ERC-1271 / ERC-4337 so the account can change its scheme) instead of hard-coding ecrecover in an immutable contract."
+---
+id: sol-ecdsa-p256
+language: solidity
+description: P-256 (secp256r1) signature check in a contract (OpenZeppelin P256, the RIP-7212 / EIP-7951 precompile)
+match:
+  patterns:
+    - '\bP256\.(verify|verifyNative|verifySolidity|recovery)\s*\('
+finding:
+  algorithm: ECDSA P-256
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature: passkey and WebAuthn keys on P-256 can be recovered from their public key by a large quantum computer."
+  fix: "Keep the signer check replaceable (an upgradable verifier or a smart account that can change its scheme), so a post-quantum signature can be added when the chain supports one."

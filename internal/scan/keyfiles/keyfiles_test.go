@@ -259,3 +259,49 @@ func TestWanted(t *testing.T) {
 		}
 	}
 }
+
+func TestJWKFiles(t *testing.T) {
+	n := base64.RawURLEncoding.EncodeToString(append([]byte{0x80}, make([]byte, 255)...))
+	set := `{"keys": [
+  {"kty": "RSA", "kid": "a", "n": "` + n + `", "e": "AQAB"},
+  {"kty": "EC", "crv": "P-256", "x": "x", "y": "y", "d": "secret"},
+  {"kty": "AKP", "alg": "ML-DSA-87", "pub": "p"},
+  {"kty": "oct", "k": "c2VjcmV0"}
+]}`
+	type got struct {
+		rule string
+		line int
+		alg  string
+		bits int
+	}
+	var fs []got
+	for _, f := range File("auth/jwks.json", []byte(set), time.Now()) {
+		fs = append(fs, got{f.RuleID, f.Location.Line, f.Algorithm, f.KeySize})
+	}
+	want := []got{{"key-rsa", 2, "RSA", 2048}, {"key-ecc", 3, "ECDSA P-256", 0}, {"key-private-in-repo", 3, "ECDSA P-256", 0},
+		{"key-mldsa-cnsa2", 4, "ML-DSA-87", 0}, {"key-private-in-repo", 5, "shared secret (oct)", 0}}
+	if !slices.Equal(fs, want) {
+		t.Fatalf("got %v\nwant %v", fs, want)
+	}
+
+	one := File("keys/signing.jwk", []byte(`{"kty":"OKP","crv":"Ed25519","x":"x"}`), time.Now())
+	if len(one) != 1 || one[0].RuleID != "key-ecc" || one[0].Algorithm != "Ed25519" {
+		t.Fatalf("single JWK: %+v", one)
+	}
+	for _, name := range []string{"jwks.json", "app.jwk", "keys.jwks", "my-JWKS.json"} {
+		if !Wanted(name) {
+			t.Errorf("%s not wanted", name)
+		}
+	}
+	for _, name := range []string{"package.json", "tsconfig.json"} {
+		if Wanted(name) {
+			t.Errorf("%s wanted", name)
+		}
+	}
+	if fs := File("jwks.json", []byte(`{"issuer": "x"}`), time.Now()); len(fs) != 0 {
+		t.Fatalf("no keys: %+v", fs)
+	}
+	if fs := File("jwks.json", []byte(`not json`), time.Now()); len(fs) != 0 {
+		t.Fatalf("bad json: %+v", fs)
+	}
+}

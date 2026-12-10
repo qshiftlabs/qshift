@@ -58,7 +58,7 @@ func Wanted(name string) bool {
 	lower := strings.ToLower(name)
 	ext := filepath.Ext(lower)
 	isHostKey := strings.HasPrefix(lower, "ssh_host_") && strings.HasSuffix(lower, "_key")
-	return pemExts[ext] || storeExts[ext] != "" || sshKeyNames[lower] || isHostKey || yamlExts[ext]
+	return pemExts[ext] || storeExts[ext] != "" || sshKeyNames[lower] || isHostKey || yamlExts[ext] || isJWKFile(lower)
 }
 
 // Scan walks root and grades every certificate and key file. It returns findings and the number of files read.
@@ -87,8 +87,8 @@ func ScanFiles(list []walk.File, opts Options) ([]model.Finding, int) {
 	files := 0
 	walk.Read(wanted, maxFileBytes, opts.OnSkip, func(f walk.File, content []byte) {
 		fs := File(f.Rel, content, opts.Now)
-		//a YAML file counts only when it holds a certificate or key
-		if len(fs) == 0 && yamlExts[strings.ToLower(filepath.Ext(f.Rel))] {
+		//a YAML or JSON file counts only when it holds a certificate or key
+		if lower := strings.ToLower(f.Rel); len(fs) == 0 && (yamlExts[filepath.Ext(lower)] || filepath.Ext(lower) == ".json") {
 			return
 		}
 		files++
@@ -103,6 +103,9 @@ func File(rel string, content []byte, now time.Time) []model.Finding {
 	ext := filepath.Ext(lower)
 	if yamlExts[ext] {
 		return secretFile(rel, content, now)
+	}
+	if isJWKFile(lower) {
+		return jwkFile(rel, content)
 	}
 	if kind := storeExts[ext]; kind != "" {
 		return []model.Finding{{

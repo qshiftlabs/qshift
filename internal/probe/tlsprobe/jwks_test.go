@@ -74,7 +74,7 @@ func TestJWKS(t *testing.T) {
 			}
 		})
 	}
-	if got := (JWK{Kty: "RSA", Bits: 2048}).name(); got != "RSA-2048" {
+	if got := (JWK{Kty: "RSA", Bits: 2048}).Name(); got != "RSA-2048" {
 		t.Errorf("name %q", got)
 	}
 }

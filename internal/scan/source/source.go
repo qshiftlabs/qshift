@@ -78,6 +78,11 @@ var extLang = map[string]string{
 	".zsh":  "shell",
 	".ksh":  "shell",
 	".mk":   "shell",
+	//PowerShell runs the same openssl and ssh-keygen commands, plus its own cmdlets (rules/shell/powershell.yaml)
+	".ps1":  "shell",
+	".psm1": "shell",
+	".tf":   "terraform",
+	".sol":  "solidity",
 }
 
 // otherLang names code files of languages without rules, so a scan can say what it could not read.
@@ -103,15 +108,11 @@ var otherLang = map[string]string{
 	".fs":    "F#",
 	".fsx":   "F#",
 	".vb":    "Visual Basic",
-	".ps1":   "PowerShell",
-	".psm1":  "PowerShell",
-	".sol":   "Solidity",
 	".vy":    "Vyper",
 	".move":  "Move",
 	".cairo": "Cairo",
 	".cr":    "Crystal",
 	".pas":   "Pascal",
-	".tf":    "Terraform",
 	".r":     "R",
 }
 
@@ -163,7 +164,7 @@ var (
 var langNames = map[string]string{
 	"python": "Python", "csharp": "C#", "javascript": "JavaScript", "java": "Java", "go": "Go", "c": "C/C++",
 	"rust": "Rust", "php": "PHP", "ruby": "Ruby", "swift": "Swift", ConfLanguage: "Server config", K8sLanguage: "Kubernetes",
-	ShellLanguage: "Shell",
+	ShellLanguage: "Shell", "terraform": "Terraform", "solidity": "Solidity",
 }
 
 // DisplayLanguage names the language of a scanned file: TypeScript and Kotlin apart from the rule
@@ -176,6 +177,8 @@ func DisplayLanguage(rel, lang string) string {
 		return "Kotlin"
 	case ".properties":
 		return "Java properties"
+	case ".ps1", ".psm1":
+		return "PowerShell"
 	}
 	if lang == ShellLanguage {
 		name := strings.ToLower(path.Base(rel))
@@ -273,6 +276,8 @@ var lineComment = map[string][]string{
 	ConfLanguage:  {"#", ";"},
 	K8sLanguage:   {"#"},
 	ShellLanguage: {"#"},
+	"terraform":   {"#", "//", "/*"},
+	"solidity":    {"//", "/*"},
 }
 
 // C preprocessor lines that only test or name symbols (#ifdef CALG_DES, #include <openssl/md5.h>); #define stays code.
@@ -484,13 +489,25 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		if t := strings.TrimRight(line, " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
 			joined = t + strings.TrimSpace(lines[i+1])
 		}
+		//a shell or PowerShell command continued with \ or a backtick is matched as one line
+		command := ""
+		if lang == ShellLanguage {
+			command = continuedCommand(lines, comments, i)
+		}
 		for _, r := range active {
-			col := r.MatchLine(line)
-			text := line
-			if col < 0 && joined != "" {
-				//only matches that start on this line; the next line reports its own
-				if c := r.MatchLine(joined); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
-					col, text = c, joined
+			col, text := -1, line
+			switch {
+			case command != "":
+				//only matches that start on this line; the continued lines report their own
+				if c := r.MatchLine(command); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
+					col, text = c, command
+				}
+			default:
+				col = r.MatchLine(line)
+				if col < 0 && joined != "" {
+					if c := r.MatchLine(joined); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
+						col, text = c, joined
+					}
 				}
 			}
 			if col < 0 {
@@ -517,7 +534,11 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				FixDocURL:   r.Finding.FixDoc,
 				Snippet:     Snippet(text),
 			}
-			f.KeySize = r.KeySize(keySizeWindow(lines, i, r))
+			if command != "" {
+				f.KeySize = r.KeySize(command)
+			} else {
+				f.KeySize = r.KeySize(keySizeWindow(lines, i, r))
+			}
 			if f.Level == model.LevelCritical && model.WeakKeySize(f.Algorithm, f.KeySize) {
 				f.Level = model.LevelHigh
 				f.Description += fmt.Sprintf(" (%d bits: weak today)", f.KeySize)
@@ -534,6 +555,37 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		}
 	}
 	return out
+}
+
+// maxContinued bounds how many continued lines make one shell command
+const maxContinued = 20
+
+// continuedCommand is line i joined with the lines it continues to (a trailing \ in shell, Dockerfiles and
+// Makefiles, a trailing backtick in PowerShell), or "" when line i is not continued
+func continuedCommand(lines []string, comments []bool, i int) string {
+	var b strings.Builder
+	for j := i; j < len(lines) && j < i+maxContinued; j++ {
+		if j > i && comments[j] {
+			break
+		}
+		t := strings.TrimRight(lines[j], " \t\r")
+		next := strings.HasSuffix(t, "\\") || strings.HasSuffix(t, "`")
+		if j == i && !next {
+			return ""
+		}
+		if next {
+			t = t[:len(t)-1]
+		}
+		if j > i {
+			b.WriteByte(' ')
+			t = strings.TrimSpace(t)
+		}
+		b.WriteString(t)
+		if !next {
+			break
+		}
+	}
+	return b.String()
 }
 
 // block is line i plus the following lines up to where the brackets opened on it close again
