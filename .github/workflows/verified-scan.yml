@@ -5,7 +5,7 @@
 #       permissions:
 #         contents: read
 #         id-token: write
-#       uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.33
+#       uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.34
 #       secrets:
 #         upload-key: ${{ secrets.QSHIFT_KEY }}
 #
@@ -79,7 +79,7 @@ jobs:
           )"
           tag="${ref##*@refs/tags/}"
           if [ "$tag" = "$ref" ] || ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::qshift: call this workflow by a release tag, e.g. @v0.2.33 (now $ref)"
+            echo "::error::qshift: call this workflow by a release tag, e.g. @v0.2.34 (now $ref)"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
