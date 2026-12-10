@@ -155,7 +155,6 @@
     { "repo": "dotnet/runtime", "name": ".NET runtime", "category": "infra" },
     { "repo": "aws/s2n-tls", "name": "s2n-tls", "category": "infra" },
     { "repo": "aws/aws-lc", "name": "AWS-LC", "category": "infra" },
-    { "repo": "libressl/portable", "name": "LibreSSL", "category": "infra" },
     { "repo": "open-quantum-safe/liboqs", "name": "liboqs", "category": "infra" },
     { "repo": "jedisct1/libsodium", "name": "libsodium", "category": "infra" },
     { "repo": "randombit/botan", "name": "Botan", "category": "infra" },
