@@ -1,0 +1,45 @@
+# Publishes the release's server.json to the official MCP Registry as io.github.qshiftlabs/qshift.
+# The registry trusts the GitHub OIDC token of this repository, so no secret is stored.
+name: mcp-registry
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag, for example v0.2.28
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      PUBLISHER_VERSION: v1.8.23
+      PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+    steps:
+      - name: Download server.json and the bundle of the release
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "bad tag: $TAG"; exit 1; }
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p server.json -p qshift_mcp.mcpb
+          want="$(jq -r '.packages[0].fileSha256' server.json)"
+          got="$(sha256sum qshift_mcp.mcpb | cut -d' ' -f1)"
+          [ "$want" = "$got" ] || { echo "bundle sha256 $got, server.json says $want"; exit 1; }
+          [ "$(jq -r .version server.json)" = "${TAG#v}" ] || { echo "server.json version is not ${TAG#v}"; exit 1; }
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL -o mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  mcp-publisher.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher.tar.gz mcp-publisher
+      - name: Publish
+        run: |
+          ./mcp-publisher validate server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json
