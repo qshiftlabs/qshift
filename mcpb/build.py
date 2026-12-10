@@ -75,6 +75,10 @@ server = {
     "version": bare,
     "websiteUrl": "https://qshiftlabs.com",
     "repository": {"url": repo, "source": "github"},
+    "icons": [
+        {"src": f"https://raw.githubusercontent.com/qshiftlabs/qshift/{version}/brand/qshiftlabs-avatar.png", "mimeType": "image/png", "sizes": ["500x500"]},
+        {"src": "https://qshiftlabs.com/favicon.svg", "mimeType": "image/svg+xml", "sizes": ["any"]},
+    ],
     "packages": [{
         "registryType": "mcpb",
         "identifier": f"{repo}/releases/download/{version}/{asset}",
