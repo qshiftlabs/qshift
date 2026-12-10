@@ -5,12 +5,54 @@ match:
   requires_import:
     - "sodium.h"
     - "sodium/"
+    # libsodium's own sources include its headers one by one
+    - "crypto_sign_ed25519.h"
+    - "crypto_scalarmult_curve25519.h"
+    - "crypto_box_curve25519xsalsa20poly1305.h"
+    - "crypto_kx.h"
   patterns:
     - '\b(crypto_box_keypair|crypto_box_seed_keypair|crypto_box_easy|crypto_box_seal|crypto_kx_keypair|crypto_kx_client_session_keys|crypto_kx_server_session_keys|crypto_scalarmult|crypto_scalarmult_base|crypto_sign_keypair|crypto_sign_seed_keypair|crypto_sign_detached|crypto_sign)\s*\('
+    - '\bcrypto_(sign_ed25519|scalarmult_curve25519|box_curve25519xsalsa20poly1305)(_\w+)?\s*\('
 finding:
   algorithm: X25519/Ed25519
   primitive: signature-or-key-agreement
   level: critical
   confidence: high
   cnsa2: "Quantum-vulnerable. Replace with ML-KEM-1024 (key agreement) or ML-DSA-87 (signatures)."
-  fix: "libsodium has no ML-KEM or ML-DSA yet: keep the symmetric parts (crypto_secretbox, crypto_aead_*), and take key exchange and signatures from a library that has them (OpenSSL 3.5+, liboqs for prototypes)."
+  fix: "libsodium 1.0.22+ has post-quantum key exchange: crypto_kem_*() (X-Wing, ML-KEM-768 + X25519) and crypto_kem_mlkem768_*() (reported by c-own-mlkem-below-cnsa2); move crypto_box and crypto_kx there. It has no released ML-DSA yet: take signatures from OpenSSL 3.5+ or liboqs. Keep the symmetric parts (crypto_secretbox, crypto_aead_*)."
+---
+id: c-sodium-xwing
+language: c
+description: X-Wing hybrid KEM (ML-KEM-768 + X25519) from libsodium (crypto_kem, crypto_kem_xwing)
+match:
+  requires_import:
+    - "sodium.h"
+    - "sodium/"
+    - "crypto_kem_xwing.h"
+  patterns:
+    - '\bcrypto_kem_(xwing_)?(keypair|seed_keypair|enc|enc_deterministic|dec)\s*\('
+finding:
+  algorithm: MLKEM768X25519
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "Fine for NIST and the EU profile. For CNSA 2.0 use ML-KEM-1024 from a library that has it (OpenSSL 3.5+, liboqs, mlkem-native)."
+---
+id: c-sodium-mldsa44
+language: c
+description: ML-DSA-44 from libsodium (crypto_pqsign_mldsa44)
+match:
+  requires_import:
+    - "sodium.h"
+    - "sodium/"
+    - "crypto_pqsign_mldsa44.h"
+  patterns:
+    - '\bcrypto_pqsign_mldsa44_(keypair|seed_keypair|detached|detached_ctx|verify_detached|verify_detached_ctx)\s*\('
+finding:
+  algorithm: ML-DSA-44
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87 (the EU profile ML-DSA-65 or more)."
+  fix: "For CNSA 2.0 sign with ML-DSA-87 from OpenSSL 3.5+ or liboqs."

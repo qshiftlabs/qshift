@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 61 {
-		t.Errorf("files scanned = %d, want 61", files)
+	if files != 62 {
+		t.Errorf("files scanned = %d, want 62", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -72,6 +72,10 @@ func TestCorpus(t *testing.T) {
 		"c/openssl_sample.c:16 c-openssl-pq-below-cnsa2",
 		"c/openssl_sample.c:17 c-openssl-pq-cnsa2",
 		"c/openssl_sample.c:18 c-openssl-pq-below-cnsa2",
+		"c/sodium_pq.c:5 c-sodium-xwing",
+		"c/sodium_pq.c:6 c-own-mlkem-below-cnsa2",
+		"c/sodium_pq.c:7 c-sodium-mldsa44",
+		"c/sodium_pq.c:8 c-sodium-x25519-ed25519",
 		"c/win_crypto.c:7 c-cng-classic",
 		"c/win_crypto.c:8 c-cng-weak",
 		"c/win_crypto.c:9 c-cng-pq-cnsa2",
