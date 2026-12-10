@@ -58,8 +58,11 @@ func Wanted(name string) bool {
 	lower := strings.ToLower(name)
 	ext := filepath.Ext(lower)
 	isHostKey := strings.HasPrefix(lower, "ssh_host_") && strings.HasSuffix(lower, "_key")
-	return pemExts[ext] || storeExts[ext] != "" || sshKeyNames[lower] || isHostKey || yamlExts[ext] || isJWKFile(lower)
+	return pemExts[ext] || storeExts[ext] != "" || sshKeyNames[lower] || sshKeySuffix.MatchString(lower) || isHostKey || yamlExts[ext] || isJWKFile(lower)
 }
+
+// sshKeySuffix matches renamed OpenSSH keys: deploy_id_ed25519, ci-id_rsa
+var sshKeySuffix = regexp.MustCompile(`[_.-]id_(rsa|dsa|ecdsa|ed25519)(_sk)?$`)
 
 // Scan walks root and grades every certificate and key file. It returns findings and the number of files read.
 func Scan(root string, opts Options) ([]model.Finding, int, error) {
@@ -108,6 +111,18 @@ func File(rel string, content []byte, now time.Time) []model.Finding {
 		return jwkFile(rel, content)
 	}
 	if kind := storeExts[ext]; kind != "" {
+		//JKS and JCEKS store certificates in the clear; then only private keys stay unread
+		if fs, keys, ok := jksFindings(model.Location{Path: rel, Line: 1}, content, now); ok {
+			if keys == 0 {
+				return fs
+			}
+			return append(fs, model.Finding{
+				RuleID: "keystore-in-repo", Kind: model.KindCertificate, Location: model.Location{Path: rel, Line: 1}, Level: model.LevelInfo,
+				Algorithm: kind, Confidence: "medium", Snippet: kind,
+				Description: kind + " in the repository: its certificates were read, its private keys are password protected and were not",
+				Fix:         "List the key algorithms (keytool -list -v) and keep stores out of the repository.",
+			})
+		}
 		return []model.Finding{{
 			RuleID: "keystore-in-repo", Kind: model.KindCertificate, Location: model.Location{Path: rel, Line: 1}, Level: model.LevelInfo,
 			Algorithm: kind, Confidence: "medium", Snippet: kind,
@@ -125,6 +140,32 @@ func File(rel string, content []byte, now time.Time) []model.Finding {
 		return derBlock(model.Location{Path: rel, Line: 1}, content, now)
 	}
 	return nil
+}
+
+// Embedded grades the certificates and public keys pasted into a source file (a pinned partner CA in a
+// string); private keys there are left to the secret scanners
+func Embedded(rel string, content []byte, now time.Time) []model.Finding {
+	if !bytes.Contains(content, []byte("-----BEGIN CERTIFICATE-----")) && !bytes.Contains(content, []byte("-----BEGIN PUBLIC KEY-----")) {
+		return nil
+	}
+	var out []model.Finding
+	rest := content
+	for {
+		start := bytes.Index(rest, []byte("-----BEGIN "))
+		if start < 0 {
+			return out
+		}
+		line := 1 + bytes.Count(content[:len(content)-len(rest)+start], []byte("\n"))
+		block, next := pem.Decode(rest[start:])
+		if block == nil {
+			rest = rest[start+len("-----BEGIN "):]
+			continue
+		}
+		rest = next
+		if block.Type == "CERTIFICATE" || block.Type == "PUBLIC KEY" {
+			out = append(out, pemBlock(model.Location{Path: rel, Line: line}, block, now)...)
+		}
+	}
 }
 
 // secretFile grades the base64 PEM values of TLS Secrets in a Kubernetes manifest, at the line of each value.
@@ -184,7 +225,7 @@ func pemBlock(loc model.Location, b *pem.Block, now time.Time) []model.Finding {
 	case "PUBLIC KEY":
 		k, err := x509.ParsePKIXPublicKey(b.Bytes)
 		if err != nil {
-			return nil
+			return certs.KeyGradeFindings(spkiAlgName(b.Bytes), 0, loc, "public key")
 		}
 		return certs.KeyFindings(k, loc, "public key", false)
 	case "RSA PUBLIC KEY":
@@ -233,6 +274,9 @@ func derBlock(loc model.Location, der []byte, now time.Time) []model.Finding {
 			return certs.KeyFindings(pub, loc, "private key", true)
 		}
 	}
+	if alg := spkiAlgName(der); alg != "" && alg != "DSA" {
+		return certs.KeyGradeFindings(alg, 0, loc, "public key")
+	}
 	return nil
 }
 
@@ -263,6 +307,21 @@ func privatePublic(typ string, der []byte) (any, error) {
 var pqOIDs = map[string]string{
 	"2.16.840.1.101.3.4.3.17": "ML-DSA-44", "2.16.840.1.101.3.4.3.18": "ML-DSA-65", "2.16.840.1.101.3.4.3.19": "ML-DSA-87",
 	"2.16.840.1.101.3.4.4.1": "ML-KEM-512", "2.16.840.1.101.3.4.4.2": "ML-KEM-768", "2.16.840.1.101.3.4.4.3": "ML-KEM-1024",
+	//HSS/LMS (RFC 8708), XMSS and XMSS^MT (RFC 9802), and the older ISARA arcs Bouncy Castle still writes
+	"1.2.840.113549.1.9.16.3.17": "LMS", "1.3.6.1.5.5.7.6.34": "XMSS", "1.3.6.1.5.5.7.6.35": "XMSS-MT",
+	"0.4.0.127.0.15.1.1.13.0": "XMSS", "0.4.0.127.0.15.1.1.14.0": "XMSS-MT",
+}
+
+// spkiAlgName names the algorithm of a public key Go cannot parse from its AlgorithmIdentifier only
+func spkiAlgName(der []byte) string {
+	var k struct {
+		Algo pkix.AlgorithmIdentifier
+		Key  asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(der, &k); err != nil {
+		return ""
+	}
+	return oidAlgName(k.Algo.Algorithm.String())
 }
 
 // dsaOID is id-dsa: Go parses no DSA private keys, so a PKCS#8 DSA key is named by its OID
@@ -278,7 +337,10 @@ func pkcs8AlgName(der []byte) string {
 	if _, err := asn1.Unmarshal(der, &k); err != nil {
 		return ""
 	}
-	oid := k.Algo.Algorithm.String()
+	return oidAlgName(k.Algo.Algorithm.String())
+}
+
+func oidAlgName(oid string) string {
 	if oid == dsaOID {
 		return "DSA"
 	}

@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -62,6 +63,41 @@ func oidKeyPEM(t *testing.T, oid string) []byte {
 		t.Fatal(err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
+}
+
+// oidPublicPEM is a SubjectPublicKeyInfo with only an algorithm OID, as for keys Go cannot parse
+func oidPublicPEM(t *testing.T, oid string) []byte {
+	t.Helper()
+	var o asn1.ObjectIdentifier
+	for _, part := range strings.Split(oid, ".") {
+		n, _ := strconv.Atoi(part)
+		o = append(o, n)
+	}
+	der, err := asn1.Marshal(struct {
+		Algo pkix.AlgorithmIdentifier
+		Key  asn1.BitString
+	}{pkix.AlgorithmIdentifier{Algorithm: o}, asn1.BitString{Bytes: []byte{1, 2, 3}, BitLength: 24}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
+}
+
+// jksStore is a version 2 JKS keystore with one trusted certificate per der
+func jksStore(ders ...[]byte) []byte {
+	utf := func(s string) []byte { return append(binary.BigEndian.AppendUint16(nil, uint16(len(s))), s...) }
+	b := binary.BigEndian.AppendUint32(nil, 0xFEEDFEED)
+	b = binary.BigEndian.AppendUint32(b, 2)
+	b = binary.BigEndian.AppendUint32(b, uint32(len(ders)))
+	for i, d := range ders {
+		b = binary.BigEndian.AppendUint32(b, 2)
+		b = append(b, utf(fmt.Sprintf("ca%d", i))...)
+		b = binary.BigEndian.AppendUint64(b, 0)
+		b = append(b, utf("X.509")...)
+		b = binary.BigEndian.AppendUint32(b, uint32(len(d)))
+		b = append(b, d...)
+	}
+	return append(b, make([]byte, 20)...)
 }
 
 func sshStr(b []byte) []byte { return append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...) }
@@ -197,6 +233,11 @@ func TestFile(t *testing.T) {
 		{"pkcs8 dsa", "dsa.key", oidKeyPEM(t, "1.2.840.10040.4.1"), []string{"key-dsa", "key-private-in-repo"}},
 		{"pkcs8 unknown", "odd.key", oidKeyPEM(t, "1.2.3.4"), []string{"key-private-in-repo"}},
 		{"keystore", "release.jks", []byte{0xfe, 0xed}, []string{"keystore-in-repo"}},
+		{"truststore", "partner_truststore.jks", jksStore(certDER.Bytes), []string{"cert-key-ecc"}},
+		{"public lms", "boot_lms.pem", oidPublicPEM(t, "1.2.840.113549.1.9.16.3.17"), []string{"key-lms-xmss"}},
+		{"public xmss isara", "update_xmss.pem", oidPublicPEM(t, "0.4.0.127.0.15.1.1.13.0"), []string{"key-lms-xmss"}},
+		{"public mlkem", "kem.pem", oidPublicPEM(t, "2.16.840.1.101.3.4.4.3"), []string{"key-mlkem-cnsa2"}},
+		{"public unknown", "odd.pem", oidPublicPEM(t, "1.2.3.4"), nil},
 		{"k8s secret", "deploy/tls-secret.yaml", []byte("apiVersion: v1\nkind: Secret\ntype: kubernetes.io/tls\ndata:\n  tls.crt: " + base64.StdEncoding.EncodeToString(certPEM(t, rsaKey)) + "\n  tls.key: \"\"\n"), []string{"cert-key-rsa"}},
 		{"plain yaml", "values.yml", []byte("image: nginx\ntls:\n  enabled: true\n"), nil},
 		{"garbage", "notes.pem", []byte("-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n"), nil},
@@ -303,5 +344,18 @@ func TestJWKFiles(t *testing.T) {
 	}
 	if fs := File("jwks.json", []byte(`not json`), time.Now()); len(fs) != 0 {
 		t.Fatalf("bad json: %+v", fs)
+	}
+}
+
+func TestEmbedded(t *testing.T) {
+	k, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	src := append([]byte("PARTNER_CA = \"\"\"\n"), certPEM(t, k)...)
+	src = append(src, "\"\"\"\n"...)
+	got := Embedded("partner_ca.py", src, time.Now())
+	if g := ids(got); !slices.Equal(g, []string{"cert-key-ecc"}) || got[0].Location.Line != 2 {
+		t.Errorf("findings %v, want cert-key-ecc at line 2", g)
+	}
+	if got := Embedded("a.py", pkcs8PEM(t, k), time.Now()); len(got) != 0 {
+		t.Errorf("a private key in source is left to the secret scanners, got %v", ids(got))
 	}
 }

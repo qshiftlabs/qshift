@@ -327,11 +327,12 @@ func (b *builder) finding(f model.Finding) {
 		if strings.HasPrefix(f.RuleID, "cert-key-") {
 			b.grade(key, f.Level, f.RuleID)
 		}
-		sig := b.algorithm(f.Cert.SigAlg, "signature", 0)
+		sig := b.algorithm(sigName(f.Cert.SigAlg), "signature", 0)
 		b.occur(sig, occurrence{Location: occ.Location, Line: occ.Line, Context: "certificate signature"})
-		if f.RuleID != "cert-sig-weak-hash" {
-			return
+		if strings.HasPrefix(f.RuleID, "cert-sig-weak-hash") {
+			b.grade(sig, f.Level, f.RuleID)
 		}
+		return
 	}
 	if kexRules[f.RuleID] {
 		b.kex(f, occ)
@@ -391,15 +392,32 @@ var kexRules = map[string]bool{
 	"conf-ipsec-weak": true, "conf-ipsec-ike-no-pq": true,
 	"conf-groups-no-pq": true, "conf-groups-pq-below-cnsa2": true, "conf-groups-pq-cnsa2": true, "conf-java-named-groups-no-pq": true,
 	"k8s-groups-no-pq": true, "k8s-groups-pq-below-cnsa2": true, "k8s-groups-pq-cnsa2": true,
+	"go-tls-curves-no-pq": true, "go-tls-curves-pq-below-cnsa2": true, "go-tls-curves-pq-cnsa2": true,
 }
 
 type kexAlg struct {
-	name string
-	bits int
+	name  string
+	bits  int
+	level model.Level
+}
+
+// post-quantum hybrids a group or KexAlgorithms line can name, with the level their own rules give them
+var pqKex = map[string]kexAlg{
+	"x25519mlkem768":                     {name: "X25519MLKEM768", level: model.LevelMedium},
+	"secp256r1mlkem768":                  {name: "SecP256r1MLKEM768", level: model.LevelMedium},
+	"secp384r1mlkem1024":                 {name: "SecP384r1MLKEM1024", level: model.LevelOK},
+	"mlkem512":                           {name: "MLKEM512", level: model.LevelMedium},
+	"mlkem768":                           {name: "MLKEM768", level: model.LevelMedium},
+	"mlkem1024":                          {name: "MLKEM1024", level: model.LevelOK},
+	"mlkem768x25519-sha256":              {name: "mlkem768x25519", level: model.LevelMedium},
+	"mlkem768nistp256-sha256":            {name: "mlkem768nistp256", level: model.LevelMedium},
+	"mlkem1024nistp384-sha384":           {name: "mlkem1024nistp384", level: model.LevelOK},
+	"sntrup761x25519-sha512":             {name: "sntrup761x25519", level: model.LevelMedium},
+	"sntrup761x25519-sha512@openssh.com": {name: "sntrup761x25519", level: model.LevelMedium},
 }
 
 var (
-	kexSplit   = regexp.MustCompile(`[\s:,;=+"'!^\[\]]+`)
+	kexSplit   = regexp.MustCompile(`[\s:,;=+"'!^\[\]{}()]+`)
 	modpRe     = regexp.MustCompile(`^modp(\d{3,5})$`)
 	ffdheRe    = regexp.MustCompile(`^ffdhe(\d{4})$`)
 	ecpRe      = regexp.MustCompile(`^ecp(256|384|521)$`)
@@ -407,11 +425,12 @@ var (
 	nistpRe    = regexp.MustCompile(`^ecdh-sha2-nistp(256|384|521)$`)
 	//bits of the SSH Diffie-Hellman groups (RFC 4253, RFC 8268); group exchange picks its own
 	sshGroupBits = map[string]int{"1": 1024, "14": 2048, "15": 3072, "16": 4096, "17": 6144, "18": 8192}
-	namedCurves  = map[string]string{"prime256v1": "P-256", "secp256r1": "P-256", "p-256": "P-256", "secp384r1": "P-384", "p-384": "P-384", "secp521r1": "P-521", "p-521": "P-521"}
+	namedCurves  = map[string]string{"prime256v1": "P-256", "secp256r1": "P-256", "p-256": "P-256", "secp384r1": "P-384", "p-384": "P-384", "secp521r1": "P-521", "p-521": "P-521",
+		"curvep256": "P-256", "curvep384": "P-384", "curvep521": "P-521"}
 )
 
-// kexNames lists the classic key exchanges a config line enables: SSH methods, TLS groups and IKE
-// proposal parts; hybrids such as X25519MLKEM768 are left to the finding itself
+// kexNames lists the key exchanges a config line enables: SSH methods, TLS groups (hybrids too, a
+// line can mix sizes) and IKE proposal parts
 func kexNames(line string) []kexAlg {
 	if i := strings.IndexByte(line, '#'); i >= 0 {
 		line = line[:i]
@@ -426,6 +445,8 @@ func kexNames(line string) []kexAlg {
 		out = append(out, a)
 	}
 	for _, tok := range kexSplit.Split(strings.ToLower(line), -1) {
+		//Go constants: tls.X25519MLKEM768, tls.CurveP256
+		tok = strings.TrimPrefix(tok, "tls.")
 		if a, ok := kexToken(tok); ok {
 			add(a)
 			continue
@@ -441,6 +462,9 @@ func kexNames(line string) []kexAlg {
 }
 
 func kexToken(t string) (kexAlg, bool) {
+	if a, ok := pqKex[t]; ok {
+		return a, true
+	}
 	switch t {
 	case "curve25519-sha256", "curve25519-sha256@libssh.org":
 		return kexAlg{name: "X25519"}, true
@@ -485,7 +509,11 @@ func (b *builder) kex(f model.Finding, occ occurrence) {
 	for _, a := range kexNames(f.Snippet) {
 		ref := b.algorithm(a.name, "key-agreement", a.bits)
 		b.occur(ref, occ)
-		b.grade(ref, f.Level, f.RuleID)
+		lvl := f.Level
+		if a.level != "" {
+			lvl = a.level
+		}
+		b.grade(ref, lvl, f.RuleID)
 	}
 }
 
@@ -536,9 +564,26 @@ func (b *builder) library(p *model.PackageInfo) string {
 	return ref
 }
 
+// sigName gives a Go certificate signature name (SHA1-RSA, ECDSA-SHA384) the JCA form other tools
+// read (SHA1withRSA, SHA384withECDSA), so the hash shows; other names stay as they are
+func sigName(goName string) string {
+	if h, alg, ok := strings.Cut(goName, "-"); ok {
+		switch {
+		case alg == "RSA" || alg == "RSAPSS":
+			if alg == "RSAPSS" {
+				return h + "withRSA/PSS"
+			}
+			return h + "withRSA"
+		case h == "ECDSA" || h == "DSA":
+			return strings.ReplaceAll(alg, "-", "") + "with" + h
+		}
+	}
+	return goName
+}
+
 func (b *builder) certificate(in *model.CertInfo) string {
 	ref := "crypto/certificate/" + in.Fingerprint[:min(16, len(in.Fingerprint))]
-	sig := b.algorithm(in.SigAlg, "signature", 0)
+	sig := b.algorithm(sigName(in.SigAlg), "signature", 0)
 	key := b.algorithm(in.KeyAlg, "signature", keyBits(in))
 	b.add(component{Type: "cryptographic-asset", BOMRef: ref, Name: in.Subject, Crypto: &cryptoProp{
 		AssetType: "certificate",

@@ -197,6 +197,40 @@ finding:
   cnsa2: "Explicit curve list without ML-KEM disables the hybrid X25519MLKEM768 default of Go 1.24+. CNSA 2.0 key establishment: ML-KEM-1024."
   fix: "Leave CurvePreferences nil, or put tls.X25519MLKEM768 (or tls.MLKEM1024, Go 1.27, opt-in) first in the list."
 ---
+id: go-tls-curves-pq-below-cnsa2
+language: go
+description: crypto/tls curve list with a hybrid group below CNSA 2.0 (tls.X25519MLKEM768 or tls.SecP256r1MLKEM768)
+match:
+  requires_import:
+    - '"crypto/tls"'
+  patterns:
+    - '\btls\.(X25519MLKEM768|SecP256r1MLKEM768)\b'
+  not_patterns:
+    - 'MLKEM1024'
+finding:
+  algorithm: X25519MLKEM768
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024 (SecP384r1MLKEM1024 or MLKEM1024)."
+  fix: "For National Security Systems put tls.SecP384r1MLKEM1024 first (Go 1.26+); keep tls.X25519MLKEM768 after it for other peers."
+---
+id: go-tls-curves-pq-cnsa2
+language: go
+description: crypto/tls curve list with an ML-KEM-1024 group (tls.SecP384r1MLKEM1024 or tls.MLKEM1024)
+match:
+  requires_import:
+    - '"crypto/tls"'
+  patterns:
+    - '\btls\.(SecP384r1MLKEM1024|MLKEM1024)\b'
+finding:
+  algorithm: SecP384r1MLKEM1024
+  primitive: key-agreement
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment."
+  fix: "None needed."
+---
 id: go-godebug-pq-off
 language: go
 description: GODEBUG setting that switches off hybrid ML-KEM in crypto/tls

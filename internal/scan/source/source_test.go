@@ -131,6 +131,7 @@ func TestCorpus(t *testing.T) {
 		"go/vulnerable.go:18 go-weak-hash",
 		"go/vulnerable.go:19 go-tls-curves-no-pq",
 		"go/vulnerable.go:19 go-tls-old-version",
+		"go/vulnerable.go:20 go-tls-curves-pq-below-cnsa2",
 		"go/vulnerable.go:21 go-mlkem-1024",
 		"java/Digests.java:6 java-weak-hash",
 		"java/XmlSign.java:5 java-xmldsig-weak",
@@ -721,7 +722,13 @@ var ruleCases = []ruleCase{
 	{"go min version assign", "a.go", "go", "import \"crypto/tls\"\ncfg.MinVersion = tls.VersionTLS10\n", []string{"go-tls-old-version"}, ""},
 	{"go max version", "a.go", "go", "import \"crypto/tls\"\ncfg := &tls.Config{MaxVersion: tls.VersionTLS12}\n", []string{"go-tls12-cap"}, model.LevelCritical},
 	{"go curves multi-line", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{\n\tCurvePreferences: []tls.CurveID{\n\t\ttls.X25519,\n\t\ttls.CurveP256,\n\t},\n}\n", []string{"go-tls-curves-no-pq"}, ""},
-	{"go curves multi-line pq", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{\n\tCurvePreferences: []tls.CurveID{\n\t\ttls.X25519MLKEM768,\n\t\ttls.X25519,\n\t},\n}\n", nil, ""},
+	{"go curves multi-line pq", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{\n\tCurvePreferences: []tls.CurveID{\n\t\ttls.X25519MLKEM768,\n\t\ttls.X25519,\n\t},\n}\n", []string{"go-tls-curves-pq-below-cnsa2"}, model.LevelMedium},
+	{"go curves cnsa2", "a.go", "go", "import \"crypto/tls\"\nc := &tls.Config{CurvePreferences: []tls.CurveID{tls.SecP384r1MLKEM1024, tls.X25519MLKEM768}}\n", []string{"go-tls-curves-pq-cnsa2"}, model.LevelOK},
+	{"java lms", "A.java", "java", "import java.security.KeyPairGenerator;\nKeyPairGenerator g = KeyPairGenerator.getInstance(\"LMS\", \"BCPQC\");\n", []string{"java-lms"}, model.LevelOK},
+	{"java xmss", "A.java", "java", "import org.bouncycastle.pqc.jcajce.spec.XMSSParameterSpec;\ng.initialize(XMSSParameterSpec.SHA2_10_256);\n", []string{"java-xmss"}, model.LevelOK},
+	{"py lms params", "a.py", "python", "import hashlib\nLMS_SHA256_M32_H5 = 0x00000005\n", []string{"py-lms-params"}, model.LevelOK},
+	{"py xmss params", "a.py", "python", "PARAMS = \"XMSS-SHA2_10_256\"\n", []string{"py-xmss-params"}, model.LevelOK},
+	{"py pyca getattr", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric import mlkem\ncls = getattr(mlkem, f\"MLKEM{LEVEL}PrivateKey\")\n", []string{"py-pyca-pq-runtime-size"}, model.LevelInfo},
 	{"py from import md5", "a.py", "python", "from hashlib import md5\nh = md5(b'x')\n", []string{"py-hashlib-md5"}, ""},
 	{"py def md5", "a.py", "python", "import hashlib\ndef md5(x):\n    return hashlib.sha256(x)\n", nil, ""},
 	{"js webcrypto sha1", "a.mjs", "javascript", "const { subtle } = globalThis.crypto;\nconst d = await subtle.digest(\"SHA-1\", data);\n", []string{"js-webcrypto-weak-hash"}, ""},
@@ -985,5 +992,34 @@ func TestLanguagesMatchRules(t *testing.T) {
 	}
 	for l := range scanned {
 		t.Errorf("language %s has files but is not a rule language", l)
+	}
+}
+
+func TestConstants(t *testing.T) {
+	set := builtinSet(t)
+	cases := []struct {
+		name, file, lang, src string
+		want                  []string
+		size                  int
+	}{
+		{"py hash constant", "a.py", "python", "import hashlib\nHASH_ALG = \"sha1\"\nh = hashlib.new(HASH_ALG)\n", []string{"py-hashlib-sha1"}, 0},
+		{"java dsa constant", "A.java", "java", "import java.security.KeyPairGenerator;\nprivate static final String KEY_ALG = \"DSA\";\nprivate static final int KEY_BITS = 1024;\nKeyPairGenerator kpg = KeyPairGenerator.getInstance(KEY_ALG);\nkpg.initialize(KEY_BITS);\n", []string{"java-keypair-classic"}, 1024},
+		{"assigned twice", "a.py", "python", "import hashlib\nALG = \"sha1\"\nALG = \"sha256\"\nh = hashlib.new(ALG)\n", nil, 0},
+	}
+	for _, c := range cases {
+		got := ScanFile(c.file, c.lang, []byte(c.src), set.ForLanguage(c.lang))
+		var ids []string
+		for _, f := range got {
+			ids = append(ids, f.RuleID)
+			if c.size > 0 && f.KeySize != c.size {
+				t.Errorf("%s: key size %d, want %d", c.name, f.KeySize, c.size)
+			}
+			if strings.Contains(f.Snippet, "\"") && !strings.Contains(c.src, f.Snippet) {
+				t.Errorf("%s: snippet %q is not from the file", c.name, f.Snippet)
+			}
+		}
+		if strings.Join(ids, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s: rules %v, want %v", c.name, ids, c.want)
+		}
 	}
 }

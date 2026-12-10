@@ -12,11 +12,13 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/rules"
+	"github.com/qshiftlabs/qshift/internal/scan/keyfiles"
 	"github.com/qshiftlabs/qshift/internal/until"
 	"github.com/qshiftlabs/qshift/internal/walk"
 )
@@ -450,6 +452,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			opts.OnFile(DisplayLanguage(f.Rel, lang))
 		}
 		findings = append(findings, ScanFile(f.Rel, lang, content, set.ForLanguage(lang))...)
+		findings = append(findings, keyfiles.Embedded(f.Rel, content, time.Now())...)
 		if opts.OnWarn != nil && bytes.Contains(content, []byte(marker)) {
 			for _, w := range suppressionWarnings(f.Rel, SplitLines(content), set) {
 				opts.OnWarn(w)
@@ -462,13 +465,28 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 
 // ScanFile matches rules against one file's content.
 func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Finding {
-	var active []*rules.Rule
-	text := string(content)
-	lower := ""
+	var active, gated []*rules.Rule
+	imports := false
 	for _, r := range rs {
-		if !r.Gate(content) {
-			continue
+		if r.Gate(content) {
+			gated = append(gated, r)
+			imports = imports || len(r.Match.RequiresImport) > 0
 		}
+	}
+	text := string(content)
+	var lines, consts []string
+	var comments []bool
+	//constants are only looked for in files that import a crypto API
+	if imports && constLangs[lang] {
+		lines = SplitLines(content)
+		comments = commentLines(lang, lines)
+		if consts = withConstants(lang, lines, comments); consts != nil {
+			//rules are picked on the text with the constants put in as well
+			text += "\n" + strings.Join(consts, "\n")
+		}
+	}
+	lower := ""
+	for _, r := range gated {
 		if lower == "" && r.FoldsCase() {
 			lower = strings.ToLower(text)
 		}
@@ -479,8 +497,21 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	if len(active) == 0 {
 		return nil
 	}
-	lines := SplitLines(content)
-	comments := commentLines(lang, lines)
+	if lines == nil {
+		lines = SplitLines(content)
+		comments = commentLines(lang, lines)
+	}
+	//key sizes are read from the lines with the constants put in
+	sizeLines := lines
+	if consts != nil {
+		sizeLines = make([]string, len(lines))
+		for i := range lines {
+			sizeLines[i] = lines[i]
+			if consts[i] != "" {
+				sizeLines[i] = consts[i]
+			}
+		}
+	}
 
 	var out []model.Finding
 	for i, line := range lines {
@@ -498,7 +529,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			command = continuedCommand(lines, comments, i)
 		}
 		for _, r := range active {
-			col, text := -1, line
+			col, text, viaConst := -1, line, false
 			switch {
 			case command != "":
 				//only matches that start on this line; the continued lines report their own
@@ -510,6 +541,11 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				if col < 0 && joined != "" {
 					if c := r.MatchLine(joined); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
 						col, text = c, joined
+					}
+				}
+				if col < 0 && consts != nil && consts[i] != "" {
+					if c := r.MatchLine(consts[i]); c >= 0 {
+						col, text, viaConst = min(c, max(len(line)-1, 0)), consts[i], true
 					}
 				}
 			}
@@ -537,10 +573,14 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				FixDocURL:   r.Finding.FixDoc,
 				Snippet:     Snippet(text),
 			}
+			if viaConst {
+				f.Snippet = Snippet(line)
+				f.Description += " (algorithm or size from a constant in this file)"
+			}
 			if command != "" {
 				f.KeySize = r.KeySize(command)
 			} else {
-				f.KeySize = r.KeySize(keySizeWindow(lines, i, r))
+				f.KeySize = r.KeySize(keySizeWindow(sizeLines, i, r))
 			}
 			if f.Level == model.LevelCritical && model.WeakKeySize(f.Algorithm, f.KeySize) {
 				f.Level = model.LevelHigh

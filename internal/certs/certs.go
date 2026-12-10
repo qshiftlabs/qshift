@@ -135,8 +135,12 @@ func Findings(c *x509.Certificate, loc model.Location, what string, now time.Tim
 
 	//nobody checks the signature of a self-signed certificate: it is trusted as it is, or not at all
 	sig := strings.ToUpper(in.SigAlg)
-	if !in.SelfSigned && (strings.Contains(sig, "MD5") || strings.Contains(sig, "SHA1") || strings.Contains(sig, "MD2")) {
+	weakSig := strings.Contains(sig, "MD5") || strings.Contains(sig, "SHA1") || strings.Contains(sig, "MD2")
+	switch {
+	case weakSig && !in.SelfSigned:
 		add("cert-sig-weak-hash", model.LevelHigh, in.SigAlg, fmt.Sprintf("%s is signed with %s, which can be forged today", capital(what), in.SigAlg), "Reissue the certificate with SHA-256 or stronger.", 0)
+	case weakSig:
+		add("cert-sig-weak-hash-self", model.LevelInfo, in.SigAlg, fmt.Sprintf("%s is self-signed with %s: its own signature is not checked when it is trusted, so this is only listed for the inventory", capital(what), in.SigAlg), "Reissue it with SHA-256 or stronger when you next rotate it.", 0)
 	}
 
 	switch left := c.NotAfter.Sub(now); {
@@ -185,6 +189,9 @@ func gradeKey(alg string, bits int, what string) (keyGrade, bool) {
 		return keyGrade{"key-mlkem-below-cnsa2", alg, fmt.Sprintf("%s uses %s: post-quantum, but CNSA 2.0 requires ML-KEM-1024", w, alg), "Use ML-KEM-1024.", model.LevelMedium, 0}, true
 	case alg == "SLH-DSA":
 		return keyGrade{"key-slhdsa", alg, fmt.Sprintf("%s uses SLH-DSA: post-quantum (FIPS 205), but not a CNSA 2.0 algorithm", w), "For CNSA 2.0 use ML-DSA-87 (or LMS/XMSS for firmware signing).", model.LevelMedium, 0}, true
+	case alg == "LMS", alg == "XMSS", alg == "XMSS-MT":
+		return keyGrade{"key-lms-xmss", alg, fmt.Sprintf("%s uses %s: stateful hash-based signature (NIST SP 800-208), CNSA 2.0 approved for firmware and software signing", w, alg),
+			"", model.LevelOK, 0}, true
 	}
 	return keyGrade{}, false
 }

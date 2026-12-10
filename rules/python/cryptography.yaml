@@ -162,3 +162,18 @@ finding:
   confidence: high
   cnsa2: "CNSA 2.0 algorithm."
   fix: "None needed for the algorithm choice."
+---
+id: py-pyca-pq-runtime-size
+language: python
+description: ML-KEM or ML-DSA class from pyca/cryptography picked by name at runtime (getattr)
+match:
+  requires_import: ["cryptography.hazmat"]
+  patterns:
+    - '\bgetattr\(\s*(mlkem|mldsa)\s*,'
+finding:
+  algorithm: ML-KEM or ML-DSA
+  primitive: kem-or-signature
+  level: info
+  confidence: medium
+  cnsa2: "Post-quantum; the parameter set is chosen at runtime, so check it is ML-KEM-1024 or ML-DSA-87 for CNSA 2.0."
+  fix: "Name the class directly (mlkem.MLKEM1024PrivateKey) so the size is visible in the code."

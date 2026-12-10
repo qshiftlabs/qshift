@@ -152,3 +152,31 @@ finding:
   cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
   fix: "Move to the cryptography package (or liboqs-python) so the code can switch to ML-DSA and ML-KEM; the rsa package has no post-quantum algorithms."
   key_size_capture: 'newkeys\s*\(\s*(\d+)'
+---
+id: py-lms-params
+language: python
+description: LMS parameter set names (an in-house or library hash-based signature, NIST SP 800-208)
+match:
+  patterns:
+    - '\bLMS_(SHA256|SHAKE)_M(24|32)_H(5|10|15|20|25)\b'
+finding:
+  algorithm: LMS
+  primitive: signature
+  level: ok
+  confidence: medium
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep the private key state in one place (an HSM) so no one-time key is used twice."
+---
+id: py-xmss-params
+language: python
+description: XMSS or XMSS^MT parameter set names (an in-house or library hash-based signature, NIST SP 800-208)
+match:
+  patterns:
+    - '\bXMSS(MT)?[-_]SHA2_\d+(_\d+)?_(192|256|512)\b'
+finding:
+  algorithm: XMSS
+  primitive: signature
+  level: ok
+  confidence: medium
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep the private key state in one place (an HSM) so no one-time key is used twice."

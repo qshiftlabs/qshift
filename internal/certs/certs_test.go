@@ -130,8 +130,8 @@ func TestSelfSignedWeakSignature(t *testing.T) {
 	if !Describe(root).SelfSigned {
 		t.Fatal("SHA-1 root should count as self-signed")
 	}
-	if got := findingIDs(Findings(root, model.Location{}, "certificate", now)); slices.Contains(got, "cert-sig-weak-hash") {
-		t.Errorf("self-signed root should not get a signature finding, got %v", got)
+	if got := findingIDs(Findings(root, model.Location{}, "certificate", now)); slices.Contains(got, "cert-sig-weak-hash") || !slices.Contains(got, "cert-sig-weak-hash-self") {
+		t.Errorf("self-signed root should get only the info signature finding, got %v", got)
 	}
 	leaf := readCert(t, "testdata/sha1-leaf.pem")
 	if got := findingIDs(Findings(leaf, model.Location{}, "certificate", now)); !slices.Contains(got, "cert-sig-weak-hash") {

@@ -296,3 +296,35 @@ finding:
   confidence: high
   cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
   fix: "BouncyCastle 1.79+ has MLDSASigner and MLKEMGenerator."
+---
+id: java-lms
+language: java
+description: LMS or HSS hash-based signatures (Bouncy Castle, NIST SP 800-208)
+match:
+  patterns:
+    - '\.getInstance\(\s*"(LMS|HSS)"'
+    - '\bnew\s+LMSKeyGenParameterSpec\s*\('
+    - '\bLMSigParameters\.lms_sha256_'
+finding:
+  algorithm: LMS
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep the private key state in one place (an HSM) so no one-time key is used twice."
+---
+id: java-xmss
+language: java
+description: XMSS or XMSS^MT hash-based signatures (Bouncy Castle, NIST SP 800-208)
+match:
+  patterns:
+    - '\.getInstance\(\s*"(XMSS|XMSSMT)(-SHA256|-SHAKE256|-SHA512|-SHAKE128)?"'
+    - '\bXMSS(MT)?ParameterSpec\.SHA'
+    - '\bnew\s+XMSS(MT)?ParameterSpec\s*\('
+finding:
+  algorithm: XMSS
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep the private key state in one place (an HSM) so no one-time key is used twice."

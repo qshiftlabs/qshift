@@ -204,7 +204,7 @@ func TestContent(t *testing.T) {
 	if lvl := prop(rsa, "qshift:level"); lvl != "critical" {
 		t.Errorf("RSA-2048 level %q", lvl)
 	}
-	if n := len(byName["SHA1-RSA"].Evidence.Occurrences); n != 1 {
+	if n := len(byName["SHA1withRSA"].Evidence.Occurrences); n != 1 {
 		t.Errorf("certificate signature occurrences %d", n)
 	}
 	if byName["TLS 1.0/1.1"].Crypto.AssetType != "protocol" {
@@ -351,9 +351,10 @@ func TestKexNames(t *testing.T) {
 		want string
 	}{
 		{"KexAlgorithms diffie-hellman-group14-sha1,curve25519-sha256", "DH-2048 X25519"},
-		{"KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256@libssh.org", "X25519"},
-		{"        ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;", "X25519 ECDH P-256"},
-		{"Groups = SecP384r1MLKEM1024:X25519MLKEM768:secp384r1", "ECDH P-384"},
+		{"KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256@libssh.org", "mlkem768x25519 sntrup761x25519 X25519"},
+		{"        ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;", "X25519MLKEM768 X25519 ECDH P-256"},
+		{"Groups = SecP384r1MLKEM1024:X25519MLKEM768:secp384r1", "SecP384r1MLKEM1024 X25519MLKEM768 ECDH P-384"},
+		{"\tok := &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}}", "X25519MLKEM768 X25519 ECDH P-256"},
 		{"    ike=3des-sha1-modp1024!", "DH-1024"},
 		{"        proposals = aes256gcm16-prfsha384-ecp384-ke1_mlkem1024 # modp2048", "ECDH P-384"},
 		{"                esp_proposals = chacha20poly1305-x25519", "X25519"},
@@ -394,6 +395,17 @@ func TestKexNames(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: CBOM lacks %s", v, want)
 			}
+		}
+	}
+}
+
+func TestSigName(t *testing.T) {
+	for in, want := range map[string]string{
+		"SHA1-RSA": "SHA1withRSA", "SHA256-RSAPSS": "SHA256withRSA/PSS", "ECDSA-SHA384": "SHA384withECDSA",
+		"DSA-SHA1": "SHA1withDSA", "MD5-RSA": "MD5withRSA", "Ed25519": "Ed25519", "ML-DSA-87": "ML-DSA-87",
+	} {
+		if got := sigName(in); got != want {
+			t.Errorf("sigName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
