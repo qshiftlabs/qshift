@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the release archives and checksums.txt into dist/.
+# Builds the release archives, the MCP Bundle and checksums.txt into dist/, plus dist/server.json for the MCP Registry.
 # Usage: scripts/release.sh v0.2.0, or SIGN=1 scripts/release.sh v0.2.0 < seed to sign checksums.txt
 # Tag the commit first (git tag v0.2.0) and set action/VERSION to the same tag.
 # Asset names carry no version, so releases/latest/download/<asset> always works. qshift_vX.Y.Z.txt
@@ -67,6 +67,9 @@ PY
       | gzip -n -9 > "dist/qshift_${os}_${arch}.tar.gz"
   fi
 done
+#MCP Bundle with every binary, and the MCP Registry entry that points at it
+printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | go run ./cmd/qshift mcp \
+  | python3 mcpb/build.py "$version" "$epoch" dist/stage dist
 rm -rf dist/stage
 printf 'qshift %s\ncommit %s\ngo %s\n' "$version" "$commit" "$toolchain" > "dist/qshift_$version.txt"
 touch -d "@$epoch" "dist/qshift_$version.txt"

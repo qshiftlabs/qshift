@@ -1,10 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
+	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestMCP(t *testing.T) {
@@ -51,7 +57,14 @@ func TestMCP(t *testing.T) {
 		}
 		got = append(got, r)
 	}
-	//7 answers: the notification gets none, the parse error gets one
+	//tool calls answer in any order: sort by id, the parse error (no id) last
+	sort.SliceStable(got, func(i, j int) bool {
+		if got[i].ID == nil || got[j].ID == nil {
+			return got[j].ID == nil && got[i].ID != nil
+		}
+		return *got[i].ID < *got[j].ID
+	})
+	//8 answers: the notification gets none, the parse error gets one
 	if len(got) != 8 {
 		t.Fatalf("%d answers:\n%s", len(got), out.String())
 	}
@@ -67,10 +80,118 @@ func TestMCP(t *testing.T) {
 	if txt := got[3].Result.Content[0].Text; !strings.Contains(txt, "py-cryptography-rsa-keygen") {
 		t.Errorf("explain: %s", txt)
 	}
-	for i, want := range []int{-32602, -32602, -32601, -32700} {
-		if e := got[4+i].Error; e == nil || e.Code != want {
-			t.Errorf("answer %d: error %+v, want %d", 4+i, e, want)
+	//a missing argument is a tool error the model can read, not a protocol error
+	if r := got[4]; r.Error != nil || !r.Result.IsError || !strings.Contains(r.Result.Content[0].Text, "path is required") {
+		t.Errorf("scan without path: %+v", r)
+	}
+	for i, want := range []int{-32602, -32601, -32700} {
+		if e := got[5+i].Error; e == nil || e.Code != want {
+			t.Errorf("answer %d: error %+v, want %d", 5+i, e, want)
 		}
+	}
+}
+
+// mcpRun sends the lines and returns one decoded answer per line it got
+func mcpRun(t *testing.T, lines ...string) []map[string]any {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	if code := cmdMCP(nil, strings.NewReader(strings.Join(lines, "\n")), &out, &errOut); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	var got []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if l == "" {
+			continue
+		}
+		var r map[string]any
+		if err := json.Unmarshal([]byte(l), &r); err != nil {
+			t.Fatalf("bad line %q: %v", l, err)
+		}
+		got = append(got, r)
+	}
+	//tool calls answer in any order: sort by id, answers without an id last
+	sort.SliceStable(got, func(i, j int) bool {
+		a, aok := got[i]["id"].(float64)
+		b, bok := got[j]["id"].(float64)
+		if !aok || !bok {
+			return aok && !bok
+		}
+		return a < b
+	})
+	return got
+}
+
+func TestMCPVersion(t *testing.T) {
+	for asked, want := range map[string]string{"2024-11-05": "2024-11-05", "2025-06-18": "2025-06-18", "2025-11-25": "2025-11-25", "2099-01-01": mcpVersions[0], "": mcpVersions[0]} {
+		got := mcpRun(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"`+asked+`","capabilities":{}}}`)
+		if v := got[0]["result"].(map[string]any)["protocolVersion"]; v != want {
+			t.Errorf("asked %q: got %v, want %s", asked, v, want)
+		}
+	}
+}
+
+func TestMCPInvalid(t *testing.T) {
+	got := mcpRun(t,
+		`{"id":5}`,
+		`{"jsonrpc":"1.0","id":6,"method":"ping"}`,
+		`[1,2]`,
+		`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"scan","arguments":{"path":5}}}`,
+		`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"probe","arguments":{"targets":["a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r","s","t","u"]}}}`,
+		`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"explain","arguments":{"rule":"--help"}}}`,
+		`{"jsonrpc":"2.0","id":10,"method":"ping"}`,
+	)
+	if len(got) != 7 {
+		t.Fatalf("%d answers: %v", len(got), got)
+	}
+	code := func(r map[string]any) float64 {
+		e, _ := r["error"].(map[string]any)
+		c, _ := e["code"].(float64)
+		return c
+	}
+	//sorted by id: 5, 6, 7, 8, 9, 10, then the parse error without an id
+	if code(got[0]) != -32600 || got[0]["id"] != float64(5) || code(got[1]) != -32600 || code(got[6]) != -32700 {
+		t.Errorf("invalid requests: %v %v %v", got[0], got[1], got[6])
+	}
+	for i, want := range []string{"bad arguments", "at most 20 targets", "rule is required"} {
+		r, _ := got[2+i]["result"].(map[string]any)
+		if r == nil || r["isError"] != true || !strings.Contains(fmt.Sprint(r["content"]), want) {
+			t.Errorf("answer %d: %v, want a tool error with %q", 2+i, got[2+i], want)
+		}
+	}
+	if r, _ := got[5]["result"].(map[string]any); r == nil || got[5]["id"] != float64(10) {
+		t.Errorf("ping: %v", got[5])
+	}
+}
+
+func TestMCPFileAndHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	writeFiles(t, home, map[string]string{
+		"proj/app.py":   "from cryptography.hazmat.primitives.asymmetric import rsa\nk = rsa.generate_private_key(65537, 2048)\n",
+		"proj/other.py": "import hashlib\nh = hashlib.md5(b'x')\n",
+	})
+	args, err := mcpArgs("scan", json.RawMessage(`{"path":"~/proj/app.py"}`))
+	if err != nil || args[len(args)-1] != filepath.Join(home, "proj", "app.py") {
+		t.Fatalf("~ not expanded: %v %v", args, err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run(args, &out, &errOut); code == exitError {
+		t.Fatalf("file scan failed: %s", errOut.String())
+	}
+	if txt := out.String(); !strings.Contains(txt, "app.py:2") || strings.Contains(txt, "other.py") {
+		t.Errorf("file scan should list only app.py:\n%s", txt)
+	}
+}
+
+func TestMCPCutKeepsRunes(t *testing.T) {
+	text := strings.Repeat("é", maxToolText)
+	cut := maxToolText
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	if !utf8.ValidString(text[:cut]) {
+		t.Error("cut splits a rune")
 	}
 }
 
@@ -81,5 +202,49 @@ func TestMCPArgs(t *testing.T) {
 	}
 	if _, err := mcpArgs("probe", json.RawMessage(`{"targets":["--json=/tmp/x"]}`)); err == nil {
 		t.Error("probe target read as a flag")
+	}
+}
+
+func TestMCPCancelAndPingDuringCall(t *testing.T) {
+	release := make(chan struct{})
+	toolRunner = func(args []string, stdout, stderr io.Writer) int {
+		<-release
+		io.WriteString(stdout, "done")
+		return exitOK
+	}
+	defer func() { toolRunner = run }()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		code := cmdMCP(nil, inR, outW, io.Discard)
+		outW.Close()
+		done <- code
+	}()
+	lines := bufio.NewScanner(outR)
+	write := func(s string) {
+		if _, err := io.WriteString(inW, s+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"explain","arguments":{"rule":"a"}}}`)
+	write(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"explain","arguments":{"rule":"b"}}}`)
+	write(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}`)
+	write(`{"jsonrpc":"2.0","id":4,"method":"ping"}`)
+	//the ping answers while both calls still wait
+	if !lines.Scan() || !strings.Contains(lines.Text(), `"id":4`) {
+		t.Fatalf("first answer should be the ping: %q", lines.Text())
+	}
+	close(release)
+	inW.Close()
+	var rest []string
+	for lines.Scan() {
+		rest = append(rest, lines.Text())
+	}
+	if code := <-done; code != exitOK {
+		t.Errorf("exit %d", code)
+	}
+	if len(rest) != 1 || !strings.Contains(rest[0], `"id":3`) || !strings.Contains(rest[0], "done") {
+		t.Errorf("want only the answer to call 3, got %q", rest)
 	}
 }

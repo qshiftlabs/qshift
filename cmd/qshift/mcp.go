@@ -6,11 +6,29 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"unicode/utf8"
 )
 
 // maxToolText caps the text one tool call returns, so a big scan does not fill the model's context
 const maxToolText = 60000
+
+// maxProbeTargets keeps one probe call to a size that answers within a minute or two
+const maxProbeTargets = 20
+
+// toolRunner runs one tool call; tests swap it
+var toolRunner func(args []string, stdout, stderr io.Writer) int
+
+func init() {
+	//set here, not above: run reaches cmdMCP, which would make an initialization cycle
+	toolRunner = run
+}
+
+// mcpVersions are the protocol versions the server speaks, newest first
+var mcpVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
 type mcpRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -26,6 +44,7 @@ type mcpError struct {
 
 type mcpTool struct {
 	Name        string         `json:"name"`
+	Title       string         `json:"title,omitempty"`
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations,omitempty"`
@@ -40,36 +59,44 @@ var profileProp = map[string]any{"type": "string", "enum": []string{"cnsa2", "ni
 
 var mcpTools = []mcpTool{
 	{
-		Name: "scan",
-		Description: "Scan a local folder for cryptography that is quantum-vulnerable or weak today: source code, " +
+		Name:  "scan",
+		Title: "Scan code for weak and quantum-vulnerable cryptography",
+		Description: "Scan a local folder or file for cryptography that is quantum-vulnerable or weak today: source code, " +
 			"dependency manifests and lock files, certificates and keys, server config files. Returns the grade (A+ to F), " +
 			"the findings with file and line, and how to fix each. Reads .qshift.yml from the folder. Writes nothing.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
-			"path":    strProp("folder to scan, absolute or relative to where qshift runs"),
+			"path":    strProp("folder or file to scan: absolute, ~/..., or relative to where qshift runs"),
 			"profile": profileProp,
 			"tests":   map[string]any{"type": "boolean", "description": "also show findings in test and example code (not graded)"},
 			"staged":  map[string]any{"type": "boolean", "description": "only the files staged for the next git commit"},
 		}, "required": []string{"path"}},
-		Annotations: map[string]any{"readOnlyHint": true, "openWorldHint": false},
+		Annotations: readOnly(false),
 	},
 	{
 		Name:        "explain",
+		Title:       "Explain a qshift finding",
 		Description: "Explain a qshift rule id from a finding: what it means, how urgent it is, and how to fix it, with an example.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"rule": strProp("rule id, for example py-cryptography-rsa-keygen or tls-no-pq-kex"),
 		}, "required": []string{"rule"}},
-		Annotations: map[string]any{"readOnlyHint": true, "openWorldHint": false},
+		Annotations: readOnly(false),
 	},
 	{
-		Name: "probe",
+		Name:  "probe",
+		Title: "Check live TLS and SSH servers",
 		Description: "Connect to live servers and check their TLS or SSH setup: post-quantum key exchange, certificate, " +
-			"protocol versions. Targets: host[:port] (TLS, 443), ssh://host[:port], smtp://, imap://, pop3://host[:port].",
+			"protocol versions. Targets: host[:port] (TLS, 443), ssh://host[:port], smtp://, imap://, pop3://, postgres://, ldap://, ftp://host[:port]. " +
+			"At most 20 per call.",
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
-			"targets": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "servers to check"},
+			"targets": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxProbeTargets, "description": "servers to check"},
 			"profile": profileProp,
 		}, "required": []string{"targets"}},
-		Annotations: map[string]any{"readOnlyHint": true, "openWorldHint": true},
+		Annotations: readOnly(true),
 	},
+}
+
+func readOnly(openWorld bool) map[string]any {
+	return map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": openWorld}
 }
 
 // cmdMCP serves the Model Context Protocol over stdin and stdout, so an AI coding tool can run scan,
@@ -82,6 +109,33 @@ func cmdMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	in := bufio.NewScanner(stdin)
 	in.Buffer(make([]byte, 64*1024), 8<<20)
 	enc := json.NewEncoder(stdout)
+	var mu sync.Mutex
+	broken := false
+	cancelled := map[string]bool{}
+	send := func(v map[string]any) {
+		mu.Lock()
+		defer mu.Unlock()
+		if err := enc.Encode(v); err != nil {
+			broken = true
+		}
+	}
+	answer := func(req mcpRequest, result any, rpcErr *mcpError) {
+		resp := map[string]any{"jsonrpc": "2.0", "id": req.ID}
+		if rpcErr != nil {
+			resp["error"] = rpcErr
+		} else {
+			resp["result"] = result
+		}
+		mu.Lock()
+		skip := cancelled[string(req.ID)]
+		delete(cancelled, string(req.ID))
+		mu.Unlock()
+		if !skip {
+			send(resp)
+		}
+	}
+	//tool calls run side by side, so a ping or a cancel is answered while a scan runs
+	var calls sync.WaitGroup
 	for in.Scan() {
 		line := bytes.TrimSpace(in.Bytes())
 		if len(line) == 0 {
@@ -89,23 +143,50 @@ func cmdMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		var req mcpRequest
 		if err := json.Unmarshal(line, &req); err != nil {
-			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": mcpError{-32700, "parse error"}})
+			send(map[string]any{"jsonrpc": "2.0", "id": nil, "error": mcpError{-32700, "parse error"}})
+			continue
+		}
+		if req.JSONRPC != "2.0" || req.Method == "" {
+			id := any(nil)
+			if len(req.ID) > 0 {
+				id = req.ID
+			}
+			send(map[string]any{"jsonrpc": "2.0", "id": id, "error": mcpError{-32600, "invalid request: needs jsonrpc 2.0 and a method"}})
+			continue
+		}
+		//notifications get no answer; a cancelled call gets none either
+		if len(req.ID) == 0 {
+			if req.Method == "notifications/cancelled" {
+				var p struct {
+					RequestID json.RawMessage `json:"requestId"`
+				}
+				if json.Unmarshal(req.Params, &p) == nil && len(p.RequestID) > 0 {
+					mu.Lock()
+					cancelled[string(p.RequestID)] = true
+					mu.Unlock()
+				}
+			}
+			continue
+		}
+		if req.Method == "tools/call" {
+			calls.Add(1)
+			go func(req mcpRequest) {
+				defer calls.Done()
+				result, rpcErr := mcpHandle(req)
+				answer(req, result, rpcErr)
+			}(req)
 			continue
 		}
 		result, rpcErr := mcpHandle(req)
-		//notifications get no answer
-		if len(req.ID) == 0 {
-			continue
-		}
-		resp := map[string]any{"jsonrpc": "2.0", "id": req.ID}
-		if rpcErr != nil {
-			resp["error"] = rpcErr
-		} else {
-			resp["result"] = result
-		}
-		if err := enc.Encode(resp); err != nil {
-			return exitError
-		}
+		answer(req, result, rpcErr)
+	}
+	calls.Wait()
+	if err := in.Err(); err != nil {
+		fmt.Fprintln(stderr, "qshift mcp:", err)
+		return exitError
+	}
+	if broken {
+		return exitError
 	}
 	return exitOK
 }
@@ -117,11 +198,15 @@ func mcpHandle(req mcpRequest) (any, *mcpError) {
 			ProtocolVersion string `json:"protocolVersion"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
-		if p.ProtocolVersion == "" {
-			p.ProtocolVersion = "2025-06-18"
+		//answer the client's version when it is one we speak, else our newest
+		v := mcpVersions[0]
+		for _, known := range mcpVersions {
+			if p.ProtocolVersion == known {
+				v = known
+			}
 		}
 		return map[string]any{
-			"protocolVersion": p.ProtocolVersion,
+			"protocolVersion": v,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "qshift", "version": version},
 			"instructions": "qshift finds cryptography that a quantum computer will break (RSA, ECC, Diffie-Hellman) and " +
@@ -139,25 +224,58 @@ func mcpHandle(req mcpRequest) (any, *mcpError) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, &mcpError{-32602, "bad params"}
 		}
+		if !knownTool(p.Name) {
+			return nil, &mcpError{-32602, fmt.Sprintf("unknown tool %q", p.Name)}
+		}
 		args, err := mcpArgs(p.Name, p.Arguments)
+		//bad arguments go back as a tool error, so the model can read it and call again
 		if err != nil {
-			return nil, &mcpError{-32602, err.Error()}
+			return toolText(err.Error(), true), nil
 		}
 		var out, errOut bytes.Buffer
-		code := run(args, &out, &errOut)
+		code := toolRunner(args, &out, &errOut)
 		text := strings.TrimSpace(out.String())
 		if e := strings.TrimSpace(errOut.String()); e != "" {
 			text = strings.TrimSpace(text + "\n\n" + e)
 		}
 		if len(text) > maxToolText {
-			text = text[:maxToolText] + "\n... (cut; scan a smaller folder or run qshift in a terminal for the rest)"
+			cut := maxToolText
+			for cut > 0 && !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+			text = text[:cut] + "\n... (cut; scan a smaller folder or run qshift in a terminal for the rest)"
 		}
-		return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": code == exitError}, nil
+		return toolText(text, code == exitError), nil
 	}
 	if strings.HasPrefix(req.Method, "notifications/") {
 		return nil, nil
 	}
 	return nil, &mcpError{-32601, "method not found: " + req.Method}
+}
+
+func toolText(text string, isError bool) map[string]any {
+	return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isError}
+}
+
+func knownTool(name string) bool {
+	for _, t := range mcpTools {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// expandHome turns ~ and ~/x into the home folder, as a shell would
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return p
+	}
+	return filepath.Join(home, p[1:])
 }
 
 // mcpArgs turns a tool call into qshift arguments; only flags that write nothing are possible
@@ -184,7 +302,7 @@ func mcpArgs(tool string, raw json.RawMessage) ([]string, error) {
 	switch tool {
 	case "scan":
 		if a.Path == "" {
-			return nil, fmt.Errorf("path is required")
+			return nil, fmt.Errorf("path is required: the folder or file to scan")
 		}
 		args := profile([]string{"scan", "--format", "text"})
 		if a.Tests {
@@ -194,15 +312,18 @@ func mcpArgs(tool string, raw json.RawMessage) ([]string, error) {
 			args = append(args, "--staged")
 		}
 		//"--" keeps a path that starts with "-" from being read as a flag
-		return append(args, "--", a.Path), nil
+		return append(args, "--", expandHome(a.Path)), nil
 	case "explain":
-		if a.Rule == "" {
-			return nil, fmt.Errorf("rule is required")
+		if a.Rule == "" || strings.HasPrefix(a.Rule, "-") {
+			return nil, fmt.Errorf("rule is required: the rule id in brackets in a finding, for example py-cryptography-rsa-keygen")
 		}
 		return []string{"explain", a.Rule}, nil
 	case "probe":
 		if len(a.Targets) == 0 {
-			return nil, fmt.Errorf("targets is required")
+			return nil, fmt.Errorf("targets is required: a list such as [\"example.com\", \"ssh://example.com\"]")
+		}
+		if len(a.Targets) > maxProbeTargets {
+			return nil, fmt.Errorf("at most %d targets per call, got %d", maxProbeTargets, len(a.Targets))
 		}
 		for _, t := range a.Targets {
 			if strings.HasPrefix(t, "-") {

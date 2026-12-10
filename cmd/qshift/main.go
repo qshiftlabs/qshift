@@ -55,7 +55,7 @@ const (
 const usage = `qshift - post-quantum readiness scanner
 
 Usage:
-  qshift scan [path] [flags]   scan a folder (default .): source code, dependencies,
+  qshift scan [path] [flags]   scan a folder (default .) or one file: source code, dependencies,
                                certificate and key files; reads .qshift.yml from the folder
   qshift fix [path] [--write] [--backup DIR]
                                rewrite weak TLS lines in server configs (nginx, Apache,
@@ -200,9 +200,21 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	if len(pos) == 1 {
 		root = pos[0]
 	}
-	if st, err := os.Stat(root); err != nil || !st.IsDir() {
-		fmt.Fprintf(stderr, "not a folder: %s\n", root)
+	//a single file scans its folder with only that file in it
+	var onlyFile string
+	if st, err := os.Stat(root); err != nil {
+		fmt.Fprintf(stderr, "not found: %s\n", root)
 		return exitError
+	} else if !st.IsDir() {
+		if !st.Mode().IsRegular() {
+			fmt.Fprintf(stderr, "not a folder or file: %s\n", root)
+			return exitError
+		}
+		if *staged {
+			fmt.Fprintln(stderr, "--staged needs a folder, not a file")
+			return exitError
+		}
+		root, onlyFile = filepath.Dir(root), filepath.Base(root)
 	}
 	//a symlinked folder would otherwise be walked as one link and scan nothing
 	if real, err := filepath.EvalSymlinks(root); err == nil {
@@ -292,6 +304,9 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		gitignore = ignore.New(root)
 	}
 	var stagedFiles, stagedDirs map[string]bool
+	if onlyFile != "" {
+		stagedFiles, stagedDirs = map[string]bool{onlyFile: true}, map[string]bool{}
+	}
 	if *staged {
 		if stagedFiles, stagedDirs, err = stagedPaths(root); err != nil {
 			fmt.Fprintln(stderr, err)

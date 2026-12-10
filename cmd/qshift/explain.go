@@ -77,7 +77,7 @@ var builtin = map[string]struct {
 
 func cmdExplain(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
-		fmt.Fprintln(stderr, "usage: qshift explain RULE-ID   (the id in a finding, for example tls-no-pq-kex or py-rsa-keygen)")
+		fmt.Fprintln(stderr, "usage: qshift explain RULE-ID   (the id in a finding, for example tls-no-pq-kex or py-cryptography-rsa-keygen)")
 		return exitError
 	}
 	id := strings.ToLower(strings.TrimSpace(args[0]))

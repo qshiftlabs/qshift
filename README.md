@@ -362,13 +362,15 @@ Without pre-commit, put `qshift scan --staged --fail-on high` in `.git/hooks/pre
 
 ## AI coding tools (MCP)
 
-`qshift mcp` is a Model Context Protocol server on stdin and stdout, so an AI coding tool can scan the project it works on, explain a finding and check a server. Tools: `scan` (a folder; profile, test code, staged files), `explain` (a rule id) and `probe` (live servers). It writes no files and runs on your computer; nothing goes to us. Add it in the MCP settings of your tool:
+`qshift mcp` is a Model Context Protocol server on stdin and stdout, so an AI coding tool can scan the project it works on, explain a finding and check a server. Tools: `scan` (a folder or one file; profile, test code, staged files), `explain` (a rule id) and `probe` (up to 20 live servers). It writes no files and runs on your computer; nothing goes to us. Add it in the MCP settings of your tool:
 
 ```json
 {"mcpServers": {"qshift": {"command": "qshift", "args": ["mcp"]}}}
 ```
 
-Listed in the Glama MCP directory:
+Desktop apps that install MCP Bundles: download [`qshift_mcp.mcpb`](https://github.com/qshiftlabs/qshift/releases/latest/download/qshift_mcp.mcpb) and open it with the app. It holds qshift for Linux, macOS and Windows (amd64 and arm64) and needs no other install; it is listed in the signed `checksums.txt` like the archives.
+
+Listed in the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.qshiftlabs/qshift) as `io.github.qshiftlabs/qshift`, and in the Glama MCP directory:
 
 [![qshift MCP server](https://glama.ai/mcp/servers/qshiftlabs/qshift/badges/card.svg)](https://glama.ai/mcp/servers/qshiftlabs/qshift)
 
