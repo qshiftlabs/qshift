@@ -72,6 +72,8 @@ match:
     - "java.security"
   patterns:
     - '\bMessageDigest\.getInstance\s*\(\s*"(MD2|MD5|SHA-?1|SHA)"'
+    # a project's own helper around MessageDigest, e.g. newMessageDigest("MD5")
+    - '\b\w+Digest\s*\(\s*"(MD2|MD5|SHA-?1|SHA)"'
 finding:
   algorithm: MD5/SHA-1
   primitive: hash
@@ -79,6 +81,39 @@ finding:
   confidence: high
   cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
   fix: "Use MessageDigest.getInstance(\"SHA-384\") or \"SHA-512\"."
+---
+id: java-guava-weak-hash
+language: java
+description: MD5 or SHA-1 from Guava Hashing
+match:
+  requires_import:
+    - "com.google.common.hash"
+  patterns:
+    - '\bHashing\.(md5|sha1)\s*\('
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use Hashing.sha384() or Hashing.sha512(); for a non-security hash (partitioning, buckets) Hashing.murmur3_128() or farmHashFingerprint64()."
+---
+id: java-commons-codec-weak-hash
+language: java
+description: MD2, MD5 or SHA-1 from Apache Commons Codec DigestUtils
+match:
+  requires_import:
+    - "org.apache.commons.codec.digest"
+  patterns:
+    - '\bDigestUtils\.(md2|md5|sha1|sha)(Hex)?\s*\('
+    - '\bDigestUtils\.get(Md2|Md5|Sha1|Sha)Digest\s*\('
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use DigestUtils.sha384Hex / sha512Hex (or getSha384Digest / getSha512Digest)."
 ---
 id: java-weak-cipher
 language: java

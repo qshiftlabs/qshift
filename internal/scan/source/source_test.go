@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 55 {
-		t.Errorf("files scanned = %d, want 55", files)
+	if files != 56 {
+		t.Errorf("files scanned = %d, want 56", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -125,6 +125,9 @@ func TestCorpus(t *testing.T) {
 		"go/vulnerable.go:19 go-tls-curves-no-pq",
 		"go/vulnerable.go:19 go-tls-old-version",
 		"go/vulnerable.go:21 go-mlkem-1024",
+		"java/Digests.java:6 java-weak-hash",
+		"java/Digests.java:7 java-guava-weak-hash",
+		"java/Digests.java:8 java-commons-codec-weak-hash",
 		"java/Wallet.java:7 java-secp256k1",
 		"java/Wallet.java:8 java-secp256k1",
 		"java/Wallet.java:13 java-secp256k1",
