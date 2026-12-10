@@ -46,13 +46,17 @@ jobs:
             echo "::error::nothing to scan for only=$ONLY"
             exit 1
           fi
-          echo "scanning $(jq 'length' <<< "$list") projects"
-          echo "projects=$list" >> "$GITHUB_OUTPUT"
+          #a matrix takes at most 256 jobs: past 200 projects each job scans a few in a row
+          n="$(jq 'length' <<< "$list")"
+          size=$(( (n + 199) / 200 ))
+          batches="$(jq -c --argjson s "$size" '[range(0; length; $s) as $i | .[$i:$i+$s] | join(",")]' <<< "$list")"
+          echo "scanning $n projects in $(jq 'length' <<< "$batches") jobs"
+          echo "projects=$batches" >> "$GITHUB_OUTPUT"
 
   scan:
     needs: list
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write
@@ -60,10 +64,10 @@ jobs:
       fail-fast: false
       max-parallel: 6
       matrix:
-        repo: ${{ fromJSON(needs.list.outputs.projects) }}
+        repos: ${{ fromJSON(needs.list.outputs.projects) }}
     env:
       SITE: https://qshiftlabs.com
-      REPO: ${{ matrix.repo }}
+      REPOS: ${{ matrix.repos }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -77,45 +81,46 @@ jobs:
           QSHIFT_VERSION: latest
         run: bash .qshift-tool/action/install.sh
 
-      - name: Get the project
-        id: clone
-        shell: bash
-        run: |
-          set -euo pipefail
-          git clone --quiet --depth 1 --single-branch "https://github.com/$REPO.git" code
-          echo "sha=$(git -C code rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Scan
+      - name: Scan and upload
         shell: bash
         env:
           QSHIFT_BIN: ${{ steps.install.outputs.bin }}
         run: |
           set -uo pipefail
-          #the project's own .qshift.yml is not read, so every project is graded the same way
-          "$QSHIFT_BIN" scan code --format json --profile cnsa2 --no-config --no-snippets > "$RUNNER_TEMP/qshift.json"
-          code=$?
-          if [ "$code" -gt 1 ] || ! jq -e '.tool == "qshift"' "$RUNNER_TEMP/qshift.json" > /dev/null; then
-            echo "::error::qshift scan of $REPO failed (exit $code)"
-            exit 1
-          fi
-          jq -r '"\(.filesScanned) files, \(.findings | length) findings"' "$RUNNER_TEMP/qshift.json"
-
-      - name: Upload
-        shell: bash
-        env:
-          SHA: ${{ steps.clone.outputs.sha }}
-        run: |
-          set -euo pipefail
-          token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$SITE" | jq -r .value)"
-          resp="$(mktemp)"
-          status="$(curl -sS --retry 2 -o "$resp" -w '%{http_code}' -X POST \
-            -H "X-QShift-GitHub-Token: $token" -H "Content-Type: application/json" \
-            --data-binary "@$RUNNER_TEMP/qshift.json" "$SITE/api/v1/tracker?project=$REPO&commit=$SHA")" || status=000
-          if [ "$status" != "201" ]; then
-            echo "::error::upload for $REPO failed (HTTP $status): $(head -c 300 "$resp")"
-            exit 1
-          fi
-          echo "$REPO: grade $(jq -r .grade "$resp")"
+          failed=0
+          IFS=, read -ra list <<< "$REPOS"
+          for REPO in "${list[@]}"; do
+            echo "::group::$REPO"
+            rm -rf code
+            if ! git clone --quiet --depth 1 --single-branch "https://github.com/$REPO.git" code; then
+              echo "::error::clone of $REPO failed"
+              failed=$((failed + 1)); echo "::endgroup::"; continue
+            fi
+            sha="$(git -C code rev-parse HEAD)"
+            #the project's own .qshift.yml is not read, so every project is graded the same way
+            "$QSHIFT_BIN" scan code --format json --profile cnsa2 --no-config --no-snippets > "$RUNNER_TEMP/qshift.json"
+            code=$?
+            if [ "$code" -gt 1 ] || ! jq -e '.tool == "qshift"' "$RUNNER_TEMP/qshift.json" > /dev/null; then
+              echo "::error::qshift scan of $REPO failed (exit $code)"
+              failed=$((failed + 1)); echo "::endgroup::"; continue
+            fi
+            jq -r '"\(.filesScanned) files, \(.findings | length) findings"' "$RUNNER_TEMP/qshift.json"
+            #each upload takes a fresh GitHub token, the site takes every token once
+            token="$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$SITE" | jq -r .value)"
+            resp="$(mktemp)"
+            status="$(curl -sS --retry 2 -o "$resp" -w '%{http_code}' -X POST \
+              -H "X-QShift-GitHub-Token: $token" -H "Content-Type: application/json" \
+              --data-binary "@$RUNNER_TEMP/qshift.json" "$SITE/api/v1/tracker?project=$REPO&commit=$sha")" || status=000
+            if [ "$status" != "201" ]; then
+              echo "::error::upload for $REPO failed (HTTP $status): $(head -c 300 "$resp")"
+              failed=$((failed + 1))
+            else
+              echo "$REPO: grade $(jq -r .grade "$resp")"
+            fi
+            echo "::endgroup::"
+          done
+          rm -rf code
+          [ "$failed" -eq 0 ]
 
   cards:
     needs: scan
