@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 62 {
-		t.Errorf("files scanned = %d, want 62", files)
+	if files != 64 {
+		t.Errorf("files scanned = %d, want 64", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -61,6 +61,7 @@ func TestCorpus(t *testing.T) {
 		"c/firmware.cpp:11 c-wolfssl-pq-cnsa2",
 		"c/firmware.cpp:12 c-mbedtls-ecc",
 		"c/firmware.cpp:13 c-sodium-x25519-ed25519",
+		"c/mbedtls_lms.c:5 c-mbedtls-lms",
 		"c/openssl_sample.c:8 c-openssl-rsa 3072",
 		"c/openssl_sample.c:9 c-openssl-ec",
 		"c/openssl_sample.c:10 c-openssl-ecx",
@@ -191,6 +192,10 @@ func TestCorpus(t *testing.T) {
 		"python/pycryptodome_sample.py:5 py-pycryptodome-ecc",
 		"python/pycryptodome_sample.py:6 py-pycryptodome-weak-cipher",
 		"python/pycryptodome_sample.py:7 py-pycryptodome-weak-cipher",
+		"python/pq_keys.py:3 py-pyca-mlkem768",
+		"python/pq_keys.py:4 py-pyca-pq-cnsa2",
+		"python/pq_keys.py:5 py-pyca-mldsa-below-cnsa2",
+		"python/pq_keys.py:6 py-pyca-pq-cnsa2",
 		"python/stark.py:4 py-stark-ecdsa",
 		"python/stark.py:5 py-stark-ecdsa",
 		"python/tokens.py:4 py-jwt-none",
@@ -605,6 +610,9 @@ func TestEveryRuleHasACase(t *testing.T) {
 }
 
 var ruleCases = []ruleCase{
+	{"haproxy small dh", "haproxy.cfg", "conf", "global\n    tune.ssl.default-dh-param 1024\n    tune.ssl.default-dh-param 2048\n", []string{"conf-tls-dh-param-small"}, model.LevelHigh},
+	{"spring properties tls 1.1", "application.properties", "conf", "server.ssl.enabled-protocols=TLSv1.1,TLSv1.2\nserver.ssl.enabled-protocols=TLSv1.2,TLSv1.3\n", []string{"conf-spring-tls-old"}, model.LevelHigh},
+	{"spring yaml tls 1.1", "application.yml", "k8s", "server:\n  ssl:\n    enabled-protocols: TLSv1.1,TLSv1.2\n---\nserver:\n  ssl:\n    enabled-protocols: [TLSv1.2, TLSv1.3]\n", []string{"k8s-spring-tls-old"}, model.LevelHigh},
 	{"ps selfsigned continued ec", "cert.ps1", "shell", "$c = New-SelfSignedCertificate `\n    -DnsName x.test `\n    -KeyAlgorithm ECDSA_nistP384\n", []string{"shell-ps-selfsigned-ec"}, ""},
 	{"ps selfsigned continued rsa", "cert.ps1", "shell", "$c = New-SelfSignedCertificate `\n    -DnsName x.test `\n    -CertStoreLocation Cert:\\LocalMachine\\My\n", []string{"shell-ps-selfsigned-rsa"}, ""},
 	{"openssl req continued", "gen.sh", "shell", "openssl req -x509 -nodes \\\n  -newkey rsa:4096 \\\n  -keyout k.pem -out c.pem\n", []string{"shell-openssl-rsa"}, ""},

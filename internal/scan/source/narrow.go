@@ -99,6 +99,8 @@ func narrowAlgorithm(group, line string) string {
 			return "TLS 1.0"
 		case v11 && !v10:
 			return "TLS 1.1"
+		case v10 && v11:
+			return "TLS 1.0, TLS 1.1"
 		}
 		return group
 	}

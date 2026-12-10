@@ -333,10 +333,15 @@ func (b *builder) finding(f model.Finding) {
 			return
 		}
 	}
+	if kexRules[f.RuleID] {
+		b.kex(f, occ)
+	}
 	if f.Primitive == "protocol" {
-		ref := b.protocol(f.Algorithm, protoType(f.Algorithm), "")
-		b.occur(ref, occ)
-		b.grade(ref, f.Level, f.RuleID)
+		for _, name := range strings.Split(f.Algorithm, ", ") {
+			ref := b.protocol(name, protoType(name), "")
+			b.occur(ref, occ)
+			b.grade(ref, f.Level, f.RuleID)
+		}
 		return
 	}
 	ref := b.algorithm(f.Algorithm, f.Primitive, f.KeySize)
@@ -378,6 +383,110 @@ func suiteNames(line string) []string {
 		}
 	}
 	return out
+}
+
+// rules whose line lists key exchange methods or groups: the classic ones named there get their own component
+var kexRules = map[string]bool{
+	"conf-ssh-kex-no-pq": true, "conf-ssh-kex-mlkem768": true, "conf-ssh-kex-sntrup": true, "conf-ssh-weak-kex": true,
+	"conf-ipsec-weak": true, "conf-ipsec-ike-no-pq": true,
+	"conf-groups-no-pq": true, "conf-groups-pq-below-cnsa2": true, "conf-groups-pq-cnsa2": true, "conf-java-named-groups-no-pq": true,
+	"k8s-groups-no-pq": true, "k8s-groups-pq-below-cnsa2": true, "k8s-groups-pq-cnsa2": true,
+}
+
+type kexAlg struct {
+	name string
+	bits int
+}
+
+var (
+	kexSplit   = regexp.MustCompile(`[\s:,;=+"'!^\[\]]+`)
+	modpRe     = regexp.MustCompile(`^modp(\d{3,5})$`)
+	ffdheRe    = regexp.MustCompile(`^ffdhe(\d{4})$`)
+	ecpRe      = regexp.MustCompile(`^ecp(256|384|521)$`)
+	sshGroupRe = regexp.MustCompile(`^diffie-hellman-group(1|14|15|16|17|18|-exchange)-`)
+	nistpRe    = regexp.MustCompile(`^ecdh-sha2-nistp(256|384|521)$`)
+	//bits of the SSH Diffie-Hellman groups (RFC 4253, RFC 8268); group exchange picks its own
+	sshGroupBits = map[string]int{"1": 1024, "14": 2048, "15": 3072, "16": 4096, "17": 6144, "18": 8192}
+	namedCurves  = map[string]string{"prime256v1": "P-256", "secp256r1": "P-256", "p-256": "P-256", "secp384r1": "P-384", "p-384": "P-384", "secp521r1": "P-521", "p-521": "P-521"}
+)
+
+// kexNames lists the classic key exchanges a config line enables: SSH methods, TLS groups and IKE
+// proposal parts; hybrids such as X25519MLKEM768 are left to the finding itself
+func kexNames(line string) []kexAlg {
+	if i := strings.IndexByte(line, '#'); i >= 0 {
+		line = line[:i]
+	}
+	var out []kexAlg
+	add := func(a kexAlg) {
+		for _, x := range out {
+			if x == a {
+				return
+			}
+		}
+		out = append(out, a)
+	}
+	for _, tok := range kexSplit.Split(strings.ToLower(line), -1) {
+		if a, ok := kexToken(tok); ok {
+			add(a)
+			continue
+		}
+		//IKE proposals: aes256-sha256-modp2048
+		for _, part := range strings.Split(tok, "-") {
+			if a, ok := kexPart(part); ok {
+				add(a)
+			}
+		}
+	}
+	return out
+}
+
+func kexToken(t string) (kexAlg, bool) {
+	switch t {
+	case "curve25519-sha256", "curve25519-sha256@libssh.org":
+		return kexAlg{name: "X25519"}, true
+	case "curve448-sha512":
+		return kexAlg{name: "X448"}, true
+	}
+	if c, ok := namedCurves[t]; ok {
+		return kexAlg{name: "ECDH " + c}, true
+	}
+	if m := nistpRe.FindStringSubmatch(t); m != nil {
+		return kexAlg{name: "ECDH P-" + m[1]}, true
+	}
+	if m := sshGroupRe.FindStringSubmatch(t); m != nil {
+		return kexAlg{name: "DH", bits: sshGroupBits[m[1]]}, true
+	}
+	return kexPart(t)
+}
+
+func kexPart(p string) (kexAlg, bool) {
+	switch p {
+	case "x25519", "curve25519":
+		return kexAlg{name: "X25519"}, true
+	case "x448", "curve448":
+		return kexAlg{name: "X448"}, true
+	}
+	if m := modpRe.FindStringSubmatch(p); m != nil {
+		bits, _ := strconv.Atoi(m[1])
+		return kexAlg{name: "DH", bits: bits}, true
+	}
+	if m := ffdheRe.FindStringSubmatch(p); m != nil {
+		bits, _ := strconv.Atoi(m[1])
+		return kexAlg{name: "DH", bits: bits}, true
+	}
+	if m := ecpRe.FindStringSubmatch(p); m != nil {
+		return kexAlg{name: "ECDH P-" + m[1]}, true
+	}
+	return kexAlg{}, false
+}
+
+// kex adds one algorithm component per classic key exchange the line names
+func (b *builder) kex(f model.Finding, occ occurrence) {
+	for _, a := range kexNames(f.Snippet) {
+		ref := b.algorithm(a.name, "key-agreement", a.bits)
+		b.occur(ref, occ)
+		b.grade(ref, f.Level, f.RuleID)
+	}
 }
 
 // suites adds one TLS protocol component per place, listing the suites that line enables

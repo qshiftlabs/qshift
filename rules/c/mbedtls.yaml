@@ -57,3 +57,19 @@ finding:
   confidence: high
   cnsa2: "Weak today. CNSA 2.0 requires SHA-384 or stronger and AES-256."
   fix: "Use MBEDTLS_MD_SHA384 / PSA_ALG_SHA_384 and AES-256-GCM."
+---
+id: c-mbedtls-lms
+language: c
+description: LMS hash-based signatures from Mbed TLS or TF-PSA-Crypto (mbedtls/lms.h)
+match:
+  requires_import:
+    - "mbedtls/lms.h"
+  patterns:
+    - '\bmbedtls_lms_(verify|sign|generate_private_key|import_public_key|calculate_public_key)\s*\('
+finding:
+  algorithm: LMS
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep track of the one-time key state so no LMS leaf is used twice."

@@ -1,0 +1,14 @@
+# Spring Boot application.yml: server.ssl.enabled-protocols (the properties form is in rules/conf/tls.yaml)
+id: k8s-spring-tls-old
+language: k8s
+description: Spring Boot ssl enabled-protocols with TLS 1.0 or 1.1 (application.yml)
+match:
+  patterns:
+    - '^\s*enabled-protocols:\s*["''\[]?([^#]*[\s,])?(SSLv3|TLSv1|TLSv1\.1)(\s|,|["''\]]|$)'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "enabled-protocols: TLSv1.3,TLSv1.2"

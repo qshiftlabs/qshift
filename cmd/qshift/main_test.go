@@ -65,7 +65,7 @@ func TestScanJSON(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.FilesScanned != 62 || len(res.Findings) != 258 {
+	if res.FilesScanned != 64 || len(res.Findings) != 263 {
 		t.Errorf("files %d, findings %d", res.FilesScanned, len(res.Findings))
 	}
 }

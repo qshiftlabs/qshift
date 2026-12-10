@@ -3,6 +3,7 @@ package cbom
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -337,6 +338,59 @@ func TestCipherSuites(t *testing.T) {
 		}
 		out := buf.String()
 		for _, want := range []string{`"name": "DES-CBC3-SHA"`, `"name": "TLS_RSA_WITH_3DES_EDE_CBC_SHA"`, `"location": "nginx.conf"`} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: CBOM lacks %s", v, want)
+			}
+		}
+	}
+}
+
+func TestKexNames(t *testing.T) {
+	cases := []struct {
+		line string
+		want string
+	}{
+		{"KexAlgorithms diffie-hellman-group14-sha1,curve25519-sha256", "DH-2048 X25519"},
+		{"KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256@libssh.org", "X25519"},
+		{"        ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;", "X25519 ECDH P-256"},
+		{"Groups = SecP384r1MLKEM1024:X25519MLKEM768:secp384r1", "ECDH P-384"},
+		{"    ike=3des-sha1-modp1024!", "DH-1024"},
+		{"        proposals = aes256gcm16-prfsha384-ecp384-ke1_mlkem1024 # modp2048", "ECDH P-384"},
+		{"                esp_proposals = chacha20poly1305-x25519", "X25519"},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, a := range kexNames(c.line) {
+			n := a.name
+			if a.bits > 0 {
+				n = fmt.Sprintf("%s-%d", n, a.bits)
+			}
+			got = append(got, n)
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("kexNames(%q) = %v, want %s", c.line, got, c.want)
+		}
+	}
+	res := &model.ScanResult{Tool: "qshift", Version: "test", Findings: []model.Finding{
+		{RuleID: "conf-ssh-kex-no-pq", Kind: model.KindSource, Location: model.Location{Path: "sshd_config", Line: 9}, Algorithm: "classic key exchange only", Primitive: "key-agreement", Level: model.LevelCritical,
+			Snippet: "KexAlgorithms diffie-hellman-group14-sha1,curve25519-sha256"},
+		{RuleID: "conf-tls-old", Kind: model.KindSource, Location: model.Location{Path: "nginx.conf", Line: 20}, Algorithm: "TLS 1.0, TLS 1.1", Primitive: "protocol", Level: model.LevelHigh,
+			Snippet: "ssl_protocols TLSv1 TLSv1.1 TLSv1.2;"},
+	}}
+	for _, v := range Versions {
+		var buf bytes.Buffer
+		if err := Write(&buf, res, v); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := schema(t, v).Validate(doc); err != nil {
+			t.Fatalf("not valid CycloneDX %s: %v", v, err)
+		}
+		out := buf.String()
+		for _, want := range []string{`"name": "X25519"`, `"name": "DH-2048"`, `"name": "TLS 1.0"`, `"name": "TLS 1.1"`} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: CBOM lacks %s", v, want)
 			}

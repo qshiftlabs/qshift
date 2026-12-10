@@ -87,3 +87,32 @@ finding:
   confidence: high
   cnsa2: "CNSA 2.0 key establishment."
   fix: "None needed."
+---
+id: conf-tls-dh-param-small
+language: conf
+description: HAProxy Diffie-Hellman parameters below 2048 bits (tune.ssl.default-dh-param)
+match:
+  patterns:
+    - '^\s*tune\.ssl\.default-dh-param\s+(512|768|1024|1536)\b'
+finding:
+  algorithm: DH
+  primitive: key-agreement
+  level: high
+  confidence: high
+  key_size_capture: 'default-dh-param\s+(\d+)'
+  cnsa2: "Weak today (Logjam). CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Set tune.ssl.default-dh-param 2048 or more, or drop DHE suites and keep ECDHE with X25519MLKEM768."
+---
+id: conf-spring-tls-old
+language: conf
+description: Spring Boot server.ssl.enabled-protocols with TLS 1.0 or 1.1 (application.properties)
+match:
+  patterns:
+    - '(?i)^\s*(server|spring\.[a-z.-]+)\.ssl\.enabled-protocols\s*[=:]\s*([^#]*[\s,])?(SSLv3|TLSv1|TLSv1\.1)(\s|,|$)'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "server.ssl.enabled-protocols=TLSv1.3,TLSv1.2"

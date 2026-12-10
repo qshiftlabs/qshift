@@ -23,7 +23,7 @@ func TestNarrowAlgorithm(t *testing.T) {
 		{"TLS 1.0/1.1", `SSL_CTX_set_min_proto_version(ctx, TLS1_VERSION);`, "TLS 1.0"},
 		{"TLS 1.0/1.1", `MinVersion: tls.VersionTLS11,`, "TLS 1.1"},
 		{"TLS 1.0/1.1", `ctx = ssl.SSLContext(ssl.PROTOCOL_TLSv1_1)`, "TLS 1.1"},
-		{"TLS 1.0/1.1", `ssl_protocols TLSv1 TLSv1.1 TLSv1.2;`, "TLS 1.0/1.1"},
+		{"TLS 1.0/1.1", `ssl_protocols TLSv1 TLSv1.1 TLSv1.2;`, "TLS 1.0, TLS 1.1"},
 		{"DH/DSA", `EVP_PKEY_CTX_new_from_name(NULL, "DH", NULL);`, "DH"},
 		{"DES/3DES/RC4", `ssl_ciphers ECDHE-RSA-AES128-GCM-SHA256:DES-CBC3-SHA:AES256-SHA;`, "3DES"},
 		{"ML-KEM-512/768 or ML-DSA-44/65", `static final String LEVEL = "ML-DSA-44";`, "ML-DSA-44"},

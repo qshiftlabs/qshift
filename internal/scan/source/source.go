@@ -228,6 +228,9 @@ func dotnetConfig(name string) bool {
 	return strings.HasPrefix(name, "web.") || strings.HasPrefix(name, "app.") || strings.HasSuffix(name, ".exe.config") || strings.HasSuffix(name, ".dll.config")
 }
 
+// springConfig matches Spring Boot's own YAML files, which take the k8s rules too (ssl settings)
+var springConfig = regexp.MustCompile(`^(application|bootstrap)(-[A-Za-z0-9_.-]+)?\.ya?ml$`)
+
 // IsManifest reports whether YAML content is a Kubernetes manifest (apiVersion and kind at the start of a line).
 func IsManifest(content []byte) bool {
 	return manifestAPI.Match(content) && manifestKind.Match(content)
@@ -439,7 +442,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			lang = scripts[f.Rel]
 		}
 		content = Decode(content)
-		if bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 || (lang == K8sLanguage && !IsManifest(content)) {
+		if bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 || (lang == K8sLanguage && !IsManifest(content) && !springConfig.MatchString(path.Base(f.Rel))) {
 			return
 		}
 		files++
