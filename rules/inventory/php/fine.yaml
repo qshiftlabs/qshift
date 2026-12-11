@@ -1,0 +1,103 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-php-hash
+language: php
+description: SHA-2 or SHA-3 hash (hash, openssl_digest)
+match:
+  patterns:
+    - '\bhash(_file|_init)?\s*\(\s*[''"](sha224|sha256|sha384|sha512(/224|/256)?|sha3-(224|256|384|512))[''"]'
+    - '\bopenssl_digest\s*\([^,]+,\s*[''"](sha224|sha256|sha384|sha512|sha3-(224|256|384|512))[''"]'
+  not_patterns:
+    - '\bHASH_HMAC\b'
+finding:
+  algorithm: SHA-2/SHA-3
+  primitive: hash
+---
+id: inv-php-blake2b
+language: php
+description: BLAKE2b from libsodium (sodium_crypto_generichash)
+match:
+  patterns:
+    - '\bsodium_crypto_generichash(_init|_keygen)?\s*\('
+finding:
+  algorithm: BLAKE2b
+  primitive: hash
+---
+id: inv-php-hmac
+language: php
+description: HMAC with SHA-2 or SHA-3 (hash_hmac)
+match:
+  patterns:
+    - '\bhash_hmac(_file)?\s*\(\s*[''"](sha224|sha256|sha384|sha512|sha3-(256|384|512))[''"]'
+    - '\bhash_init\s*\(\s*[''"](sha256|sha384|sha512)[''"]\s*,\s*HASH_HMAC\b'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-php-pbkdf2
+language: php
+description: PBKDF2 with SHA-2 (hash_pbkdf2, openssl_pbkdf2)
+match:
+  patterns:
+    - '\bhash_pbkdf2\s*\(\s*[''"]sha(256|384|512)[''"]'
+    - '\bopenssl_pbkdf2\s*\(.*[''"]sha(256|384|512)[''"]'
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-php-hkdf
+language: php
+description: HKDF (hash_hkdf)
+match:
+  patterns:
+    - '\bhash_hkdf\s*\(\s*[''"]sha(256|384|512)[''"]'
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-php-argon2
+language: php
+description: Argon2 password hash (password_hash, sodium_crypto_pwhash)
+match:
+  patterns:
+    - '\bPASSWORD_ARGON2(I|ID)\b'
+    - '\bsodium_crypto_pwhash(_str)?\s*\('
+finding:
+  algorithm: Argon2
+  primitive: kdf
+---
+id: inv-php-aes
+language: php
+description: AES (openssl_encrypt, libsodium, phpseclib)
+match:
+  patterns:
+    - '(?i)\bopenssl_(encrypt|decrypt)\s*\([^,]+,\s*[''"]aes-(128|192|256)-(gcm|cbc|ctr|ccm|xts)[''"]'
+    - '\bsodium_crypto_aead_aes256gcm_(encrypt|decrypt|keygen)\s*\('
+    - '\bnew\s+AES\s*\(\s*[''"](gcm|cbc|ctr)[''"]'
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-php-chacha20-poly1305
+language: php
+description: ChaCha20-Poly1305 or XChaCha20-Poly1305 (libsodium, openssl_encrypt)
+match:
+  patterns:
+    - '\bsodium_crypto_aead_x?chacha20poly1305(_ietf)?_(encrypt|decrypt|keygen)\s*\('
+    - '\bsodium_crypto_secretstream_xchacha20poly1305_(init_push|init_pull|keygen)\s*\('
+    - '(?i)\bopenssl_(encrypt|decrypt)\s*\([^,]+,\s*[''"]chacha20-poly1305[''"]'
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-php-tls
+language: php
+description: TLS 1.2 or 1.3 set for curl or PHP streams
+match:
+  patterns:
+    - '\bCURL_SSLVERSION_(MAX_)?TLSv1_3\b'
+    - '\bCURL_SSLVERSION_TLSv1_2\b'
+    - '\bSTREAM_CRYPTO_METHOD_TLSv1_[23]_(CLIENT|SERVER)\b'
+    - '[''"]min_proto_version[''"]\s*=>\s*STREAM_CRYPTO_PROTO_TLSv1_[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol

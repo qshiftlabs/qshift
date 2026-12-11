@@ -1,0 +1,105 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-ruby-hash
+language: ruby
+description: SHA-2, SHA-3 or BLAKE2 hash (Digest, OpenSSL::Digest, RbNaCl)
+match:
+  patterns:
+    - '\bDigest::SHA(256|384|512)\.(new|digest|hexdigest|base64digest|file)\b'
+    - '\bOpenSSL::Digest::SHA(224|256|384|512)\b'
+    - '(?i)\bOpenSSL::Digest\.(new|digest|hexdigest)\s*\(\s*[''"](sha-?(224|256|384|512)|sha3-(224|256|384|512)|blake2b512|blake2s256)[''"]'
+    - '\bRbNaCl::Hash\.(sha256|sha512|blake2b)\b'
+  not_patterns:
+    #the hash of an HMAC or a key derivation is listed with it
+    - '\bOpenSSL::(HMAC|PKCS5|KDF)\b'
+    - '\bRbNaCl::HMAC\b'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-ruby-hmac
+language: ruby
+description: HMAC with SHA-2 (OpenSSL::HMAC, RbNaCl)
+match:
+  patterns:
+    - '(?i)\bOpenSSL::HMAC\.(new|digest|hexdigest|base64digest)\s*\(.*sha-?(224|256|384|512)'
+    - '\bRbNaCl::HMAC::SHA(256|512)\b'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-ruby-pbkdf2
+language: ruby
+description: PBKDF2 (OpenSSL::PKCS5, OpenSSL::KDF)
+match:
+  patterns:
+    - '\bOpenSSL::(PKCS5|KDF)\.pbkdf2_hmac\b'
+  not_patterns:
+    - '(?i)[''"]sha-?1[''"]|Digest::SHA1\b'
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-ruby-hkdf
+language: ruby
+description: HKDF (OpenSSL::KDF)
+match:
+  patterns:
+    - '\bOpenSSL::KDF\.hkdf\b'
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-ruby-scrypt
+language: ruby
+description: scrypt (OpenSSL::KDF, scrypt gem)
+match:
+  patterns:
+    - '\bOpenSSL::KDF\.scrypt\b'
+    - '\bSCrypt::Password\.create\b'
+finding:
+  algorithm: scrypt
+  primitive: kdf
+---
+id: inv-ruby-argon2
+language: ruby
+description: Argon2 (argon2 gem, RbNaCl)
+match:
+  patterns:
+    - '\bArgon2::Password\.(create|new)\b'
+    - '\bRbNaCl::PasswordHash\.argon2(id|i)?\b'
+finding:
+  algorithm: Argon2
+  primitive: kdf
+---
+id: inv-ruby-aes
+language: ruby
+description: AES (OpenSSL::Cipher)
+match:
+  patterns:
+    - '(?i)\bOpenSSL::Cipher(::Cipher)?\.new\s*\(\s*[''"]aes-?(128|192|256)-(gcm|cbc|ctr|ccm|xts|cfb|ofb)[''"]'
+    - '\bOpenSSL::Cipher::AES(128|192|256)?\.new\b'
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-ruby-chacha20-poly1305
+language: ruby
+description: ChaCha20-Poly1305 or XChaCha20-Poly1305 (OpenSSL::Cipher, RbNaCl)
+match:
+  patterns:
+    - '(?i)\bOpenSSL::Cipher(::Cipher)?\.new\s*\(\s*[''"]chacha20-poly1305[''"]'
+    - '\bRbNaCl::AEAD::X?ChaCha20Poly1305(IETF|Legacy)?\.new\b'
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-ruby-tls
+language: ruby
+description: TLS 1.2 or 1.3 set in OpenSSL::SSL or Net::HTTP
+match:
+  patterns:
+    - '\b(min|max)_version\s*(=>?|:)\s*(:|OpenSSL::SSL::)?TLS1_[23](_VERSION)?\b'
+    - '\bssl_version\s*(=>?|:)\s*:?[''"]?TLSv1_[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol

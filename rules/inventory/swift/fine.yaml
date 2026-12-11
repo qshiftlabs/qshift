@@ -1,0 +1,92 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-swift-hash
+language: swift
+description: SHA-2 hash (CryptoKit, swift-crypto, CryptoSwift, CommonCrypto)
+match:
+  requires_import: ["Crypto"]
+  patterns:
+    - '\b(SHA256|SHA384|SHA512)\.hash\s*\('
+    - '\b(SHA256|SHA384|SHA512)\s*\(\s*\)'
+    - '\bSHA2\s*\(\s*variant\s*:\s*\.sha(224|256|384|512)\b'
+    - '\.sha(224|256|384|512)\s*\(\s*\)'
+    - '\bCC_SHA(224|256|384|512)\s*\('
+finding:
+  algorithm: SHA-2
+  primitive: hash
+---
+id: inv-swift-hmac
+language: swift
+description: HMAC with SHA-2 (CryptoKit, swift-crypto, CryptoSwift, CommonCrypto)
+match:
+  requires_import: ["Crypto"]
+  patterns:
+    - '\bHMAC<\s*SHA(256|384|512)\s*>'
+    - '\bHMAC\s*\(\s*key\s*:.*variant\s*:\s*\.(sha2\b|sha(256|384|512)\b)'
+    - '\bkCCHmacAlgSHA(256|384|512)\b'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-swift-hkdf
+language: swift
+description: HKDF (CryptoKit, swift-crypto)
+match:
+  requires_import: ["Crypto"]
+  patterns:
+    - '\bHKDF<\s*SHA(256|384|512)\s*>\.(deriveKey|extract|expand)\b'
+    - '\.hkdfDerivedSymmetricKey\s*\(\s*using\s*:\s*SHA(256|384|512)\.self'
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-swift-pbkdf2
+language: swift
+description: PBKDF2 (CryptoSwift, CommonCrypto)
+match:
+  requires_import: ["Crypto"]
+  patterns:
+    - '\bPKCS5\.PBKDF2\s*\('
+    - '\bCCKeyDerivationPBKDF\s*\('
+  not_patterns:
+    - '(?i)\.sha1\b|AlgSHA1\b'
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-swift-aes
+language: swift
+description: AES (CryptoKit, swift-crypto, CryptoSwift, CommonCrypto)
+match:
+  requires_import: ["Crypto"]
+  patterns:
+    - '\bAES\.GCM\.(seal|open|SealedBox)\b'
+    - '\bAES\s*\(\s*key\s*:'
+    - '\bkCCAlgorithmAES(128)?\b'
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-swift-chacha20-poly1305
+language: swift
+description: ChaCha20-Poly1305 or XChaCha20-Poly1305 (CryptoKit, swift-crypto, CryptoSwift, swift-sodium)
+match:
+  requires_import: ["Crypto", "Sodium"]
+  patterns:
+    - '\bChaChaPoly\.(seal|open|SealedBox)\b'
+    - '\bAEADChaCha20Poly1305\.(encrypt|decrypt)\s*\('
+    - '\baead\.xchacha20poly1305ietf\.(encrypt|decrypt|key)\s*\('
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-swift-tls
+language: swift
+description: TLS 1.2 or 1.3 set in URLSession or Network.framework
+match:
+  patterns:
+    - '\btls(Minimum|Maximum)SupportedProtocolVersion\s*=\s*\.TLSv1[23]\b'
+    - '\bsec_protocol_options_set_(min|max)_tls_protocol_version\s*\([^,]+,\s*\.TLSv1[23]\b'
+    - '\btls_protocol_version_t\.TLSv1[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol
