@@ -217,6 +217,9 @@ func tlsSummary(r *tlsprobe.Result) string {
 	if r.Default != "" {
 		fmt.Fprintf(&b, "  a current client gets: %s\n", r.Default)
 	}
+	if r.HTTP3 != nil && r.HTTP3.Group != "" {
+		fmt.Fprintf(&b, "  over HTTP/3 (QUIC): %s\n", r.HTTP3.Group)
+	}
 	if len(r.Chain) > 0 {
 		c := r.Chain[0]
 		key := c.KeyAlg

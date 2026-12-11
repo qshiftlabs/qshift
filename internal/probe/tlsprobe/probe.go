@@ -100,8 +100,12 @@ type Result struct {
 	Backends []Backend `json:"backends,omitempty"`
 	// BackendsMixed is true when some addresses give post-quantum key exchange and others classic
 	BackendsMixed bool `json:"backendsMixed,omitempty"`
-	versions      map[uint16]bool
-	chain         []*x509.Certificate
+	// HTTP3 is the QUIC handshake, made when the HTTPS answer advertises HTTP/3
+	HTTP3 *HTTP3 `json:"http3,omitempty"`
+	// h3Port is the UDP port the Alt-Svc header offers HTTP/3 on
+	h3Port   string
+	versions map[uint16]bool
+	chain    []*x509.Certificate
 	// defaultID is the group a current Go client negotiated
 	defaultID uint16
 	// verified is the chain up to the trusted root, when the chain checks out
@@ -264,6 +268,12 @@ func Probe(addr string, opts Options) (*Result, error) {
 	if len(res.chain) > 0 && opts.StartTLS == "" {
 		detectSoftware(res, addr, opts)
 		detectJWKS(res, addr, opts)
+		if res.h3Port != "" {
+			res.HTTP3 = ProbeHTTP3(net.JoinHostPort(host, res.h3Port), opts)
+			if res.HTTP3.Error != "" {
+				res.Notes = append(res.Notes, "HTTP/3 is advertised (Alt-Svc h3), but the QUIC handshake did not get through: "+res.HTTP3.Error)
+			}
+		}
 	}
 	return res, nil
 }
@@ -474,6 +484,14 @@ func (r *Result) Findings(now time.Time) []model.Finding {
 		}
 		add("tls-backends-mixed", model.LevelCritical, "classic key exchange", "key-agree", "The name resolves to several servers and they differ: "+strings.Join(classic, ", ")+" give current browsers classic key exchange while the others give post-quantum, so some visitors' traffic is not protected",
 			"Update every server behind the name (or every load balancer node) to the same TLS setup with X25519MLKEM768, then check again.")
+	}
+	//browsers move to HTTP/3 after the Alt-Svc header, and the QUIC listener can have its own TLS settings
+	if h := r.HTTP3; h != nil && h.Error == "" && !h.PQ {
+		if def := r.defaultGroup(); def != nil && def.Kind != KindClassic {
+			f := add("tls-http3-classic", model.LevelCritical, h.Group, "key-agree", "Over HTTP/3 (QUIC, UDP "+h.Address+") the server picks "+h.Group+" for a client that offers X25519MLKEM768, while over TCP it picks "+def.Name+": browsers switch to HTTP/3 after the Alt-Svc header, so most of their traffic is not protected",
+				"Give the HTTP/3 (QUIC) listener the same key exchange groups as the TCP one, with X25519MLKEM768 first: QUIC often runs on its own TLS library or settings. Until it can, removing h3 from the Alt-Svc header keeps browsers on TCP.")
+			f.Location.Endpoint = "quic://" + h.Address
+		}
 	}
 	//a browser offers a hybrid group and a classic one; a server that picks the classic one leaves browsers unprotected
 	if def := r.defaultGroup(); def != nil && def.Kind == KindClassic && len(cnsa)+len(pq) > 0 {

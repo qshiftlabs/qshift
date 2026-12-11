@@ -125,6 +125,7 @@ func detectSoftware(res *Result, addr string, opts Options) {
 		return
 	}
 	resp.Body.Close()
+	res.h3Port = altSvcH3(resp.Header.Values("Alt-Svc"), opts.ServerName)
 	if sw := ClassifySoftware(opts.ServerName, resp.Header); sw.Server != "" || sw.Platform != "" {
 		res.Software = &sw
 	}

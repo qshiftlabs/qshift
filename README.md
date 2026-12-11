@@ -51,6 +51,8 @@ qshift probe TARGET...             # live servers: host[:port] or tls://host:por
                                    # mail through STARTTLS: smtp://, imap://, pop3://host[:port] (also host:25, :587, :143, :110)
                                    # postgres://, ldap://, ftp://host[:port] switch to TLS the same way (also :5432, :389, :21);
                                    # ldaps:// and ftps:// start with TLS (636, 990)
+                                   # an HTTPS server that advertises HTTP/3 (Alt-Svc h3) also gets one QUIC handshake,
+                                   # flagged when QUIC picks a classic group while TCP picks a post-quantum one
   --timeout 8s --sni name          # plus the output, --profile and --fail-on flags of scan
   --nmap scan.xml                  # also every open TLS, mail, PostgreSQL, LDAP, FTP and SSH port of an nmap scan (nmap -sV -oX scan.xml ...)
 qshift explain RULE-ID             # what a finding means and how to fix it
