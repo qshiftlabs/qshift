@@ -51,6 +51,8 @@ type Options struct {
 	// OnSkip is told about folders and files that could not be read
 	OnSkip func(rel string, err error)
 	Now    time.Time
+	// OnInventory is told what protects password protected key files (see Inventory); nil skips that
+	OnInventory func([]model.Finding)
 }
 
 // Wanted reports whether a file name is one this scanner reads.
@@ -96,6 +98,11 @@ func ScanFiles(list []walk.File, opts Options) ([]model.Finding, int) {
 		}
 		files++
 		out = append(out, fs...)
+		if opts.OnInventory != nil {
+			if inv := Inventory(f.Rel, content); len(inv) > 0 {
+				opts.OnInventory(inv)
+			}
+		}
 	})
 	return out, files
 }

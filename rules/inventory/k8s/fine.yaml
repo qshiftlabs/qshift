@@ -1,0 +1,25 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-k8s-tls
+language: k8s
+description: TLS 1.2 or 1.3 enabled in a Spring Boot or ingress config
+match:
+  patterns:
+    - '^\s*(enabled-protocols|ssl-protocols)\s*:\s*[^#]*TLSv1\.[23]\b'
+  not_patterns:
+    - '[-!]\s*TLSv1\.[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol
+---
+#the algorithm is the name of the CBOM component that lists the suites
+id: inv-k8s-tls-suites
+language: k8s
+description: TLS cipher suites set in a Spring Boot or ingress config
+match:
+  requires_import: ["ciphers:"]
+  patterns:
+    - '^\s*-\s*[''"]?TLS_[A-Z0-9_]+[''"]?\s*$'
+    - '^\s*(ciphers|ssl-ciphers)\s*:\s*[''"]?[A-Z]'
+finding:
+  algorithm: TLS cipher suites
+  primitive: protocol

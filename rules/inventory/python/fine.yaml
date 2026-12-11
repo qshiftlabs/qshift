@@ -1,0 +1,125 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-py-hashlib
+language: python
+description: SHA-2, SHA-3 or BLAKE2 hash from hashlib
+match:
+  requires_import: ["hashlib"]
+  patterns:
+    - '\bhashlib\.(sha224|sha256|sha384|sha512|sha3_224|sha3_256|sha3_384|sha3_512|shake_128|shake_256|blake2b|blake2s)\b'
+    - '\bhashlib\.new\s*\(\s*[''"](sha224|sha256|sha384|sha512|sha3_224|sha3_256|sha3_384|sha3_512|blake2b|blake2s)'
+  not_patterns:
+    #the hash of an HMAC or a key derivation is listed with it
+    - '\bhmac\.(new|HMAC|digest)\b'
+    - '\bdigest(mod)?\s*='
+    - '\bpbkdf2_hmac\b'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-py-cryptography-hash
+language: python
+description: SHA-2, SHA-3 or BLAKE2 hash with pyca/cryptography (hashes.Hash)
+match:
+  requires_import: ["cryptography.hazmat"]
+  patterns:
+    - '\bhashes\.Hash\s*\(\s*hashes\.(SHA224|SHA256|SHA384|SHA512|SHA512_224|SHA512_256|SHA3_224|SHA3_256|SHA3_384|SHA3_512|BLAKE2b|BLAKE2s)\b'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-py-hmac
+language: python
+description: HMAC from the hmac module or pyca/cryptography
+match:
+  requires_import: ["hmac"]
+  patterns:
+    - '\bhmac\.(new|HMAC|digest)\b'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-py-pbkdf2
+language: python
+description: PBKDF2 key derivation (hashlib, pyca/cryptography, PyCryptodome)
+match:
+  requires_import: ["hashlib", "cryptography.hazmat", "Crypto.Protocol", "Cryptodome.Protocol"]
+  patterns:
+    - '\bhashlib\.pbkdf2_hmac\s*\('
+    - '\bPBKDF2HMAC\s*\('
+    - '(^|[^\w.])PBKDF2\s*\('
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-py-scrypt
+language: python
+description: scrypt key derivation (hashlib, pyca/cryptography, PyCryptodome)
+match:
+  requires_import: ["hashlib", "cryptography.hazmat", "Crypto.Protocol", "Cryptodome.Protocol"]
+  patterns:
+    - '\bhashlib\.scrypt\s*\('
+    - '(^|[^\w.])(Scrypt|scrypt)\s*\('
+finding:
+  algorithm: scrypt
+  primitive: kdf
+---
+id: inv-py-argon2
+language: python
+description: Argon2 password hashing (argon2-cffi, pyca/cryptography)
+match:
+  requires_import: ["argon2", "cryptography.hazmat"]
+  patterns:
+    - '\bPasswordHasher\s*\('
+    - '\bArgon2(id|i|d)\s*\('
+    - '\bargon2\.(hash_password|low_level\.hash_secret)\w*\s*\('
+finding:
+  algorithm: Argon2
+  primitive: kdf
+---
+id: inv-py-hkdf
+language: python
+description: HKDF key derivation with pyca/cryptography
+match:
+  requires_import: ["cryptography.hazmat"]
+  patterns:
+    - '(^|[^\w.])HKDF(Expand)?\s*\('
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-py-aes
+language: python
+description: AES with pyca/cryptography or PyCryptodome
+match:
+  requires_import: ["cryptography.hazmat", "Crypto.Cipher", "Cryptodome.Cipher"]
+  patterns:
+    - '\balgorithms\.AES(128|256)?\s*\('
+    - '(^|[^\w.])AES(GCM|CCM|OCB3|SIV|GCMSIV)\s*[(.]'
+    - '\bAES\.new\s*\('
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-py-chacha20-poly1305
+language: python
+description: ChaCha20-Poly1305 with pyca/cryptography or PyCryptodome
+match:
+  requires_import: ["cryptography.hazmat", "Crypto.Cipher", "Cryptodome.Cipher"]
+  patterns:
+    - '(^|[^\w.])ChaCha20Poly1305\s*[(.]'
+    - '\bChaCha20_Poly1305\.new\s*\('
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-py-tls
+language: python
+description: TLS 1.2 or 1.3 set in the ssl module
+match:
+  requires_import: ["ssl"]
+  patterns:
+    - '\bssl\.PROTOCOL_TLSv1_2\b'
+    - '\bTLSVersion\.TLSv1_[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol

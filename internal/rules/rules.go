@@ -33,6 +33,7 @@ type Rule struct {
 	hasNeedles  bool
 	keySize     *regexp.Regexp
 	level       model.Level
+	inventory   bool
 }
 
 // Match says when a rule fires.
@@ -94,6 +95,9 @@ type Downgrade struct {
 // Level returns the parsed severity.
 func (r *Rule) Level() model.Level { return r.level }
 
+// Inventory reports a rule loaded by LoadInventory.
+func (r *Rule) Inventory() bool { return r.inventory }
+
 // DowngradeFor returns the lowered level and its note when the line matches the downgrade pattern.
 func (r *Rule) DowngradeFor(line string) (model.Level, string, bool) {
 	d := r.Finding.Downgrade
@@ -140,7 +144,12 @@ func (r *Rule) compile() error {
 		return fmt.Errorf("rule %s: finding.algorithm missing", r.ID)
 	}
 	lvl, err := model.ParseLevel(r.Finding.Level)
-	if err != nil {
+	switch {
+	case r.inventory && r.Finding.Level != "":
+		return fmt.Errorf("rule %s: inventory rules have no level", r.ID)
+	case r.inventory:
+		lvl = model.LevelOK
+	case err != nil:
 		return fmt.Errorf("rule %s: %w", r.ID, err)
 	}
 	r.level = lvl
@@ -276,7 +285,14 @@ func (r *Rule) KeySize(text string) int {
 }
 
 // Load reads every .yaml / .yml file in fsys. A file may hold several rules as YAML documents.
-func Load(fsys fs.FS) ([]*Rule, error) {
+func Load(fsys fs.FS) ([]*Rule, error) { return load(fsys, false) }
+
+// LoadInventory reads inventory rules: cryptography that is fine to keep. Their matches are listed in
+// the CBOM only, never as findings, so they have no level, and a group of algorithm names in them
+// ("SHA-2/SHA-3") stands for every name of those families the matched line shows.
+func LoadInventory(fsys fs.FS) ([]*Rule, error) { return load(fsys, true) }
+
+func load(fsys fs.FS, inventory bool) ([]*Rule, error) {
 	var out []*Rule
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -293,7 +309,7 @@ func Load(fsys fs.FS) ([]*Rule, error) {
 		dec := yaml.NewDecoder(bytes.NewReader(data))
 		dec.KnownFields(true)
 		for {
-			var r Rule
+			r := Rule{inventory: inventory}
 			if err := dec.Decode(&r); err != nil {
 				if errors.Is(err, io.EOF) {
 					break

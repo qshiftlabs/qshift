@@ -15,6 +15,8 @@ type scheme struct {
 	// weak: the protection can be broken today (old cipher or a password hash that is fast to guess)
 	weak bool
 	why  string
+	//parts are the cipher and key derivation of a PBES2 scheme by name, for the CBOM inventory (Inventory)
+	parts []string
 }
 
 // snippet is the snippet of a finding about a key protected this way
@@ -75,9 +77,14 @@ func pkcs8Scheme(der []byte) (scheme, bool) {
 	if _, err := asn1.Unmarshal(der, &info); err != nil {
 		return scheme{}, false
 	}
-	oid := info.Algo.Algorithm.String()
+	return algScheme(info.Algo)
+}
+
+// algScheme reads the scheme of a password based encryption algorithm (PKCS#8, PKCS#12 encrypted data)
+func algScheme(algo pkix.AlgorithmIdentifier) (scheme, bool) {
+	oid := algo.Algorithm.String()
 	if n, ok := pbes1[oid]; ok {
-		return scheme{n, true, "an old PKCS#5 v1.5 or PKCS#12 scheme whose cipher (DES, RC2, RC4 or 3DES) is weak today"}, true
+		return scheme{name: n, weak: true, why: "an old PKCS#5 v1.5 or PKCS#12 scheme whose cipher (DES, RC2, RC4 or 3DES) is weak today"}, true
 	}
 	if oid != oidPBES2 {
 		return scheme{}, false
@@ -85,10 +92,10 @@ func pkcs8Scheme(der []byte) (scheme, bool) {
 	var p struct {
 		KDF, Enc pkix.AlgorithmIdentifier
 	}
-	if _, err := asn1.Unmarshal(info.Algo.Parameters.FullBytes, &p); err != nil {
+	if _, err := asn1.Unmarshal(algo.Parameters.FullBytes, &p); err != nil {
 		return scheme{}, false
 	}
-	kdf := ""
+	kdf, part := "", ""
 	switch p.KDF.Algorithm.String() {
 	case oidPBKDF2:
 		var k struct {
@@ -112,9 +119,9 @@ func pkcs8Scheme(der []byte) (scheme, bool) {
 				}
 			}
 		}
-		kdf = fmt.Sprintf("PBKDF2 HMAC-%s, %d rounds", hash, k.Iterations)
+		kdf, part = fmt.Sprintf("PBKDF2 HMAC-%s, %d rounds", hash, k.Iterations), "PBKDF2-"+strings.ReplaceAll(hash, "SHA-", "SHA")
 	case oidScrypt:
-		kdf = "scrypt"
+		kdf, part = "scrypt", "scrypt"
 	default:
 		kdf = "an unknown key derivation"
 	}
@@ -125,6 +132,8 @@ func pkcs8Scheme(der []byte) (scheme, bool) {
 	s := scheme{name: fmt.Sprintf("PBES2 %s, %s", c.name, kdf), weak: c.weak}
 	if c.weak {
 		s.why = c.name + " is too weak a cipher today"
+	} else if part != "" {
+		s.parts = []string{c.name, part}
 	}
 	return s, true
 }
@@ -133,8 +142,8 @@ func pkcs8Scheme(der []byte) (scheme, bool) {
 func pemScheme(dekInfo string) scheme {
 	cipher, _, _ := strings.Cut(dekInfo, ",")
 	cipher = strings.ToUpper(strings.TrimSpace(cipher))
-	return scheme{"traditional PEM encryption, " + cipher + ", key from one MD5 round", true,
-		"the password is turned into the key with a single MD5 round, so passwords are fast to guess"}
+	return scheme{name: "traditional PEM encryption, " + cipher + ", key from one MD5 round", weak: true,
+		why: "the password is turned into the key with a single MD5 round, so passwords are fast to guess"}
 }
 
 // opensshScheme names the cipher of an OpenSSH private key; its bcrypt key derivation is fine

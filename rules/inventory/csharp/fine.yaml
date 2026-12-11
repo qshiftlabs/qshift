@@ -1,0 +1,81 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-cs-hash
+language: csharp
+description: SHA-2 or SHA-3 hash in System.Security.Cryptography
+match:
+  requires_import: ["System.Security.Cryptography"]
+  patterns:
+    - '(^|[^\w.])(SHA256|SHA384|SHA512|SHA3_256|SHA3_384|SHA3_512)\.(Create|HashData|TryHashData|HashDataAsync)\b'
+    - '\bnew\s+(SHA256|SHA384|SHA512)(Managed|CryptoServiceProvider|Cng)\s*\('
+finding:
+  algorithm: SHA-2/SHA-3
+  primitive: hash
+---
+id: inv-cs-hmac
+language: csharp
+description: HMAC in System.Security.Cryptography
+match:
+  requires_import: ["System.Security.Cryptography"]
+  patterns:
+    - '\bnew\s+HMAC(SHA256|SHA384|SHA512|SHA3_256|SHA3_384|SHA3_512|SHA1|MD5)\s*\('
+    - '(^|[^\w.])HMAC(SHA256|SHA384|SHA512|SHA3_256|SHA3_384|SHA3_512|SHA1|MD5)\.(HashData|TryHashData|HashDataAsync|Create)\b'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-cs-pbkdf2
+language: csharp
+description: PBKDF2 (Rfc2898DeriveBytes) in System.Security.Cryptography
+match:
+  requires_import: ["System.Security.Cryptography"]
+  patterns:
+    - '\bRfc2898DeriveBytes\.Pbkdf2\s*\('
+    - '\bnew\s+Rfc2898DeriveBytes\s*\('
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-cs-hkdf
+language: csharp
+description: HKDF in System.Security.Cryptography
+match:
+  requires_import: ["System.Security.Cryptography"]
+  patterns:
+    - '\bHKDF\.(DeriveKey|Extract|Expand)\s*\('
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-cs-aes
+language: csharp
+description: AES in System.Security.Cryptography
+match:
+  requires_import: ["System.Security.Cryptography"]
+  patterns:
+    - '(^|[^\w.])Aes\.Create\s*\('
+    - '\bnew\s+Aes(Gcm|Ccm|Managed|CryptoServiceProvider|Cng)\s*\('
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-cs-chacha20-poly1305
+language: csharp
+description: ChaCha20-Poly1305 in System.Security.Cryptography
+match:
+  requires_import: ["System.Security.Cryptography"]
+  patterns:
+    - '\bnew\s+ChaCha20Poly1305\s*\('
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-cs-tls
+language: csharp
+description: TLS 1.2 or 1.3 set with SslProtocols
+match:
+  requires_import: ["System.Security.Authentication", "System.Net"]
+  patterns:
+    - '\bSslProtocols\.Tls1[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol

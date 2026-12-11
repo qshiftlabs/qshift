@@ -166,6 +166,14 @@ func loadRules(extraDir string) (*rules.Set, error) {
 	return rules.NewSet(groups...)
 }
 
+func loadInventory() (*rules.Set, error) {
+	rs, err := rules.LoadInventory(rulefiles.Inventory)
+	if err != nil {
+		return nil, fmt.Errorf("inventory rules: %w", err)
+	}
+	return rules.NewSet(rs)
+}
+
 func cmdScan(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -183,6 +191,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	writeBaseline := fs.String("write-baseline", "", "write today's findings to this baseline file (then use it with --baseline)")
 	configPath := fs.String("config", "", "config file (default: .qshift.yml or .qshift.yaml in the scanned folder)")
 	noConfig := fs.Bool("no-config", false, "do not read a config file")
+	cbomFindingsOnly := fs.Bool("cbom-findings-only", false, "CBOM: list only the findings, not the cryptography that is fine to keep (AES, SHA-2, TLS 1.3...)")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -298,6 +307,14 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
+	//only a CBOM shows the inventory, so other formats do not scan for it
+	var inventory *rules.Set
+	if (*rf.format == "cbom" || *rf.cbomPath != "") && !*cbomFindingsOnly {
+		if inventory, err = loadInventory(); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+	}
 
 	abs, _ := filepath.Abs(root)
 	if imageRoot != "" {
@@ -380,10 +397,16 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
-	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn})
+	onInventory := func(inv []model.Finding) { res.Inventory = append(res.Inventory, inv...) }
+	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn,
+		Inventory: inventory, OnInventory: onInventory})
 	findings = append(findings, source.ConfigAlgorithms(list, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip})...)
 	source.MarkHybrid(findings, list, onSkip)
-	keyFindings, keyFiles := keyfiles.ScanFiles(list, keyfiles.Options{OnSkip: onSkip})
+	keyOpts := keyfiles.Options{OnSkip: onSkip}
+	if inventory != nil {
+		keyOpts.OnInventory = onInventory
+	}
+	keyFindings, keyFiles := keyfiles.ScanFiles(list, keyOpts)
 	findings = append(findings, keyFindings...)
 	files += keyFiles
 	if !*noDeps {
@@ -412,6 +435,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	source.SortFindings(findings)
+	source.SortFindings(res.Inventory)
 	res.Findings = findings
 	if res.Findings == nil {
 		res.Findings = []model.Finding{}

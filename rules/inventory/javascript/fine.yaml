@@ -1,0 +1,78 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-js-node-hash
+language: javascript
+description: SHA-2, SHA-3 or BLAKE2 hash with Node crypto or WebCrypto
+match:
+  requires_import: ["crypto", "subtle"]
+  patterns:
+    - '\bcreateHash\s*\(\s*[''"](sha224|sha256|sha384|sha512|sha512-224|sha512-256|sha3-224|sha3-256|sha3-384|sha3-512|shake128|shake256|blake2b512|blake2s256)[''"]'
+    - '\bsubtle\.digest\s*\(\s*[''"]SHA-(256|384|512)[''"]'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-js-node-hmac
+language: javascript
+description: HMAC with Node crypto
+match:
+  requires_import: ["crypto"]
+  patterns:
+    - '\bcreateHmac\s*\('
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-js-node-pbkdf2
+language: javascript
+description: PBKDF2 with Node crypto
+match:
+  requires_import: ["crypto"]
+  patterns:
+    - '\bpbkdf2(Sync)?\s*\('
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-js-node-scrypt
+language: javascript
+description: scrypt with Node crypto
+match:
+  requires_import: ["crypto"]
+  patterns:
+    - '\bscrypt(Sync)?\s*\('
+finding:
+  algorithm: scrypt
+  primitive: kdf
+---
+id: inv-js-node-hkdf
+language: javascript
+description: HKDF with Node crypto
+match:
+  requires_import: ["crypto"]
+  patterns:
+    - '\bhkdf(Sync)?\s*\('
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-js-node-cipher
+language: javascript
+description: AES or ChaCha20-Poly1305 with Node crypto
+match:
+  requires_import: ["crypto"]
+  patterns:
+    - '\bcreate(Cipher|Decipher)iv\s*\(\s*[''"`](aes|chacha20)'
+finding:
+  algorithm: AES/ChaCha20-Poly1305
+  primitive: block-cipher
+---
+id: inv-js-tls
+language: javascript
+description: TLS 1.2 or 1.3 set in Node tls or https options
+match:
+  requires_import: ["tls", "https"]
+  patterns:
+    - '\b(minVersion|maxVersion)\s*:\s*[''"]TLSv1\.[23][''"]'
+finding:
+  algorithm: TLS
+  primitive: protocol

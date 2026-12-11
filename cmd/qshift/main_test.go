@@ -70,6 +70,36 @@ func TestScanJSON(t *testing.T) {
 	}
 }
 
+func TestScanCBOMInventory(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"app.py": "import hashlib\nlegacy = hashlib.md5(b).hexdigest()\ncontent = hashlib.sha256(b).hexdigest()\n",
+	})
+	scan := func(args ...string) string {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := run(append([]string{"scan", dir}, args...), &out, &errOut); code != exitOK {
+			t.Fatalf("%v: exit %d: %s", args, code, errOut.String())
+		}
+		return out.String()
+	}
+	if cbom := scan("--format", "cbom"); !strings.Contains(cbom, `"name": "SHA-256"`) || !strings.Contains(cbom, "inv-py-hashlib") || !strings.Contains(cbom, `"name": "MD5"`) {
+		t.Errorf("CBOM lacks the inventory:\n%s", cbom)
+	}
+	if cbom := scan("--format", "cbom", "--cbom-findings-only"); strings.Contains(cbom, "SHA-256") || !strings.Contains(cbom, `"name": "MD5"`) {
+		t.Errorf("--cbom-findings-only:\n%s", cbom)
+	}
+	cbomFile := filepath.Join(t.TempDir(), "out.cdx.json")
+	stamp := regexp.MustCompile(`"(startedAt|finishedAt)": "[^"]*"`)
+	plain := stamp.ReplaceAllString(scan("--format", "json"), "")
+	if withCBOM := stamp.ReplaceAllString(scan("--format", "json", "--cbom", cbomFile), ""); withCBOM != plain || strings.Contains(plain, "SHA-256") {
+		t.Errorf("JSON changes with the inventory:\n%s\n%s", plain, withCBOM)
+	}
+	if b, err := os.ReadFile(cbomFile); err != nil || !strings.Contains(string(b), `"name": "SHA-256"`) {
+		t.Errorf("--cbom file lacks the inventory: %v", err)
+	}
+}
+
 func TestRulesList(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"rules", "list", "--language", "csharp"}, &out, &errOut); code != exitOK {

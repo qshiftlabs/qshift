@@ -52,6 +52,43 @@ func TestLoadErrors(t *testing.T) {
 	}
 }
 
+func TestInventoryRulesLoad(t *testing.T) {
+	inv, err := LoadInventory(rulefiles.Inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtin, err := Load(rulefiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	//one set of both would fail on an id the two share
+	if _, err := NewSet(builtin, inv); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range inv {
+		if !r.Inventory() || r.Level() != "ok" || !strings.HasPrefix(r.ID, "inv-") {
+			t.Errorf("inventory rule %s: inventory %v, level %s", r.ID, r.Inventory(), r.Level())
+		}
+	}
+	for _, r := range builtin {
+		if r.Inventory() {
+			t.Errorf("built-in rule %s loaded as inventory", r.ID)
+		}
+	}
+	//an inventory rule has no level, a detection rule needs one
+	body := "id: x\nlanguage: python\nmatch: {patterns: ['a']}\nfinding: {algorithm: A}\n"
+	if _, err := LoadInventory(fstest.MapFS{"r.yaml": {Data: []byte(body)}}); err != nil {
+		t.Errorf("inventory rule without level: %v", err)
+	}
+	if _, err := Load(fstest.MapFS{"r.yaml": {Data: []byte(body)}}); err == nil {
+		t.Error("detection rule without level: expected an error")
+	}
+	body = "id: x\nlanguage: python\nmatch: {patterns: ['a']}\nfinding: {algorithm: A, level: high}\n"
+	if _, err := LoadInventory(fstest.MapFS{"r.yaml": {Data: []byte(body)}}); err == nil {
+		t.Error("inventory rule with a level: expected an error")
+	}
+}
+
 func TestDuplicateIDs(t *testing.T) {
 	body := "id: x\nlanguage: python\nmatch: {patterns: ['a']}\nfinding: {algorithm: A, level: high}\n"
 	rs, err := Load(fstest.MapFS{"a.yaml": {Data: []byte(body)}, "b.yml": {Data: []byte(body)}})

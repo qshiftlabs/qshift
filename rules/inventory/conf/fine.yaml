@@ -1,0 +1,55 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-conf-tls
+language: conf
+description: TLS 1.2 or 1.3 enabled in a server or library config
+match:
+  patterns:
+    - '^\s*ssl_protocols\s[^;#]*\bTLSv1\.[23]\b'
+    - '(?i)^\s*SSL(Proxy)?Protocol\s[^#]*\+?TLSv1\.[23]\b'
+    - '\bssl-min-ver\s+TLSv1\.[23]\b'
+    - '(?i)^\s*(Min|Max)Protocol\s*=\s*TLSv1\.[23]\s*$'
+    - '(?i)^\s*ssl_min_protocol\s*=\s*TLSv1\.[23]\s*$'
+    - '^\s*(smtpd|smtp|lmtp)_tls_(mandatory_)?protocols\s*=\s*[^#]*TLSv1\.[23]\b'
+    - '(?i)^\s*(server|spring\.[a-z.-]+)\.ssl\.enabled-protocols\s*[=:]\s*[^#]*TLSv1\.[23]\b'
+  not_patterns:
+    #switched off: -TLSv1.3, !TLSv1.2
+    - '[-!]\s*TLSv1\.[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol
+---
+#the algorithm is the name of the CBOM component that lists the suites
+id: inv-conf-tls-suites
+language: conf
+description: TLS cipher suites set in a server or library config
+match:
+  patterns:
+    - '^\s*ssl_ciphers\s+\S'
+    - '(?i)^\s*SSL(Proxy)?CipherSuite\s+\S'
+    - '\bssl-default-(bind|server)-ciphers(uites)?\s+\S'
+    - '(?i)^\s*(CipherString|Ciphersuites)\s*=\s*\S'
+    - '(?i)^\s*(server|spring\.[a-z.-]+)\.ssl\.ciphers\s*[=:]\s*\S'
+finding:
+  algorithm: TLS cipher suites
+  primitive: protocol
+---
+id: inv-conf-ssh-ciphers
+language: conf
+description: AES or ChaCha20-Poly1305 in the OpenSSH Ciphers list
+match:
+  patterns:
+    - '(?i)^\s*Ciphers\s+[+^]?[a-z]'
+finding:
+  algorithm: AES/ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-conf-ipsec
+language: conf
+description: AES, ChaCha20-Poly1305 or HMAC in IPsec proposals (strongSwan, Libreswan)
+match:
+  patterns:
+    - '^\s*(proposals|esp_proposals|ah_proposals)\s*=\s*\S'
+    - '^\s*(ike|esp|phase2alg)\s*=\s*\S'
+finding:
+  algorithm: AES/ChaCha20-Poly1305/HMAC
+  primitive: ae

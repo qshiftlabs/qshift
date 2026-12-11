@@ -1,0 +1,26 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+#a KMS key without a key spec is a symmetric AES-256-GCM key
+id: inv-tf-aws-kms-symmetric
+language: terraform
+description: AWS KMS symmetric key (AES-256-GCM)
+match:
+  patterns:
+    - '^\s*resource\s+"aws_kms_key"\s+"[^"]+"\s*\{'
+    - '\b(customer_master_key_spec|key_spec)\s*=\s*"SYMMETRIC_DEFAULT"'
+  block: true
+  not_patterns:
+    - '\b(customer_master_key_spec|key_spec)\s*=\s*"(RSA|ECC|HMAC|ML_DSA|SM2)'
+    - '\b(customer_master_key_spec|key_spec)\s*=\s*[^"\s]'
+finding:
+  algorithm: AES-256-GCM
+  primitive: ae
+---
+id: inv-tf-gcp-kms-symmetric
+language: terraform
+description: Google Cloud KMS symmetric key (AES-256-GCM)
+match:
+  patterns:
+    - '\balgorithm\s*=\s*"GOOGLE_SYMMETRIC_ENCRYPTION"'
+finding:
+  algorithm: AES-256-GCM
+  primitive: ae

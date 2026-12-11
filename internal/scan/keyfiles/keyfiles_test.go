@@ -364,3 +364,69 @@ func TestEmbedded(t *testing.T) {
 		t.Errorf("a private key in source is left to the secret scanners, got %v", ids(got))
 	}
 }
+
+// explicit wraps DER in the [0] tag of a ContentInfo or SafeBag
+func explicit(der []byte) asn1.RawValue {
+	return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: der}
+}
+
+// pfxFile is a PKCS#12 file of one shrouded key bag, protected by alg, with an HMAC-SHA-256 MAC
+func pfxFile(t *testing.T, alg pkix.AlgorithmIdentifier) []byte {
+	b, _ := pem.Decode(encPKCS8(t, alg))
+	type bag struct {
+		ID    asn1.ObjectIdentifier
+		Value asn1.RawValue
+	}
+	bags := mustDER(t, []bag{{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 12, 10, 1, 2}, explicit(b.Bytes)}})
+	type info struct {
+		Type    asn1.ObjectIdentifier
+		Content asn1.RawValue
+	}
+	data := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 1}
+	safe := mustDER(t, []info{{data, explicit(mustDER(t, bags))}})
+	type digest struct {
+		Algo   pkix.AlgorithmIdentifier
+		Digest []byte
+	}
+	type macData struct {
+		Mac        digest
+		Salt       []byte
+		Iterations int
+	}
+	return mustDER(t, struct {
+		Version  int
+		AuthSafe info
+		MacData  macData
+	}{3, info{data, explicit(mustDER(t, safe))},
+		macData{digest{pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}, Parameters: asn1.NullRawValue}, make([]byte, 32)}, []byte("salt"), 2048}})
+}
+
+func TestInventory(t *testing.T) {
+	names := func(fs []model.Finding) string {
+		var out []string
+		for _, f := range fs {
+			if f.RuleID != "inv-key-protection" || f.Level != model.LevelOK {
+				t.Errorf("%s: %s %s", f.Algorithm, f.RuleID, f.Level)
+			}
+			out = append(out, f.Algorithm+" "+f.Primitive)
+		}
+		return strings.Join(out, ", ")
+	}
+	aes := pbes2Params(t, "2.16.840.1.101.3.4.1.42", "1.2.840.113549.2.9")
+	if got := names(Inventory("app.key", encPKCS8(t, aes))); got != "AES-256-CBC block-cipher, PBKDF2-SHA256 kdf" {
+		t.Errorf("pkcs8: %s", got)
+	}
+	if got := names(Inventory("app.key", encPKCS8(t, pbes2Params(t, "2.16.840.1.101.3.4.1.42", "")))); got != "AES-256-CBC block-cipher, PBKDF2-SHA1 kdf" {
+		t.Errorf("pkcs8 default hash: %s", got)
+	}
+	//a weak scheme is a finding of its own, not inventory
+	if got := names(Inventory("app.key", encPKCS8(t, pbes2Params(t, "1.2.840.113549.3.7", "")))); got != "" {
+		t.Errorf("3des: %s", got)
+	}
+	if got := names(Inventory("client.p12", pfxFile(t, aes))); got != "AES-256-CBC block-cipher, PBKDF2-SHA256 kdf, HMAC-SHA256 mac" {
+		t.Errorf("pkcs12: %s", got)
+	}
+	if got := Inventory("client.p12", []byte("not der")); len(got) != 0 {
+		t.Errorf("not a PKCS#12 file: %v", got)
+	}
+}

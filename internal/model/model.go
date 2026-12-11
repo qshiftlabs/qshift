@@ -161,6 +161,9 @@ type ScanResult struct {
 	Grade     string    `json:"grade,omitempty"`
 	NextSteps []string  `json:"nextSteps,omitempty"`
 	Findings  []Finding `json:"findings"`
+	// Inventory is cryptography that is fine to keep (AES, SHA-2, TLS 1.3...): the CBOM lists it, no
+	// other output shows it, and it is never graded
+	Inventory []Finding `json:"-"`
 	// Endpoints holds what each probed server offers (versions, groups, certificates, SSH algorithms)
 	Endpoints []any `json:"endpoints,omitempty"`
 	// BaselineFile is the baseline the findings were compared with, NewFindings how many it does not list

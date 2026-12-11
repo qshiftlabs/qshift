@@ -1,0 +1,161 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-c-openssl-hash
+language: c
+description: SHA-2, SHA-3 or BLAKE2 hash from OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '\bEVP_(sha224|sha256|sha384|sha512|sha512_224|sha512_256|sha3_224|sha3_256|sha3_384|sha3_512|blake2b512|blake2s256)\s*\('
+    #the getter stored or passed as a function pointer: {"ledger", EVP_sha256}
+    - '\bEVP_(sha224|sha256|sha384|sha512|sha3_224|sha3_256|sha3_384|sha3_512)\s*([,;)}]|$)'
+    - '(^|[^\w.])(SHA224|SHA256|SHA384|SHA512)\s*\('
+    - '\bEVP_MD_fetch\s*\([^)]*"(SHA2-|SHA-?)(224|256|384|512)"'
+    - '\bEVP_MD_fetch\s*\([^)]*"SHA3-(224|256|384|512)"'
+  not_patterns:
+    #the hash of an HMAC or a key derivation is listed with it
+    - '\bHMAC(_Init_ex)?\s*\('
+    - '\bPKCS5_PBKDF2_HMAC\s*\('
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-c-openssl-hmac
+language: c
+description: HMAC from OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '(^|[^\w.])HMAC(_Init_ex)?\s*\('
+    - '\bEVP_MAC_fetch\s*\([^)]*"HMAC"'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-c-openssl-pbkdf2
+language: c
+description: PBKDF2 from OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '\bPKCS5_PBKDF2_HMAC(_SHA1)?\s*\('
+    - '\bEVP_KDF_fetch\s*\([^)]*"PBKDF2"'
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-c-openssl-hkdf
+language: c
+description: HKDF from OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '\bEVP_PKEY_HKDF\b'
+    - '\bEVP_KDF_fetch\s*\([^)]*"HKDF"'
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-c-openssl-aes
+language: c
+description: AES from OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '\bEVP_aes_\w+\s*\('
+    - '\bEVP_aes_\w+\s*([,;)}]|$)'
+    - '\bEVP_CIPHER_fetch\s*\([^)]*"AES-[^"]*"'
+    - '\bAES_(set_encrypt_key|set_decrypt_key|encrypt|decrypt|cbc_encrypt|ecb_encrypt)\s*\('
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-c-openssl-chacha20
+language: c
+description: ChaCha20 or ChaCha20-Poly1305 from OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '\bEVP_chacha20(_poly1305)?\s*([(,;)}]|$)'
+    - '\bEVP_CIPHER_fetch\s*\([^)]*"ChaCha20(-Poly1305)?"'
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-c-openssl-tls
+language: c
+description: TLS 1.2 or 1.3 set in OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '\bTLS1_[23]_VERSION\b'
+finding:
+  algorithm: TLS
+  primitive: protocol
+---
+#the algorithm is the name of the CBOM component that lists the suites
+id: inv-c-openssl-suites
+language: c
+description: TLS cipher suites set in OpenSSL
+match:
+  requires_import: ["openssl/"]
+  patterns:
+    - '\bSSL(_CTX)?_set_(cipher_list|ciphersuites)\s*\(\s*\w+\s*,\s*"'
+finding:
+  algorithm: TLS cipher suites
+  primitive: protocol
+---
+id: inv-c-sodium-aead
+language: c
+description: ChaCha20-Poly1305 or AES-256-GCM from libsodium
+match:
+  requires_import: ["sodium.h"]
+  patterns:
+    - '\bcrypto_aead_(x?chacha20poly1305(_ietf)?|aes256gcm)_(encrypt|decrypt|keygen)\w*\s*\('
+    - '\bcrypto_secretstream_xchacha20poly1305_\w+\s*\('
+finding:
+  algorithm: AES/ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-c-sodium-hash
+language: c
+description: SHA-2 hash from libsodium
+match:
+  requires_import: ["sodium.h"]
+  patterns:
+    - '\bcrypto_hash_sha(256|512)(_init)?\s*\('
+finding:
+  algorithm: SHA-2
+  primitive: hash
+---
+id: inv-c-sodium-blake2b
+language: c
+description: BLAKE2b (crypto_generichash) from libsodium
+match:
+  requires_import: ["sodium.h"]
+  patterns:
+    - '\bcrypto_generichash(_init)?\s*\('
+finding:
+  algorithm: BLAKE2b
+  primitive: hash
+---
+id: inv-c-sodium-hmac
+language: c
+description: HMAC-SHA-2 (crypto_auth) from libsodium
+match:
+  requires_import: ["sodium.h"]
+  patterns:
+    - '\bcrypto_auth(_hmacsha(256|512|512256))?(_init)?\s*\('
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-c-sodium-pwhash
+language: c
+description: Argon2 (crypto_pwhash) from libsodium
+match:
+  requires_import: ["sodium.h"]
+  patterns:
+    - '\bcrypto_pwhash(_str)?\s*\('
+finding:
+  algorithm: Argon2
+  primitive: kdf

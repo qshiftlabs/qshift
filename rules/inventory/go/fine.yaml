@@ -1,0 +1,155 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-go-sha256
+language: go
+description: SHA-256 from crypto/sha256
+match:
+  requires_import: ['"crypto/sha256"']
+  patterns:
+    - '\bsha256\.(New|Sum256)\s*\('
+finding:
+  algorithm: SHA-256
+  primitive: hash
+---
+id: inv-go-sha224
+language: go
+description: SHA-224 from crypto/sha256
+match:
+  requires_import: ['"crypto/sha256"']
+  patterns:
+    - '\bsha256\.(New224|Sum224)\s*\('
+finding:
+  algorithm: SHA-224
+  primitive: hash
+---
+id: inv-go-sha512
+language: go
+description: SHA-512 from crypto/sha512
+match:
+  requires_import: ['"crypto/sha512"']
+  patterns:
+    - '\bsha512\.(New|Sum512)\s*\('
+finding:
+  algorithm: SHA-512
+  primitive: hash
+---
+id: inv-go-sha384
+language: go
+description: SHA-384 from crypto/sha512
+match:
+  requires_import: ['"crypto/sha512"']
+  patterns:
+    - '\bsha512\.(New384|Sum384)\s*\('
+finding:
+  algorithm: SHA-384
+  primitive: hash
+---
+id: inv-go-sha3
+language: go
+description: SHA-3 from crypto/sha3 or golang.org/x/crypto/sha3
+match:
+  requires_import: ['crypto/sha3"']
+  patterns:
+    - '\bsha3\.(New|Sum)(224|256|384|512)\s*\('
+finding:
+  algorithm: SHA-3
+  primitive: hash
+---
+id: inv-go-hmac
+language: go
+description: HMAC from crypto/hmac
+match:
+  requires_import: ['"crypto/hmac"']
+  patterns:
+    - '\bhmac\.New\s*\('
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-go-pbkdf2
+language: go
+description: PBKDF2 from crypto/pbkdf2 or golang.org/x/crypto/pbkdf2
+match:
+  requires_import: ['pbkdf2"']
+  patterns:
+    - '\bpbkdf2\.Key\s*\('
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-go-hkdf
+language: go
+description: HKDF from crypto/hkdf or golang.org/x/crypto/hkdf
+match:
+  requires_import: ['hkdf"']
+  patterns:
+    - '\bhkdf\.(New|Extract|Expand|Key)\s*\('
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-go-scrypt
+language: go
+description: scrypt from golang.org/x/crypto/scrypt
+match:
+  requires_import: ['scrypt"']
+  patterns:
+    - '\bscrypt\.Key\s*\('
+finding:
+  algorithm: scrypt
+  primitive: kdf
+---
+id: inv-go-argon2
+language: go
+description: Argon2 from golang.org/x/crypto/argon2
+match:
+  requires_import: ['argon2"']
+  patterns:
+    - '\bargon2\.(I|ID)Key\s*\('
+finding:
+  algorithm: Argon2
+  primitive: kdf
+---
+id: inv-go-aes
+language: go
+description: AES from crypto/aes
+match:
+  requires_import: ['"crypto/aes"']
+  patterns:
+    - '\baes\.NewCipher\s*\('
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-go-chacha20-poly1305
+language: go
+description: ChaCha20-Poly1305 from golang.org/x/crypto/chacha20poly1305
+match:
+  requires_import: ['chacha20poly1305"']
+  patterns:
+    - '\bchacha20poly1305\.NewX?\s*\('
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-go-tls
+language: go
+description: TLS 1.2 or 1.3 set in crypto/tls
+match:
+  requires_import: ['"crypto/tls"']
+  patterns:
+    - '\btls\.VersionTLS1[23]\b'
+finding:
+  algorithm: TLS
+  primitive: protocol
+---
+#the algorithm is the name of the CBOM component that lists the suites
+id: inv-go-tls-suites
+language: go
+description: TLS cipher suites set in crypto/tls
+match:
+  requires_import: ['"crypto/tls"']
+  patterns:
+    - '\btls\.TLS_[A-Z0-9_]+\b'
+finding:
+  algorithm: TLS cipher suites
+  primitive: protocol

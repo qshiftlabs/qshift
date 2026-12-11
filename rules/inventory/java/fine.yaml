@@ -1,0 +1,121 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-java-digest
+language: java
+description: SHA-2, SHA-3 or BLAKE2 hash with MessageDigest
+match:
+  requires_import: ["java.security"]
+  patterns:
+    - '\bMessageDigest\.getInstance\s*\(\s*"(SHA-?(224|256|384|512)(/(224|256))?|SHA3-(224|256|384|512)|BLAKE2[BS]-\d+)"'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-java-mac
+language: java
+description: HMAC with javax.crypto.Mac
+match:
+  requires_import: ["javax.crypto"]
+  patterns:
+    - '\bMac\.getInstance\s*\(\s*"Hmac[A-Za-z0-9/-]+"'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-java-pbkdf2
+language: java
+description: PBKDF2 key derivation with SecretKeyFactory
+match:
+  requires_import: ["javax.crypto"]
+  patterns:
+    - '\bSecretKeyFactory\.getInstance\s*\(\s*"PBKDF2With[A-Za-z0-9]+"'
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-java-aes
+language: java
+description: AES with the JCA (Cipher, KeyGenerator) or Bouncy Castle
+match:
+  requires_import: ["javax.crypto", "org.bouncycastle"]
+  patterns:
+    - '\b(Cipher|KeyGenerator)\.getInstance\s*\(\s*"AES(_(128|192|256))?(/[A-Za-z0-9]+/[A-Za-z0-9]+)?"'
+    - '\bAES(Fast|Light)?Engine\b'
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-java-chacha20
+language: java
+description: ChaCha20 or ChaCha20-Poly1305 with the JCA
+match:
+  requires_import: ["javax.crypto"]
+  patterns:
+    - '\b(Cipher|KeyGenerator)\.getInstance\s*\(\s*"ChaCha20(-Poly1305)?"'
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+#names kept in a constant, an enum or a map for other classes to pass to getInstance: whole string
+#literals only, so prose that mentions a name is not listed
+id: inv-java-aes-name
+language: java
+description: AES transformation name in a constant, enum or map
+match:
+  setting: true
+  patterns:
+    - '"AES(_(128|192|256))?/[A-Z0-9]+/[A-Za-z0-9]+"'
+  not_patterns:
+    #the getInstance call itself is read by inv-java-aes
+    - '\.getInstance\s*\('
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-java-mac-name
+language: java
+description: JCA HMAC name in a constant, enum or map
+match:
+  setting: true
+  patterns:
+    - '"Hmac(SHA(224|256|384|512)|SHA3-(224|256|384|512))"'
+  not_patterns:
+    - '\.getInstance\s*\('
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-java-pbkdf2-name
+language: java
+description: JCA PBKDF2 name in a constant, enum or map
+match:
+  setting: true
+  patterns:
+    - '"PBKDF2WithHmacSHA(1|224|256|384|512)"'
+  not_patterns:
+    - '\.getInstance\s*\('
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-java-digest-enum
+language: java
+description: SHA-2 or SHA-3 name held in an enum constant
+match:
+  requires_import: ["java.security"]
+  patterns:
+    - '^\s*[A-Z][A-Z0-9_]*\s*\(\s*"(SHA-(224|256|384|512)|SHA3-(224|256|384|512))"\s*\)\s*[,;]'
+finding:
+  algorithm: SHA-2/SHA-3
+  primitive: hash
+---
+id: inv-java-tls
+language: java
+description: TLS 1.2 or 1.3 set with javax.net.ssl
+match:
+  requires_import: ["javax.net.ssl"]
+  patterns:
+    - '\bSSLContext\.getInstance\s*\(\s*"TLSv1\.[23]"'
+    - '\bset(Enabled)?Protocols\s*\(.*"TLSv1\.[23]"'
+finding:
+  algorithm: TLS
+  primitive: protocol

@@ -220,6 +220,9 @@ func Write(w io.Writer, res *model.ScanResult, version string) error {
 	for _, f := range res.Findings {
 		b.finding(f)
 	}
+	for _, f := range res.Inventory {
+		b.listed(f)
+	}
 
 	out := bom{
 		BOMFormat:    "CycloneDX",
@@ -349,14 +352,31 @@ func (b *builder) finding(f model.Finding) {
 	b.occur(ref, occ)
 	b.grade(ref, f.Level, f.RuleID)
 	if suiteRules[f.RuleID] {
-		b.suites(f, occ)
+		b.suites(f, occ, suiteNames(f.Snippet))
 	}
 }
+
+// listed adds what an inventory rule found (model.ScanResult.Inventory): no level, since it is not a finding
+func (b *builder) listed(f model.Finding) {
+	f.Level = ""
+	if f.Algorithm != suitesName {
+		b.finding(f)
+		return
+	}
+	//TLS 1.3 suites have no key exchange in the name, so only the inventory lists them
+	b.suites(f, occurrence{Location: f.Location.Path, Line: f.Location.Line, Context: f.Description},
+		append(suiteNames(f.Snippet), tls13Suite.FindAllString(f.Snippet, -1)...))
+}
+
+// suitesName is the name of the TLS protocol component of a cipher suite list, and the algorithm of the
+// inventory rules that read one
+const suitesName = "TLS cipher suites"
 
 // rules whose line is a TLS cipher suite list: the suites named there also go into a TLS protocol component
 var suiteRules = map[string]bool{"conf-tls-weak-cipher": true, "go-tls-weak-suite": true, "c-openssl-weak-cipher-list": true}
 
 var (
+	tls13Suite   = regexp.MustCompile(`\bTLS_(AES_128_GCM_SHA256|AES_256_GCM_SHA384|CHACHA20_POLY1305_SHA256|AES_128_CCM_SHA256|AES_128_CCM_8_SHA256)\b`)
 	ianaSuite    = regexp.MustCompile(`\bTLS_[A-Z0-9]+(_[A-Z0-9]+)*_WITH_[A-Z0-9_]+\b`)
 	opensslSuite = regexp.MustCompile(`^[A-Z0-9]+(-[A-Z0-9]+)+$`)
 	suiteSplit   = regexp.MustCompile(`[\s:,"';]+`)
@@ -518,13 +538,12 @@ func (b *builder) kex(f model.Finding, occ occurrence) {
 }
 
 // suites adds one TLS protocol component per place, listing the suites that line enables
-func (b *builder) suites(f model.Finding, occ occurrence) {
-	names := suiteNames(f.Snippet)
+func (b *builder) suites(f model.Finding, occ occurrence, names []string) {
 	if len(names) == 0 {
 		return
 	}
 	ref := "crypto/protocol/tls-cipher-suites/" + slug(occ.Location+"-"+strconv.Itoa(occ.Line))
-	b.add(component{Type: "cryptographic-asset", BOMRef: ref, Name: "TLS cipher suites", Crypto: &cryptoProp{AssetType: "protocol", Protocol: &protoProp{Type: "tls"}}})
+	b.add(component{Type: "cryptographic-asset", BOMRef: ref, Name: suitesName, Crypto: &cryptoProp{AssetType: "protocol", Protocol: &protoProp{Type: "tls"}}})
 	p := b.comps[ref].Crypto.Protocol
 	for _, n := range names {
 		if !containsSuite(p.CipherSuites, n) {

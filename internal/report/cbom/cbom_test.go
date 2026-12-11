@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,12 @@ import (
 	"github.com/qshiftlabs/qshift/internal/model"
 	"github.com/qshiftlabs/qshift/internal/probe/sshprobe"
 	"github.com/qshiftlabs/qshift/internal/probe/tlsprobe"
+	"github.com/qshiftlabs/qshift/internal/report/jsonout"
+	"github.com/qshiftlabs/qshift/internal/report/markdown"
+	"github.com/qshiftlabs/qshift/internal/report/sarif"
+	"github.com/qshiftlabs/qshift/internal/report/text"
+	"github.com/qshiftlabs/qshift/internal/rules"
+	rulefiles "github.com/qshiftlabs/qshift/rules"
 )
 
 func schema(t *testing.T, version string) *jsonschema.Schema {
@@ -406,6 +413,123 @@ func TestSigName(t *testing.T) {
 	} {
 		if got := sigName(in); got != want {
 			t.Errorf("sigName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// withInventory is sample() plus what inventory rules list: AES, SHA-2, TLS 1.3 and a suite list
+func withInventory() *model.ScanResult {
+	res := sample()
+	res.Inventory = []model.Finding{
+		{RuleID: "inv-py-aes", Kind: model.KindSource, Location: model.Location{Path: "g.py", Line: 4}, Algorithm: "AES-256-GCM", Primitive: "block-cipher", Level: model.LevelOK},
+		{RuleID: "inv-py-hashlib", Kind: model.KindSource, Location: model.Location{Path: "g.py", Line: 5}, Algorithm: "SHA-256", Primitive: "hash", Level: model.LevelOK},
+		{RuleID: "inv-conf-tls", Kind: model.KindConfig, Location: model.Location{Path: "nginx.conf", Line: 2}, Algorithm: "TLS 1.3", Primitive: "protocol", Level: model.LevelOK},
+		{RuleID: "inv-conf-tls-suites", Kind: model.KindConfig, Location: model.Location{Path: "nginx.conf", Line: 3}, Algorithm: suitesName, Primitive: "protocol", Level: model.LevelOK,
+			Snippet: "ssl_ciphers TLS_AES_256_GCM_SHA384:ECDHE-RSA-AES128-GCM-SHA256;"},
+		//an algorithm a finding names too: one component, the finding's level
+		{RuleID: "inv-test", Kind: model.KindSource, Location: model.Location{Path: "h.py", Line: 2}, Algorithm: "RSA", Primitive: "signature", KeySize: 2048, Level: model.LevelOK},
+	}
+	return res
+}
+
+func TestInventory(t *testing.T) {
+	comps := func(res *model.ScanResult) map[string]outComp {
+		var buf bytes.Buffer
+		if err := Write(&buf, res, "1.6"); err != nil {
+			t.Fatal(err)
+		}
+		var out struct {
+			Components []outComp `json:"components"`
+		}
+		if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]outComp{}
+		for _, c := range out.Components {
+			m[c.BOMRef] = c
+		}
+		return m
+	}
+	plain, listed := comps(sample()), comps(withInventory())
+	for _, ref := range []string{"crypto/algorithm/aes-256-gcm", "crypto/algorithm/sha-256", "crypto/protocol/tls-cipher-suites/nginx.conf-3"} {
+		c, ok := listed[ref]
+		switch {
+		case !ok:
+			t.Errorf("inventory: no %s", ref)
+		case prop(c, "qshift:level") != "":
+			t.Errorf("%s: inventory has a level %s", ref, prop(c, "qshift:level"))
+		case !strings.HasPrefix(prop(c, "qshift:rules"), "inv-"):
+			t.Errorf("%s: rules %q", ref, prop(c, "qshift:rules"))
+		}
+		//--cbom-findings-only leaves Inventory empty: the CBOM of today
+		if _, ok := plain[ref]; ok {
+			t.Errorf("findings only: %s listed", ref)
+		}
+	}
+	//every component of the findings stays as it was; one the inventory also names only gains the place
+	for ref, c := range plain {
+		l := listed[ref]
+		if prop(l, "qshift:level") != prop(c, "qshift:level") || len(l.Evidence.Occurrences) < len(c.Evidence.Occurrences) {
+			t.Errorf("%s changed: level %s/%s", ref, prop(c, "qshift:level"), prop(l, "qshift:level"))
+		}
+	}
+	if tls := listed["crypto/protocol/tls-1.3"]; len(tls.Evidence.Occurrences) != 2 || tls.Evidence.Occurrences[1].Location != "nginx.conf" {
+		t.Errorf("TLS 1.3 of a server and a config: %+v", tls.Evidence.Occurrences)
+	}
+	if rsa := listed["crypto/algorithm/rsa-2048"]; prop(rsa, "qshift:level") != "critical" || len(rsa.Evidence.Occurrences) != len(plain["crypto/algorithm/rsa-2048"].Evidence.Occurrences)+1 {
+		t.Errorf("RSA-2048 with an inventory place: level %s, %d places", prop(rsa, "qshift:level"), len(rsa.Evidence.Occurrences))
+	}
+	var buf bytes.Buffer
+	if err := Write(&buf, withInventory(), "1.6"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `"name": "TLS_AES_256_GCM_SHA384"`) || !strings.Contains(buf.String(), `"name": "ECDHE-RSA-AES128-GCM-SHA256"`) {
+		t.Errorf("suite list:\n%s", buf.String())
+	}
+	for _, v := range Versions {
+		var buf bytes.Buffer
+		if err := Write(&buf, withInventory(), v); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := schema(t, v).Validate(doc); err != nil {
+			t.Fatalf("not valid CycloneDX %s: %v", v, err)
+		}
+	}
+}
+
+// only the CBOM shows the inventory: every other output is the same with it
+func TestInventoryOnlyInCBOM(t *testing.T) {
+	rs, err := rules.Load(rulefiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := rules.NewSet(rs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs := map[string]func(io.Writer, *model.ScanResult) error{
+		"json":     jsonout.Write,
+		"text":     text.Write,
+		"sarif":    func(w io.Writer, r *model.ScanResult) error { return sarif.Write(w, r, set) },
+		"markdown": func(w io.Writer, r *model.ScanResult) error { return markdown.Write(w, r, markdown.Options{}) },
+	}
+	for name, write := range outputs {
+		var a, b bytes.Buffer
+		if err := write(&a, sample()); err != nil {
+			t.Fatal(err)
+		}
+		if err := write(&b, withInventory()); err != nil {
+			t.Fatal(err)
+		}
+		if a.String() != b.String() {
+			t.Errorf("%s differs with the inventory", name)
+		}
+		if strings.Contains(b.String(), "inv-") || strings.Contains(b.String(), "AES-256-GCM") {
+			t.Errorf("%s shows the inventory", name)
 		}
 	}
 }

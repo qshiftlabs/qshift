@@ -399,6 +399,9 @@ type Options struct {
 	OnFile func(language string)
 	// OnWarn is told about suppression comments that name no known rule or give no reason
 	OnWarn func(msg string)
+	// Inventory rules run on the same files; what they match goes to OnInventory, never into the findings
+	Inventory   *rules.Set
+	OnInventory func([]model.Finding)
 }
 
 var utf8BOM = []byte{0xef, 0xbb, 0xbf}
@@ -458,6 +461,11 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 		}
 		findings = append(findings, ScanFile(f.Rel, lang, content, set.ForLanguage(lang))...)
 		findings = append(findings, keyfiles.Embedded(f.Rel, content, time.Now())...)
+		if opts.Inventory != nil && opts.OnInventory != nil {
+			if inv := ScanFile(f.Rel, lang, content, opts.Inventory.ForLanguage(lang)); len(inv) > 0 {
+				opts.OnInventory(inv)
+			}
+		}
 		if opts.OnWarn != nil && bytes.Contains(content, []byte(marker)) {
 			for _, w := range suppressionWarnings(f.Rel, SplitLines(content), set) {
 				opts.OnWarn(w)
@@ -625,6 +633,13 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			if reason, ok := suppression(lines, comments, i, r.ID); ok {
 				f.Suppressed = true
 				f.SuppressReason = reason
+			}
+			if r.Inventory() {
+				for _, name := range inventoryNames(r.Finding.Algorithm, text) {
+					f.Algorithm = name
+					out = append(out, f)
+				}
+				continue
 			}
 			out = append(out, f)
 		}
