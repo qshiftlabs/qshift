@@ -133,7 +133,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: qshiftlabs/qshift@v0.2.37
+      - uses: qshiftlabs/qshift@v0.2.38
         with:
           fail-on: high          # fail on weak crypto; critical also fails on RSA/ECC
 ```
@@ -182,7 +182,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.37
+    uses: qshiftlabs/qshift/.github/workflows/verified-scan.yml@v0.2.38
     secrets:
       upload-key: ${{ secrets.QSHIFT_KEY }}
 ```
@@ -296,7 +296,7 @@ permissions:
   pull-requests: write
 steps:
   - uses: actions/checkout@v5
-  - uses: qshiftlabs/qshift@v0.2.37
+  - uses: qshiftlabs/qshift@v0.2.38
     with:
       fix-pr: true
 ```
@@ -371,7 +371,7 @@ Patterns work as in `.gitignore`: a name without `/` matches at any depth, `**` 
 ```yaml
 repos:
   - repo: https://github.com/qshiftlabs/qshift
-    rev: v0.2.37
+    rev: v0.2.38
     hooks:
       - id: qshift
 ```
