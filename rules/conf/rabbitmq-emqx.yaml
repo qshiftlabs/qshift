@@ -1,0 +1,16 @@
+id: conf-erlang-apps-tls-old
+language: conf
+description: SSL 3.0, TLS 1.0 or TLS 1.1 enabled in a RabbitMQ (rabbitmq.conf) or EMQX (HOCON) config
+match:
+  patterns:
+    #rabbitmq.conf: ssl_options.versions.1 = tlsv1.1, management.ssl.versions.2 = tlsv1
+    - '^\s*[\w.]*\bssl(_options)?\.versions\.\d+\s*=\s*(sslv3|tlsv1|tlsv1\.1)\s*$'
+    #EMQX: ssl.versions = ["tlsv1.3", "tlsv1.2", "tlsv1.1"], versions = [tlsv1.2, tlsv1.1] inside an ssl block
+    - '^\s*[\w.]*\bversions\s*[=:]\s*\[[^\]#]*\b(sslv3|tlsv1|tlsv1\.1)\b[^.]'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Allow TLS 1.2 and 1.3 only: rabbitmq.conf ssl_options.versions.1 = tlsv1.3 and ssl_options.versions.2 = tlsv1.2; EMQX ssl.versions = [\"tlsv1.3\", \"tlsv1.2\"]."

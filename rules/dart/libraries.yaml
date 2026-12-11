@@ -1,0 +1,18 @@
+id: dart-jwt-classic-alg
+language: dart
+description: JWT signed with RSA, ECDSA or EdDSA (dart_jsonwebtoken, jose)
+match:
+  requires_import:
+    - "package:dart_jsonwebtoken"
+    - "package:jose/"
+  patterns:
+    - '\bJWTAlgorithm\.((RS|PS|ES)(256|384|512)K?|EdDSA)\b'
+    - '\b(ECPrivateKey|EdDSAPrivateKey)\(\s*[^)\s]'
+    - '[''"]((RS|PS|ES)(256|384|512)K?|EdDSA)[''"]'
+finding:
+  algorithm: RSA/ECDSA (JWT)
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable signature. CNSA 2.0 replacement: ML-DSA-87."
+  fix: "Keep the algorithm in one setting so it can be switched; JOSE ML-DSA algorithms are still a draft and not in Dart JWT libraries yet. For tokens only your own servers check, HS512 with a 64-byte secret is not quantum-vulnerable."

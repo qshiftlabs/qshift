@@ -22,9 +22,11 @@ var inventoryFamilies = map[string]struct {
 }
 
 var (
-	aesRe     = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])aes[-_/]?(128|192|256)?[-_/]?(gcm|cbc|ctr|ecb|cfb8|cfb|ofb|ccm|xts|siv|ocb)?(?:[^a-z]|$)`)
+	aesRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])aes[-_/]?(128|192|256)?[-_/]?(gcm|cbc|ctr|ecb|cfb8|cfb|ofb|ccm|xts|siv|ocb)?(?:[^a-z]|$)`)
+	//key size named apart: AesGcm.with256bits() (Dart cryptography)
+	aesBitsRe = regexp.MustCompile(`\bwith(128|192|256)bits\b`)
 	aesModeRe = regexp.MustCompile(`\b(?:modes\.|CipherMode\.|MODE_|cipher\.New)(GCM|CBC|CTR|ECB|CFB8|CFB|OFB|CCM|XTS)(?:Encrypter|Decrypter)?\b`)
-	chachaRe  = regexp.MustCompile(`(?i)(x?)chacha20(?:[-_]?(poly1305))?`)
+	chachaRe  = regexp.MustCompile(`(?i)(x?)chacha20(?:[-_.]?(poly1305))?`)
 	sha2Re    = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])sha[-_]?(?:2[-_])?(224|256|384|512(?:[-_/](?:224|256)\b)?)(?:[^0-9]|$)`)
 	sha3Re    = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:sha-?3[-_]?|sha3\.(?:New|Sum))(224|256|384|512)(?:[^0-9]|$)|(?:^|[^a-z0-9])shake[-_]?(128|256)(?:[^0-9]|$)`)
 	blake2Re  = regexp.MustCompile(`(?i)blake2(b|s)`)
@@ -79,11 +81,18 @@ func aesNames(text string) []string {
 	var out []string
 	for _, m := range aesRe.FindAllStringSubmatch(text, -1) {
 		name := "AES"
-		if m[1] != "" {
-			name += "-" + m[1]
+		single := len(aesRe.FindAllStringIndex(text, 2)) == 1
+		bits := m[1]
+		if bits == "" && single {
+			if mb := aesBitsRe.FindStringSubmatch(text); mb != nil {
+				bits = mb[1]
+			}
+		}
+		if bits != "" {
+			name += "-" + bits
 		}
 		mode := strings.ToUpper(m[2])
-		if mode == "" && len(aesRe.FindAllStringIndex(text, 2)) == 1 {
+		if mode == "" && single {
 			if mm := aesModeRe.FindStringSubmatch(text); mm != nil {
 				mode = mm[1]
 			}

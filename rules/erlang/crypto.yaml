@@ -1,0 +1,127 @@
+id: erlang-weak-password-hash
+language: erlang
+description: Password or secret hashed with MD5 or SHA-1 (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.]hash\(\s*:?(md4|md5|sha)\s*,[^)]*(?i:pass|pwd|secret)'
+    - '\berlang[:.]md5\([^)]*(?i:pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash for a secret. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Store passwords with PBKDF2 (crypto:pbkdf2_hmac(sha512, Password, Salt, Iterations, 64)), bcrypt or Argon2."
+---
+id: erlang-weak-hash
+language: erlang
+description: MD5, MD4 or SHA-1 from the crypto module or the erlang:md5 BIFs (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.]hash\(\s*:?(md4|md5|sha|ripemd160)\s*,'
+    - '\bcrypto[:.]hash_init\(\s*:?(md4|md5|sha|ripemd160)\s*\)'
+    - '\berlang[:.]md5(_init)?\('
+  not_patterns:
+    - '\bcrypto[:.]hash\(\s*:?(md4|md5|sha)\s*,[^)]*(?i:pass|pwd|secret)'
+    - '\berlang[:.]md5\([^)]*(?i:pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use crypto:hash(sha384, Data) or crypto:hash(sha512, Data) (Elixir :crypto.hash(:sha384, data)). If it is only a cache key, ETag or revision id, suppress it with a reason (% qshift:ignore erlang-weak-hash etag)."
+---
+id: erlang-rsa
+language: erlang
+description: RSA key generation, signing or encryption with public_key or crypto (Erlang and Elixir)
+match:
+  patterns:
+    - '\bpublic_key[:.]generate_key\(\s*\{\s*:?rsa\s*,'
+    - '\bcrypto[:.](generate_key|sign|verify)\(\s*:?rsa\s*,'
+    - '\bcrypto[:.](public_encrypt|private_decrypt|private_encrypt|public_decrypt)\(\s*:?rsa\s*,'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "OTP 28.1+ with OpenSSL 3.5 has ML-KEM (crypto:encapsulate_key/2 and decapsulate_key/3 with mlkem1024) and ML-DSA (crypto:sign/4 with mldsa87); move key establishment and signatures there."
+  key_size_capture: '\{\s*:?rsa\s*,\s*(\d+)'
+---
+id: erlang-ec-ecx
+language: erlang
+description: EC (ECDSA / ECDH), Ed25519/Ed448 or X25519/X448 with public_key or crypto (Erlang and Elixir)
+match:
+  patterns:
+    - '\bpublic_key[:.]generate_key\(\s*\{\s*:?namedCurve\s*,'
+    - '\bcrypto[:.](generate_key|compute_key|sign|verify)\(\s*:?(ecdh|ecdsa|eddsa|eddh)\s*,'
+finding:
+  algorithm: ECDSA/ECDH/EdDSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "OTP 28.1+ with OpenSSL 3.5 has ML-KEM (crypto:encapsulate_key/2 and decapsulate_key/3 with mlkem1024) and ML-DSA (crypto:sign/4 with mldsa87); move key agreement and signatures there."
+---
+id: erlang-dh-dsa
+language: erlang
+description: DH or DSA with crypto (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.](generate_key|compute_key|sign|verify)\(\s*:?(dh|dss)\s*,'
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. Replace with ML-DSA-87 (signatures) or ML-KEM-1024 (key agreement)."
+  fix: "OTP 28.1+ with OpenSSL 3.5 has ML-KEM (crypto:encapsulate_key/2 and decapsulate_key/3 with mlkem1024) and ML-DSA (crypto:sign/4 with mldsa87); move key agreement and signatures there."
+---
+id: erlang-weak-cipher
+language: erlang
+description: DES, 3DES, RC4, RC2 or Blowfish from the crypto module (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.](crypto_one_time|crypto_init|crypto_dyn_iv_init|block_encrypt|block_decrypt|stream_init)\(\s*:?(des_\w+|des3_\w+|des_ede3\w*|rc4|rc2_cbc|blowfish_\w+|bf_\w+)\s*,'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated cipher. CNSA 2.0 cipher: AES-256."
+  fix: "Use crypto:crypto_one_time_aead(aes_256_gcm, Key, IV, Data, AAD, true)."
+---
+id: erlang-pq-below-cnsa2
+language: erlang
+description: ML-KEM-512/768, ML-DSA-44/65 or a hybrid group below CNSA 2.0 (Erlang and Elixir)
+match:
+  requires_import:
+    - "crypto"
+    - "ssl"
+  patterns:
+    - '\b(mlkem512|mlkem768|mldsa44|mldsa65|x25519mlkem768|secp256r1mlkem768)\b'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: medium
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87)."
+  fix: "Use mlkem1024 / mldsa87 for National Security Systems, and SecP384r1MLKEM1024 for TLS where your OTP version offers it."
+---
+id: erlang-pq-cnsa2
+language: erlang
+description: ML-KEM-1024, ML-DSA-87 or a CNSA 2.0 group (Erlang and Elixir)
+match:
+  requires_import:
+    - "crypto"
+    - "ssl"
+  patterns:
+    - '\b(mlkem1024|mldsa87|secp384r1mlkem1024)\b'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: medium
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

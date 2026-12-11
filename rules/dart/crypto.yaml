@@ -1,0 +1,122 @@
+id: dart-weak-password-hash
+language: dart
+description: Password hashed with MD5 or SHA-1 (package:crypto, cryptography, pointycastle)
+match:
+  requires_import:
+    - "package:crypto/"
+    - "package:cryptography"
+    - "package:pointycastle"
+  patterns:
+    - '\b(md5|sha1)\.convert\([^)]*(?i:pass|pwd|secret)'
+    - '\b(Sha1|MD5Digest|SHA1Digest)\(\s*\)[^;]*(?i:pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1 (password)
+  primitive: hash
+  level: high
+  confidence: medium
+  cnsa2: "Broken for passwords today: fast unsalted hashes are cracked by brute force. Not a quantum issue, a current one."
+  fix: "Hash passwords with Argon2id or PBKDF2 (cryptography: Argon2id or Pbkdf2 with Hmac.sha256 and 600000 iterations; pointycastle: KeyDerivator('SHA-256/HMAC/PBKDF2'))."
+---
+id: dart-weak-hash
+language: dart
+description: MD5 or SHA-1 hash or HMAC (package:crypto, cryptography, pointycastle, webcrypto)
+match:
+  requires_import:
+    - "package:crypto/"
+    - "package:cryptography"
+    - "package:pointycastle"
+    - "package:webcrypto"
+  patterns:
+    - '\b(md5|sha1)\.(convert|startChunkedConversion|bind)\('
+    - '\bHmac\(\s*(md5|sha1)\s*,'
+    - '\b(Sha1|Md5)\(\s*\)'
+    - '\bHmac\.sha1\('
+    - '\b(MD2Digest|MD4Digest|MD5Digest|SHA1Digest|RIPEMD128Digest|RIPEMD160Digest)\('
+    - '\b(Digest|Mac|Signer|KeyDerivator)\(\s*[''"](MD2|MD4|MD5|SHA-1|RIPEMD-128|RIPEMD-160)[/''"]'
+    - '\bHash\.sha1\b'
+  not_patterns:
+    - '^\s*factory\s'
+    - '\b(md5|sha1)\.convert\([^)]*(?i:pass|pwd|secret)'
+    - '\b(Sha1|MD5Digest|SHA1Digest)\(\s*\)[^;]*(?i:pass|pwd|secret)'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 hash: SHA-384 or SHA-512."
+  fix: "Use sha384 or sha512 (package:crypto), Sha512() (cryptography) or Digest('SHA-512') (pointycastle). For a file checksum or cache key that is not a security check, add // qshift:ignore dart-weak-hash checksum."
+---
+id: dart-rsa
+language: dart
+description: RSA keys, signatures or encryption (pointycastle, cryptography, webcrypto, encrypt, basic_utils)
+match:
+  requires_import:
+    - "package:pointycastle"
+    - "package:cryptography"
+    - "package:webcrypto"
+    - "package:encrypt/"
+    - "package:basic_utils"
+  patterns:
+    - '\b(RSAKeyGenerator|RSAKeyGeneratorParameters|RSAEngine|RSASigner)\('
+    - '\b(Signer|AsymmetricBlockCipher|KeyGenerator|KeyDerivator)\(\s*[''"]([\w-]+/)?RSA\b'
+    - '\b(RsaPss|RsaSsaPkcs1v15)\('
+    - '\b(RsaPss|RsaOaep|RsassaPkcs1V15|RsaSsaPkcs1V15)(Private|Public)Key\.(generateKey|import\w+)\('
+    - '\bRSA\(\s*(publicKey|privateKey)\s*:'
+    - '\bCryptoUtils\.generateRSAKeyPair\('
+  not_patterns:
+    - '^\s*factory\s'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "pointycastle, cryptography and webcrypto have no ML-KEM or ML-DSA yet: list this key in the migration plan and plan the move through a native library (FFI) or the platform, keeping RSA keys at 3072 bits or more until then."
+  key_size_capture: '(?:RSAKeyGeneratorParameters\([^,]+,\s*|generateKey\(\s*|keySize\s*:\s*)(\d{3,5})'
+---
+id: dart-ec-ecx
+language: dart
+description: ECDSA, ECDH, Ed25519 or X25519 keys (pointycastle, cryptography, webcrypto, basic_utils, ed25519_edwards)
+match:
+  requires_import:
+    - "package:pointycastle"
+    - "package:cryptography"
+    - "package:webcrypto"
+    - "package:basic_utils"
+    - "package:ed25519_edwards"
+  patterns:
+    - '\b(ECKeyGenerator|ECDHBasicAgreement|ECDSASigner)\('
+    - '\bECDomainParameters\(\s*[''"]'
+    - '\bECCurve_\w+\('
+    - '\b(Signer|KeyGenerator)\(\s*[''"]([\w-]+/)?(DET-)?(ECDSA|EC)[/''"]'
+    - '\b(Ecdsa|Ecdh)\.p(256|384|521)\('
+    - '\b(Ed25519|X25519)\(\s*\)'
+    - '\b(Ecdsa|Ecdh)(Private|Public)Key\.(generateKey|import\w+)\('
+    - '\bCryptoUtils\.generateEcKeyPair\('
+    - '(?:^|[^.\w])(generateKey\(\s*\)|newKeyFromSeed\()'
+  not_patterns:
+    - '^\s*factory\s'
+finding:
+  algorithm: ECDSA/ECDH/EdDSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "pointycastle, cryptography and webcrypto have no ML-KEM or ML-DSA yet: list this key in the migration plan and plan the move through a native library (FFI) or the platform; for TLS, let the server side offer hybrid ML-KEM key exchange."
+---
+id: dart-weak-cipher
+language: dart
+description: DES, 3DES, RC4, RC2 or Blowfish (pointycastle)
+match:
+  requires_import:
+    - "package:pointycastle"
+  patterns:
+    - '\b(DESedeEngine|DESEngine|RC4Engine|RC2Engine|BlowfishEngine)\('
+    - '\b(BlockCipher|StreamCipher|PaddedBlockCipher)\(\s*[''"](DESede|DES|RC4|RC2|Blowfish)\b'
+finding:
+  algorithm: DES/3DES/RC4/Blowfish
+  primitive: block-cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 cipher: AES-256."
+  fix: "Use AES-256-GCM: GCMBlockCipher(AESEngine()) with a 32-byte key (pointycastle), or AesGcm.with256bits() (cryptography)."

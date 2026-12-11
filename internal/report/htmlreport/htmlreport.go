@@ -368,7 +368,7 @@ func certLine(c certs.Info) string {
 func scope(res *model.ScanResult) []string {
 	var what []string
 	if res.FilesScanned > 0 {
-		what = append(what, fmt.Sprintf("%d %s in %s (source code in Python, JavaScript/TypeScript, Java/Kotlin, Go, C#, C/C++, Rust, PHP, Ruby and Swift, key generation commands in scripts, Dockerfiles and CI workflows, Kubernetes manifests, server config files, dependency manifests and lock files, and certificate and key files)", res.FilesScanned, plural(res.FilesScanned, "file", "files"), res.Root))
+		what = append(what, fmt.Sprintf("%d %s in %s (source code in Python, JavaScript/TypeScript, Java/Kotlin, Go, C#, C/C++, Rust, PHP, Ruby, Swift, Erlang, Elixir and Dart, key generation commands in scripts, Dockerfiles and CI workflows, Kubernetes manifests, server config files, dependency manifests and lock files, and certificate and key files)", res.FilesScanned, plural(res.FilesScanned, "file", "files"), res.Root))
 	}
 	if n := len(res.Endpoints); n > 0 {
 		what = append(what, fmt.Sprintf("%d live %s", n, plural(n, "server", "servers")))

@@ -9,7 +9,7 @@
 # imports: names the code imports the library by, when they differ from names (Python modules, Java and
 #          C# namespaces, PHP namespaces, C header folders); used to tell whether the code uses it.
 #
-# Ecosystems: pypi, npm, maven, nuget, golang, cargo, composer, conan, vcpkg, and the installed packages
+# Ecosystems: pypi, npm, maven, nuget, golang, cargo, composer, conan, vcpkg, hex (Erlang and Elixir), pub (Dart and Flutter), and the installed packages
 # of a Linux system (container images): deb (dpkg) and apk (Alpine).
 
 - id: dep-pypi-cryptography
@@ -241,3 +241,21 @@
   problem: "liboqs is not recommended for production by its authors."
   cnsa2: "Fine for prototypes. For production prefer OpenSSL 3.5+ or wolfSSL 5.7.4+."
   fix: "Use OpenSSL 3.5+ (EVP ML-KEM and ML-DSA) for production code."
+
+- id: dep-pub-classic-only
+  ecosystems: [pub]
+  names: [pointycastle, cryptography, cryptography_flutter, webcrypto, encrypt, dart_jsonwebtoken, ed25519_edwards]
+  imports: ["package:pointycastle/", "package:cryptography/", "package:cryptography_flutter/", "package:webcrypto/", "package:encrypt/", "package:dart_jsonwebtoken/", "package:ed25519_edwards/"]
+  level: info
+  problem: "This library has only classic public-key algorithms (RSA, ECC, X25519/Ed25519), no ML-KEM or ML-DSA."
+  cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87; no maintained Dart package offers them yet."
+  fix: "List the keys it makes in the migration plan; plan ML-KEM and ML-DSA through a native library (FFI) or the platform, and let the server side offer hybrid ML-KEM in TLS."
+
+- id: dep-hex-classic-only
+  ecosystems: [hex]
+  names: [jose, joken, jwt, enacl, libsecp256k1, ex_secp256k1, curvy]
+  imports: ["jose_", "JOSE.", "Joken", "jwt:", "enacl:", "libsecp256k1:", "ExSecp256k1", "Curvy"]
+  level: info
+  problem: "This library has only classic algorithms (RSA, ECC, X25519/Ed25519, secp256k1), no post-quantum replacement."
+  cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87 in another library."
+  fix: "OTP 28.1+ with OpenSSL 3.5 has ML-KEM (crypto:encapsulate_key/2 with mlkem1024) and ML-DSA (crypto:sign/4 with mldsa87) in the crypto module."

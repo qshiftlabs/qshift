@@ -28,11 +28,11 @@ func TestScanExitCodes(t *testing.T) {
 	if code := run([]string{"scan", corpus}, &out, &errOut); code != exitOK {
 		t.Fatalf("plain scan exit %d: %s", code, errOut.String())
 	}
-	if !strings.Contains(out.String(), "CRITICAL") || !strings.Contains(out.String(), "SUPPRESSED (3)") {
+	if !strings.Contains(out.String(), "CRITICAL") || !strings.Contains(out.String(), "SUPPRESSED (5)") {
 		t.Errorf("text output:\n%s", out.String())
 	}
 	//the summary line uses the words of the website, not the level ids
-	if !regexp.MustCompile(`\d+ quantum-vulnerable, \d+ weak today, \d+ below profile, \d+ notes?, \d+ ready, 3 ignored`).MatchString(out.String()) ||
+	if !regexp.MustCompile(`\d+ quantum-vulnerable, \d+ weak today, \d+ below profile, \d+ notes?, \d+ ready, 5 ignored`).MatchString(out.String()) ||
 		strings.Contains(out.String(), " critical, ") {
 		t.Errorf("summary line:\n%s", out.String())
 	}
@@ -65,7 +65,7 @@ func TestScanJSON(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.FilesScanned != 64 || len(res.Findings) != 265 {
+	if res.FilesScanned != 67 || len(res.Findings) != 292 {
 		t.Errorf("files %d, findings %d", res.FilesScanned, len(res.Findings))
 	}
 }

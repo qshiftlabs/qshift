@@ -29,6 +29,9 @@ var usageLangs = map[string]struct {
 	"composer": {[]string{".php"}, `(?:^|[\s\\(])(?:%s)\\`},
 	"conan":    {cExts, `(?m)^[ \t]*#[ \t]*include[ \t]*[<"](?:%s)[/.]`},
 	"vcpkg":    {cExts, `(?m)^[ \t]*#[ \t]*include[ \t]*[<"](?:%s)[/.]`},
+	//Erlang calls a module (jose_jwk:sign), Elixir aliases or calls one (JOSE.JWK, Joken.Signer)
+	"hex": {[]string{".erl", ".hrl", ".ex", ".exs"}, `(?:^|[^\w.:])(?:%s)`},
+	"pub": {[]string{".dart"}, `(?:%s)`},
 }
 
 var cExts = []string{".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".m", ".mm"}

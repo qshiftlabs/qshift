@@ -181,6 +181,18 @@ func parserFor(rel string) parser {
 		return parseConanPy
 	case lower == "vcpkg.json":
 		return parseVcpkg
+	case lower == "mix.lock":
+		return parseMixLock
+	case lower == "rebar.lock":
+		return parseRebarLock
+	case lower == "mix.exs":
+		return parseMixExs
+	case lower == "rebar.config":
+		return parseRebarConfig
+	case lower == "pubspec.lock":
+		return parsePubspecLock
+	case lower == "pubspec.yaml":
+		return parsePubspecYAML
 	}
 	return nil
 }
@@ -427,7 +439,7 @@ func normName(eco, name string) string {
 // purl builds a package URL for exact versions (and without version for ranges)
 func purl(d dep) string {
 	typ := map[string]string{"pypi": "pypi", "npm": "npm", "maven": "maven", "nuget": "nuget", "golang": "golang",
-		"cargo": "cargo", "composer": "composer", "conan": "conan"}[d.eco]
+		"cargo": "cargo", "composer": "composer", "conan": "conan", "hex": "hex", "pub": "pub"}[d.eco]
 	if typ == "" {
 		return ""
 	}

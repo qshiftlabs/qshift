@@ -1,0 +1,35 @@
+id: erlang-insecure-random-secret
+language: erlang
+description: Key, token, password or IV made with rand, random or Enum.random (Erlang and Elixir)
+match:
+  patterns:
+    - '{{secret}}\s*=[^=>][^%#]*?(?:\b(?:rand|random)[:.](?:uniform|bytes)\b|\bEnum\.(?:random|shuffle|take_random)\b)'
+    - '\b(?:Token|Secret|Password|Passwd|Pwd|Otp|Csrf|Iv)\w*\s*=[^=>][^%]*?\b(?:rand|random)[:.](?:uniform|bytes)\b'
+  not_patterns:
+    - '{{not_secret}}'
+    - '\bstrong_rand_bytes\b'
+finding:
+  algorithm: Non-cryptographic RNG
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, passwords and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use crypto:strong_rand_bytes(32) (Elixir :crypto.strong_rand_bytes(32)).'
+---
+id: erlang-insecure-random-nonce
+language: erlang
+description: Salt or nonce made with rand, random or Enum.random (Erlang and Elixir)
+match:
+  patterns:
+    - '{{nonce}}\s*=[^=>][^%#]*?(?:\b(?:rand|random)[:.](?:uniform|bytes)\b|\bEnum\.(?:random|shuffle|take_random)\b)'
+    - '\b(?:Salt|Nonce)\w*\s*=[^=>][^%]*?\b(?:rand|random)[:.](?:uniform|bytes)\b'
+  not_patterns:
+    - '{{not_secret}}'
+    - '\bstrong_rand_bytes\b'
+finding:
+  algorithm: Non-cryptographic RNG
+  primitive: drbg
+  level: info
+  confidence: low
+  cnsa2: 'A salt or nonce from a predictable generator is fine when it only has to be unique (a request id, a cache key). When it must be unpredictable (a nonce in a signature, a cipher or a login flow, a salt that protects passwords), use a secure generator.'
+  fix: 'Use crypto:strong_rand_bytes(32) (Elixir :crypto.strong_rand_bytes(32)).'

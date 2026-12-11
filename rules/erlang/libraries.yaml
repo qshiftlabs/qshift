@@ -1,0 +1,21 @@
+id: erlang-jwt-classic-alg
+language: erlang
+description: JWT signed with RSA, ECDSA or EdDSA (jose, Joken, jwtf and friends; Erlang and Elixir)
+match:
+  requires_import:
+    - "jose"
+    - "JOSE"
+    - "Joken"
+    - "jwt"
+    - "JWT"
+    - "jws"
+  patterns:
+    - '(<<)?"((RS|PS|ES)(256|384|512)K?|EdDSA|Ed25519)"(>>)?'
+    - '\b(jose_jwk[:.]|JOSE\.JWK\.)generate_key\(\s*\{\s*:?(rsa|ec|okp)\b'
+finding:
+  algorithm: RSA/ECDSA (JWT)
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable signature. JOSE ML-DSA algorithms are still being standardized; plan ML-DSA-87."
+  fix: "Keep the algorithm configurable and tokens short-lived; switch to ML-DSA when your JWT library supports it."

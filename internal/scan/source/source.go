@@ -85,16 +85,17 @@ var extLang = map[string]string{
 	".psm1": "shell",
 	".tf":   "terraform",
 	".sol":  "solidity",
+	//Erlang and Elixir call the same OTP modules (crypto, public_key, ssl), so they share one rule set
+	".erl":  "erlang",
+	".hrl":  "erlang",
+	".ex":   "erlang",
+	".exs":  "erlang",
+	".dart": "dart",
 }
 
 // otherLang names code files of languages without rules, so a scan can say what it could not read.
 // Only extensions that are clearly program code; .m (Objective-C or MATLAB) and .v (Verilog or V) are left out.
 var otherLang = map[string]string{
-	".dart":  "Dart",
-	".ex":    "Elixir",
-	".exs":   "Elixir",
-	".erl":   "Erlang",
-	".hrl":   "Erlang",
 	".lua":   "Lua",
 	".pl":    "Perl",
 	".pm":    "Perl",
@@ -166,7 +167,8 @@ var (
 var langNames = map[string]string{
 	"python": "Python", "csharp": "C#", "javascript": "JavaScript", "java": "Java", "go": "Go", "c": "C/C++",
 	"rust": "Rust", "php": "PHP", "ruby": "Ruby", "swift": "Swift", ConfLanguage: "Server config", K8sLanguage: "Kubernetes",
-	ShellLanguage: "Shell", "terraform": "Terraform", "solidity": "Solidity",
+	ShellLanguage: "Shell", "terraform": "Terraform", "solidity": "Solidity", "erlang": "Erlang",
+	"dart": "Dart",
 }
 
 // DisplayLanguage names the language of a scanned file: TypeScript and Kotlin apart from the rule
@@ -181,6 +183,8 @@ func DisplayLanguage(rel, lang string) string {
 		return "Java properties"
 	case ".ps1", ".psm1":
 		return "PowerShell"
+	case ".ex", ".exs":
+		return "Elixir"
 	}
 	if lang == ShellLanguage {
 		name := strings.ToLower(path.Base(rel))
@@ -288,6 +292,23 @@ var lineComment = map[string][]string{
 	ShellLanguage: {"#"},
 	"terraform":   {"#", "//", "/*"},
 	"solidity":    {"//", "/*"},
+	"erlang":      {"%"},
+	"dart":        {"//", "/*"},
+	//Elixir files take the erlang rules but comment with #; % starts a map there (%{...}), iex> lines are doc examples
+	elixirComments: {"#", "iex>", "...>"},
+}
+
+// elixirComments is the comment key of Elixir files, which share the erlang rule language
+const elixirComments = "elixir"
+
+// commentKey is the lineComment key of a file: its rule language, except for Elixir files
+func commentKey(rel, lang string) string {
+	if lang == "erlang" {
+		if ext := strings.ToLower(path.Ext(rel)); ext == ".ex" || ext == ".exs" {
+			return elixirComments
+		}
+	}
+	return lang
 }
 
 // C preprocessor lines that only test or name symbols (#ifdef CALG_DES, #include <openssl/md5.h>); #define stays code.
@@ -297,11 +318,16 @@ var preprocessorRe = regexp.MustCompile(`^#\s*(if|ifdef|ifndef|elif|elifdef|elif
 var directivePrefix = map[string]string{"go": "//go:"}
 
 // Generated or bundled files skipped by name suffix.
-var ignoreSuffixes = []string{".min.js", ".d.ts", ".pb.go", "_generated.go", ".designer.cs", ".g.cs", ".pb.h", ".pb.cc"}
+var ignoreSuffixes = []string{".min.js", ".d.ts", ".pb.go", "_generated.go", ".designer.cs", ".g.cs", ".pb.h", ".pb.cc",
+	//Dart code generators (json_serializable, freezed, mockito, protobuf, auto_route)
+	".g.dart", ".freezed.dart", ".mocks.dart", ".pb.dart", ".gr.dart"}
 
 // Test files by naming convention, skipped with the default ignores.
 var testFileSuffixes = []string{
 	"_test.go", "_test.py", "_test.c", "_test.cc", "_test.cpp", "_unittest.cc", "_unittest.cpp", "_tests.cpp", "_spec.rb", "_test.rb",
+	//Common Test suites, EUnit modules and ExUnit files
+	"_suite.erl", "_tests.erl", "_test.erl", "_test.exs",
+	"_test.dart",
 }
 
 // Test class suffixes matched case-sensitively: FooTest.java is a test, Latest.java and Init.java are not.
@@ -493,7 +519,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	//constants and parameters are only followed in files that import a crypto API
 	if imports && constLangs[lang] {
 		lines = SplitLines(content)
-		comments = commentLines(lang, lines)
+		comments = commentLines(commentKey(rel, lang), lines)
 		//key sizes are read from the lines with the constants put in, and parameters followed there
 		sizeLines = lines
 		var used map[int]bool
@@ -534,7 +560,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	}
 	if lines == nil {
 		lines = SplitLines(content)
-		comments = commentLines(lang, lines)
+		comments = commentLines(commentKey(rel, lang), lines)
 		sizeLines = lines
 	}
 

@@ -1,0 +1,85 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-dart-hash
+language: dart
+description: SHA-2, SHA-3 or BLAKE2 hash (package:crypto, cryptography, pointycastle, webcrypto)
+match:
+  requires_import:
+    - "package:crypto/"
+    - "package:cryptography"
+    - "package:pointycastle"
+    - "package:webcrypto"
+  patterns:
+    - '\bsha(224|256|384|512)\.(convert|startChunkedConversion|bind)\('
+    - '\b(Sha(224|256|384|512)|Sha3_(224|256|384|512)|Blake2b|Blake2s)\(\s*\)'
+    - '\b(SHA(224|256|384|512)Digest|SHA3Digest|Blake2bDigest)\('
+    - '\bDigest\(\s*[''"](SHA-(224|256|384|512)|SHA3-(224|256|384|512)|Blake2b)[''"]'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-dart-hmac
+language: dart
+description: HMAC with SHA-2 (package:crypto, cryptography, pointycastle, webcrypto)
+match:
+  requires_import:
+    - "package:crypto/"
+    - "package:cryptography"
+    - "package:pointycastle"
+    - "package:webcrypto"
+  patterns:
+    - '\bHmac\(\s*sha(224|256|384|512)\s*,'
+    - '\bHmac\.sha(224|256|384|512)\('
+    - '\bMac\(\s*[''"]SHA-(224|256|384|512)/HMAC[''"]'
+    - '\bHmacSecretKey\.(generateKey|importRawKey)\([^)]*Hash\.sha(256|384|512)'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-dart-pbkdf2
+language: dart
+description: PBKDF2 (cryptography, pointycastle, webcrypto)
+match:
+  requires_import:
+    - "package:cryptography"
+    - "package:pointycastle"
+    - "package:webcrypto"
+  patterns:
+    - '\bPbkdf2\(\s*macAlgorithm\s*:\s*Hmac\.sha(256|384|512)'
+    - '\bKeyDerivator\(\s*[''"]SHA-(256|384|512)/HMAC/PBKDF2[''"]'
+    - '\bPbkdf2SecretKey\.importRawKey\('
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-dart-aes
+language: dart
+description: AES (cryptography, pointycastle, webcrypto, encrypt)
+match:
+  requires_import:
+    - "package:cryptography"
+    - "package:pointycastle"
+    - "package:webcrypto"
+    - "package:encrypt/"
+  patterns:
+    - '\bAes(Gcm|Cbc|Ctr)\.with(128|192|256)bits\('
+    - '\bAes(Gcm|Cbc|Ctr)SecretKey\.(generateKey|importRawKey)\('
+    - '\b(BlockCipher|PaddedBlockCipher|StreamCipher|AEADCipher)\(\s*[''"]AES/(GCM|CBC|CTR|SIC)'
+    - '\bGCMBlockCipher\(\s*AESEngine\(\)'
+    - '\bAES\(\s*\w+\s*,\s*mode\s*:\s*AESMode\.(gcm|cbc|ctr|sic)\b'
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-dart-chacha20-poly1305
+language: dart
+description: ChaCha20-Poly1305 or XChaCha20-Poly1305 (cryptography, pointycastle)
+match:
+  requires_import:
+    - "package:cryptography"
+    - "package:pointycastle"
+  patterns:
+    - '\bX?[Cc]hacha20\.poly1305Aead\('
+    - '\bChaCha20Poly1305\('
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae

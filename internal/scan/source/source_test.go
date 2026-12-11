@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 64 {
-		t.Errorf("files scanned = %d, want 64", files)
+	if files != 67 {
+		t.Errorf("files scanned = %d, want 67", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -126,6 +126,33 @@ func TestCorpus(t *testing.T) {
 		"csharp/Vulnerable.cs:15 cs-rsa 1024",
 		"csharp/Vulnerable.cs:17 cs-mlkem-below-1024",
 		"csharp/Vulnerable.cs:18 cs-mlkem-1024",
+		"dart/vulnerable.dart:6 dart-weak-hash",
+		"dart/vulnerable.dart:7 dart-weak-password-hash",
+		"dart/vulnerable.dart:10 dart-rsa 2048",
+		"dart/vulnerable.dart:14 dart-ec-ecx",
+		"dart/vulnerable.dart:15 dart-weak-cipher",
+		"dart/vulnerable.dart:16 dart-insecure-random-secret",
+		"dart/vulnerable.dart:19 dart-weak-hash suppressed",
+		"erlang/auth.ex:7 erlang-weak-hash",
+		"erlang/auth.ex:8 erlang-rsa 3072",
+		"erlang/auth.ex:9 erlang-jwt-classic-alg",
+		"erlang/auth.ex:10 erlang-tls12-cap",
+		"erlang/auth.ex:12 erlang-insecure-random-secret",
+		"erlang/vulnerable.erl:6 erlang-weak-hash",
+		"erlang/vulnerable.erl:7 erlang-weak-hash",
+		"erlang/vulnerable.erl:8 erlang-weak-hash",
+		"erlang/vulnerable.erl:10 erlang-rsa 2048",
+		"erlang/vulnerable.erl:11 erlang-ec-ecx",
+		"erlang/vulnerable.erl:12 erlang-ec-ecx",
+		"erlang/vulnerable.erl:13 erlang-dh-dsa",
+		"erlang/vulnerable.erl:14 erlang-weak-cipher",
+		"erlang/vulnerable.erl:15 erlang-tls-old",
+		"erlang/vulnerable.erl:15 erlang-tls12-cap",
+		"erlang/vulnerable.erl:16 erlang-tls12-cap",
+		"erlang/vulnerable.erl:18 erlang-groups-no-pq",
+		"erlang/vulnerable.erl:19 erlang-pq-cnsa2",
+		"erlang/vulnerable.erl:20 erlang-insecure-random-secret",
+		"erlang/vulnerable.erl:21 erlang-weak-hash suppressed",
 		"go/vulnerable.go:1 go-godebug-pq-off",
 		"go/vulnerable.go:16 go-rsa 2048",
 		"go/vulnerable.go:17 go-ecdsa",
@@ -409,10 +436,11 @@ func TestDefaultIgnores(t *testing.T) {
 
 func TestIsTestFile(t *testing.T) {
 	yes := []string{"tls_test.go", "test_crypto.py", "crypto_test.py", "conftest.py", "auth.test.ts", "auth.spec.js", "KeyTest.java", "KeyTests.java", "KeyIT.java", "CryptoTests.cs", "rsa_test.c", "ssl_unittest.cc", "kem_tests.cpp",
-		"KeyTest.kt", "SigningTests.swift", "key_spec.rb", "test_key.rb", "gen-test-certs.sh", "test.sh", "run_tests.sh", "test-cmd.sh"}
+		"KeyTest.kt", "SigningTests.swift", "key_spec.rb", "test_key.rb", "gen-test-certs.sh", "test.sh", "run_tests.sh", "test-cmd.sh",
+		"rabbit_ssl_SUITE.erl", "couch_hash_tests.erl", "auth_test.exs"}
 	no := []string{"tls.go", "testing.py", "attest.py", "latest.js", "Contest.cs", "protest.go", "latest.c", "attest.cpp",
 		"Init.java", "SecurityAudit.java", "Toolkit.java", "Latest.java", "Attest.kt", "Contests.cs", "Requests.swift",
-		"attest.sh", "latest.sh", "contest.bash", "gen-certs.sh"}
+		"attest.sh", "latest.sh", "contest.bash", "gen-certs.sh", "couch_hash.erl", "auth.ex", "test_helper.exs"}
 	for _, n := range yes {
 		if !IsTestFile(n) {
 			t.Errorf("%s should be a test file", n)
@@ -485,6 +513,10 @@ func TestLanguageOf(t *testing.T) {
 		"bastion/sshd_config_pq":             ConfLanguage,
 		"etc/ssh/ssh_config.hardened":        ConfLanguage,
 		"docs/sshd_config.md":                "",
+		"src/couch/src/couch_hash.erl":       "erlang",
+		"include/couch_db.hrl":               "erlang",
+		"lib/plug/crypto.ex":                 "erlang",
+		"config/runtime.exs":                 "erlang",
 	}
 	for rel, want := range cases {
 		if got := LanguageOf(rel); got != want {
@@ -615,6 +647,35 @@ func TestEveryRuleHasACase(t *testing.T) {
 }
 
 var ruleCases = []ruleCase{
+	{"dart jwt rs256", "a.dart", "dart", "import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';\nfinal t = jwt.sign(key, algorithm: JWTAlgorithm.RS256);\nfinal h = jwt.sign(SecretKey('s'), algorithm: JWTAlgorithm.HS512);\n", []string{"dart-jwt-classic-alg"}, model.LevelCritical},
+	{"dart salt from Random", "a.dart", "dart", "import 'dart:math';\nfinal salt = List<int>.generate(16, (_) => Random().nextInt(256));\nfinal nonce = List<int>.generate(16, (_) => Random.secure().nextInt(256));\n", []string{"dart-insecure-random-nonce"}, model.LevelInfo},
+	{"dart secure random and plain ids", "a.dart", "dart", "import 'dart:math';\nfinal token = List<int>.generate(32, (_) => Random.secure().nextInt(256));\nfinal pick = Random().nextInt(10);\nfinal tokenLength = Random().nextInt(8);\n", nil, ""},
+	{"dart cryptography classic", "a.dart", "dart", "import 'package:cryptography/cryptography.dart';\nfinal algo = Ed25519();\nfinal ec = Ecdsa.p256(Sha256());\nfinal rsa = RsaPss(Sha256());\nfinal h = Hmac.sha1();\nfinal ok = AesGcm.with256bits();\n", []string{"dart-ec-ecx", "dart-ec-ecx", "dart-rsa", "dart-weak-hash"}, ""},
+	{"dart webcrypto", "a.dart", "dart", "import 'package:webcrypto/webcrypto.dart';\nfinal k = await RsaPssPrivateKey.generateKey(4096, BigInt.from(65537), Hash.sha256);\nfinal e = await EcdhPrivateKey.generateKey(EllipticCurve.p384);\nfinal d = await Hash.sha1.digestBytes(data);\n", []string{"dart-rsa", "dart-ec-ecx", "dart-weak-hash"}, ""},
+	{"dart encrypt rsa and aes", "a.dart", "dart", "import 'package:encrypt/encrypt.dart';\nfinal e = Encrypter(RSA(publicKey: pub, privateKey: priv));\nfinal a = Encrypter(AES(key, mode: AESMode.gcm));\n", []string{"dart-rsa"}, model.LevelCritical},
+	{"dart pointycastle registry names", "a.dart", "dart", "import 'package:pointycastle/pointycastle.dart';\nfinal s = Signer('SHA-256/RSA');\nfinal d = Digest('SHA-1');\nfinal c = BlockCipher('DESede/CBC');\nfinal ok = Digest('SHA-512');\nfinal ec = Signer('SHA-256/ECDSA');\n", []string{"dart-rsa", "dart-weak-hash", "dart-weak-cipher", "dart-ec-ecx"}, ""},
+	{"dart factory definitions and comments", "a.dart", "dart", "import 'package:cryptography/cryptography.dart';\n  factory Ecdsa.p256(HashAlgorithm h) {\n  factory Sha1() => Cryptography.instance.sha1();\n/// final algo = Ed25519();\n/*\nfinal x = X25519();\n*/\n", nil, ""},
+	{"dart no import no finding", "a.dart", "dart", "final digest = md5.convert(bytes);\nfinal k = RSAKeyGenerator();\n", nil, ""},
+	{"dart ed25519_edwards", "a.dart", "dart", "import 'package:ed25519_edwards/ed25519_edwards.dart';\nfinal kp = generateKey();\nfinal other = keys.generateKey();\n", []string{"dart-ec-ecx"}, model.LevelCritical},
+	{"rabbitmq conf tls 1.1", "rabbitmq.conf", "conf", "ssl_options.versions.1 = tlsv1.2\nssl_options.versions.2 = tlsv1.1\nmanagement.ssl.versions.1 = tlsv1.3\n# ssl_options.versions.3 = tlsv1\n", []string{"conf-erlang-apps-tls-old"}, model.LevelHigh},
+	{"emqx hocon tls 1.1", "emqx.conf", "conf", "listeners.ssl.default {\n  ssl_options.versions = [\"tlsv1.3\", \"tlsv1.2\", \"tlsv1.1\"]\n}\nlisteners.wss.default.ssl_options.versions = [\"tlsv1.3\", \"tlsv1.2\"]\ndtls.versions = [\"dtlsv1.2\", \"dtlsv1\"]\n", []string{"conf-erlang-apps-tls-old"}, model.LevelHigh},
+	{"erlang sha1 password", "a.erl", "erlang", "Hash = crypto:hash(sha, <<ClearPassword/binary, Salt/binary>>),\n", []string{"erlang-weak-password-hash"}, model.LevelHigh},
+	{"erlang pq below", "a.erl", "erlang", "{Pub, _} = crypto:generate_key(mlkem768, []),\n", []string{"erlang-pq-below-cnsa2"}, model.LevelMedium},
+	{"erlang mldsa87", "a.erl", "erlang", "Sig = crypto:sign(mldsa87, none, Msg, Key),\n", []string{"erlang-pq-cnsa2"}, model.LevelOK},
+	{"erlang salt rand", "a.erl", "erlang", "Salt = rand:bytes(16),\n", []string{"erlang-insecure-random-nonce"}, model.LevelInfo},
+	{"elixir nonce enum random", "a.ex", "erlang", "nonce = Enum.random(1..1000)\n", []string{"erlang-insecure-random-nonce"}, model.LevelInfo},
+	{"erlang strong rand", "a.erl", "erlang", "Token = crypto:strong_rand_bytes(32),\nSalt = p1_rand:bytes(16),\n", nil, ""},
+	{"erlang sha256 and hmac sha1", "a.erl", "erlang", "H = crypto:hash(sha256, D),\nM = crypto:mac(hmac, sha, K, D),\nC = crypto:hash_init(sha512),\n", nil, ""},
+	{"erlang hash_init md5", "a.erl", "erlang", "Ctx = crypto:hash_init(md5),\n", []string{"erlang-weak-hash"}, model.LevelHigh},
+	{"erlang tls 1.3 only and 1.3 first", "a.erl", "erlang", "A = [{versions, ['tlsv1.3']}],\nB = [{versions, ['tlsv1.3', 'tlsv1.2']}],\n", nil, ""},
+	{"elixir tls 1.3 list", "a.ex", "erlang", "opts = [versions: [:\"tlsv1.3\", :\"tlsv1.2\"]]\n", nil, ""},
+	{"elixir tls 1.1", "a.ex", "erlang", "opts = [versions: [:\"tlsv1.1\", :\"tlsv1.2\", :\"tlsv1.3\"]]\n", []string{"erlang-tls-old"}, model.LevelHigh},
+	{"erlang groups with mlkem", "a.erl", "erlang", "ssl:connect(H, P, [{supported_groups, [x25519mlkem768, x25519]}]),\n", []string{"erlang-pq-below-cnsa2"}, ""},
+	{"elixir map and comment lines", "a.ex", "erlang", "# crypto: :crypto.hash(:md5, x)\n%{alg: :crypto.hash(:sha256, x)}\n", nil, ""},
+	{"erlang comment and record", "a.erl", "erlang", "%% erlang:md5(X)\n#state{hash = crypto:hash(sha384, X)}\n", nil, ""},
+	{"erlang crypto sign rsa", "a.erl", "erlang", "S = crypto:sign(rsa, sha256, Msg, Key),\n", []string{"erlang-rsa"}, model.LevelCritical},
+	{"erlang jose generate ec", "a.erl", "erlang", "JWK = jose_jwk:generate_key({ec, <<\"P-256\">>}),\n", []string{"erlang-jwt-classic-alg"}, model.LevelCritical},
+	{"erlang jwt alg binary", "a.erl", "erlang", "-define(ALGS, [<<\"HS256\">>, <<\"ES256\">>]).\n%% uses jwt\n", []string{"erlang-jwt-classic-alg"}, model.LevelCritical},
 	{"haproxy small dh", "haproxy.cfg", "conf", "global\n    tune.ssl.default-dh-param 1024\n    tune.ssl.default-dh-param 2048\n", []string{"conf-tls-dh-param-small"}, model.LevelHigh},
 	{"spring properties tls 1.1", "application.properties", "conf", "server.ssl.enabled-protocols=TLSv1.1,TLSv1.2\nserver.ssl.enabled-protocols=TLSv1.2,TLSv1.3\n", []string{"conf-spring-tls-old"}, model.LevelHigh},
 	{"spring yaml tls 1.1", "application.yml", "k8s", "server:\n  ssl:\n    enabled-protocols: TLSv1.1,TLSv1.2\n---\nserver:\n  ssl:\n    enabled-protocols: [TLSv1.2, TLSv1.3]\n", []string{"k8s-spring-tls-old"}, model.LevelHigh},

@@ -23,8 +23,8 @@ func coverageProject(t *testing.T, other bool) string {
 		"vendor/github.com/a/b/c.go":  "package b\n",
 	}
 	if other {
-		files["app/lib/main.dart"] = "import 'package:pointycastle/pointycastle.dart';\n"
-		files["app/lib/util.dart"] = "void main() {}\n"
+		files["app/lib/Main.pm"] = "use Crypt::OpenSSL::RSA;\n"
+		files["app/lib/Util.pm"] = "package Util;\n"
 		files["scripts/init.lua"] = "print(1)\n"
 	}
 	for name, content := range files {
@@ -57,11 +57,11 @@ func TestScanCoverage(t *testing.T) {
 	if c == nil {
 		t.Fatal("no coverage")
 	}
-	//main.go, main_test.go, README.md and the three Dart and Lua files; node_modules and vendor are not listed
+	//main.go, main_test.go, README.md and the three Perl and Lua files; node_modules and vendor are not listed
 	if c.FilesFound != 6 || c.FilesAnalyzed != res.FilesScanned || !c.Partial || c.TestFiles != 1 || c.NotRead != 0 {
 		t.Errorf("coverage %+v", c)
 	}
-	want := []model.CoverageCount{{Name: "Dart", Count: 2}, {Name: "Lua", Count: 1}}
+	want := []model.CoverageCount{{Name: "Perl", Count: 2}, {Name: "Lua", Count: 1}}
 	if len(c.NotAnalyzed) != 2 || c.NotAnalyzed[0] != want[0] || c.NotAnalyzed[1] != want[1] {
 		t.Errorf("not analyzed %+v", c.NotAnalyzed)
 	}
@@ -69,14 +69,14 @@ func TestScanCoverage(t *testing.T) {
 		t.Errorf("skipped folders %+v", c.SkippedFolders)
 	}
 	lines := c.Lines()
-	if len(lines) != 3 || lines[1] != "3 code files not analyzed, no rules for the language yet: Dart (2), Lua" ||
+	if len(lines) != 3 || lines[1] != "3 code files not analyzed, no rules for the language yet: Perl (2), Lua" ||
 		!strings.Contains(lines[2], "folders node_modules/ (2), vendor/, 1 test file") {
 		t.Errorf("lines %q", lines)
 	}
-	if len(res.NextSteps) == 0 || !strings.HasPrefix(res.NextSteps[0], "Most code here is in Dart, which qshift has no rules for yet: the grade covers only the 1 file") {
+	if len(res.NextSteps) == 0 || !strings.HasPrefix(res.NextSteps[0], "Most code here is in Perl, which qshift has no rules for yet: the grade covers only the 1 file") {
 		t.Errorf("next steps %q", res.NextSteps)
 	}
-	for file, want := range map[string]string{sarifFile: `"coverage": {`, cbomFile: `"aggregate": "incomplete"`, mdFile: "Dart (2), Lua", htmlFile: "Not covered"} {
+	for file, want := range map[string]string{sarifFile: `"coverage": {`, cbomFile: `"aggregate": "incomplete"`, mdFile: "Perl (2), Lua", htmlFile: "Not covered"} {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)

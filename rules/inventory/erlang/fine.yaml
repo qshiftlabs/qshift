@@ -1,0 +1,60 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-erlang-hash
+language: erlang
+description: SHA-2, SHA-3 or BLAKE2 hash from the crypto module (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.]hash(_init)?\(\s*:?(sha224|sha256|sha384|sha512|sha3_224|sha3_256|sha3_384|sha3_512|blake2b|blake2s)\b'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-erlang-hmac
+language: erlang
+description: HMAC from the crypto module (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.]mac(_init)?\(\s*:?hmac\s*,'
+finding:
+  algorithm: HMAC
+  primitive: mac
+---
+id: inv-erlang-pbkdf2
+language: erlang
+description: PBKDF2 from the crypto module (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.]pbkdf2_hmac\('
+finding:
+  algorithm: PBKDF2
+  primitive: kdf
+---
+id: inv-erlang-aes
+language: erlang
+description: AES from the crypto module (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.](crypto_one_time|crypto_one_time_aead|crypto_init|crypto_dyn_iv_init)\(\s*:?aes_\w+'
+finding:
+  algorithm: AES
+  primitive: block-cipher
+---
+id: inv-erlang-chacha20-poly1305
+language: erlang
+description: ChaCha20-Poly1305 from the crypto module (Erlang and Elixir)
+match:
+  patterns:
+    - '\bcrypto[:.](crypto_one_time_aead|crypto_init)\(\s*:?chacha20_poly1305\b'
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: ae
+---
+id: inv-erlang-tls
+language: erlang
+description: TLS 1.2 or TLS 1.3 in the versions option of ssl (Erlang and Elixir)
+match:
+  patterns:
+    - '\bversions\b''?\s*(,|:|=>)\s*\[[^\]]*tlsv1\.[23]'
+finding:
+  algorithm: TLS
+  primitive: protocol

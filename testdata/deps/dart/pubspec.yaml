@@ -1,0 +1,15 @@
+name: demo_app
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  pointycastle: ^3.9.1
+  # encrypt: ^5.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  cryptography: 2.7.0

@@ -1,0 +1,39 @@
+id: dart-insecure-random-secret
+language: dart
+description: Key, token, password or IV made with dart:math Random() instead of Random.secure()
+match:
+  requires_import:
+    - "dart:math"
+  patterns:
+    - '{{secret}}\s*=[^=>;][^;]*?\bRandom\(\s*\d*\s*\)'
+    - '{{secret}}\s*=[^=>;][^;]*?\b(_?rand(om)?|_?rng)\.next(Int|Double)\('
+  not_patterns:
+    - '{{not_secret}}'
+    - '\bRandom\.secure\('
+finding:
+  algorithm: Non-cryptographic RNG
+  primitive: drbg
+  level: high
+  confidence: medium
+  cnsa2: 'Keys, tokens, passwords and IVs need a cryptographically secure random generator. This one is predictable: whoever sees a few outputs or guesses the seed can work out the value, whatever algorithm uses it later.'
+  fix: 'Use Random.secure() from dart:math (or SecureRandom from pointycastle seeded from it).'
+---
+id: dart-insecure-random-nonce
+language: dart
+description: Salt or nonce made with dart:math Random() instead of Random.secure()
+match:
+  requires_import:
+    - "dart:math"
+  patterns:
+    - '{{nonce}}\s*=[^=>;][^;]*?\bRandom\(\s*\d*\s*\)'
+    - '{{nonce}}\s*=[^=>;][^;]*?\b(_?rand(om)?|_?rng)\.next(Int|Double)\('
+  not_patterns:
+    - '{{not_secret}}'
+    - '\bRandom\.secure\('
+finding:
+  algorithm: Non-cryptographic RNG
+  primitive: drbg
+  level: info
+  confidence: low
+  cnsa2: 'A salt or nonce from a predictable generator is fine when it only has to be unique (a request id, a cache key). When it must be unpredictable (a nonce in a signature, a cipher or a login flow, a salt that protects passwords), use a secure generator.'
+  fix: 'Use Random.secure() from dart:math.'

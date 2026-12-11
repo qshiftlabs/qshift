@@ -32,8 +32,8 @@ func TestScanCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 21 {
-		t.Errorf("read %d files, want 21", n)
+	if n != 27 {
+		t.Errorf("read %d files, want 27", n)
 	}
 	var got []string
 	for _, f := range fs {
@@ -46,9 +46,16 @@ func TestScanCorpus(t *testing.T) {
 		"cpp2/vcpkg.json:4 dep-c-openssl-ok ok",
 		"cpp2/vcpkg.json:5 dep-c-libsodium info",
 		"cpp2/vcpkg.json:9 dep-c-wolfssl medium",
+		"dart/pubspec.lock:17 dep-pub-classic-only info",
+		"dart/pubspec.yaml:15 dep-pub-classic-only info",
 		"dotnet/App.csproj:3 dep-nuget-bouncycastle medium",
 		"dotnet/App.csproj:4 dep-nuget-bouncycastle-old medium",
 		"dotnet/legacy/packages.config:3 dep-nuget-bouncycastle-old medium",
+		"elixir/mix.lock:3 dep-hex-classic-only info",
+		"elixir/mix.lock:4 dep-hex-classic-only info",
+		"erlang/rebar.config:5 dep-hex-classic-only info",
+		"erlang/rebar.config:6 dep-hex-classic-only info",
+		"erlang2/rebar.lock:3 dep-hex-classic-only info",
 		"go/go.mod:3 go-mod-pq-tls-off medium",
 		"go/go.mod:7 go-godebug-pq-off critical",
 		"go/go.mod:10 dep-go-circl medium",

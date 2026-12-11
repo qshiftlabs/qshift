@@ -24,6 +24,12 @@ func inventorySet(t *testing.T) *rules.Set {
 
 // inventoryCases want "rule-id algorithm" per listed item, in order
 var inventoryCases = []ruleCase{
+	{"dart crypto", "a.dart", "dart", "import 'package:crypto/crypto.dart';\nimport 'package:cryptography/cryptography.dart';\nfinal h = sha256.convert(d);\nfinal m = Hmac(sha512, key);\nfinal p = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 600000, bits: 256);\nfinal a = AesGcm.with256bits();\nfinal c = Chacha20.poly1305Aead();\nfinal w = md5.convert(d);\n",
+		[]string{"inv-dart-hash SHA-256", "inv-dart-hmac HMAC-SHA512", "inv-dart-hmac HMAC-SHA256", "inv-dart-pbkdf2 PBKDF2-SHA256", "inv-dart-aes AES-256-GCM", "inv-dart-chacha20-poly1305 ChaCha20-Poly1305"}, ""},
+	{"erlang crypto", "a.erl", "erlang", "H = crypto:hash(sha256, D),\nS = crypto:hash(sha3_512, D),\nM = crypto:mac(hmac, sha512, K, D),\nP = crypto:pbkdf2_hmac(sha256, Pw, Salt, 600000, 32),\nC = crypto:crypto_one_time_aead(aes_256_gcm, K, IV, D, A, true),\nX = crypto:crypto_one_time_aead(chacha20_poly1305, K, IV, D, A, true),\nO = [{versions, ['tlsv1.3', 'tlsv1.2']}],\nW = crypto:hash(md5, D),\n",
+		[]string{"inv-erlang-hash SHA-256", "inv-erlang-hash SHA3-512", "inv-erlang-hmac HMAC-SHA512", "inv-erlang-pbkdf2 PBKDF2-SHA256", "inv-erlang-aes AES-256-GCM", "inv-erlang-chacha20-poly1305 ChaCha20-Poly1305", "inv-erlang-tls TLS 1.3", "inv-erlang-tls TLS 1.2"}, ""},
+	{"elixir crypto", "a.ex", "erlang", "# :crypto.hash(:sha256, x)\nd = :crypto.hash(:sha384, x)\nopts = [versions: [:\"tlsv1.3\"]]\n",
+		[]string{"inv-erlang-hash SHA-384", "inv-erlang-tls TLS 1.3"}, ""},
 	{"py hashlib", "a.py", "python", "import hashlib\nd = hashlib.sha256(b).hexdigest()\ns = hashlib.sha3_256(b)\nt = {\"default\": hashlib.sha512}\nb2 = hashlib.blake2b(b)\n",
 		[]string{"inv-py-hashlib SHA-256", "inv-py-hashlib SHA3-256", "inv-py-hashlib SHA-512", "inv-py-hashlib BLAKE2b"}, ""},
 	{"py hash of hmac is the hmac", "a.py", "python", "import hashlib, hmac\nt = hmac.new(k, m, hashlib.sha256).digest()\nu = hmac.new(k, m, digestmod=\"sha1\")\n",
