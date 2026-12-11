@@ -380,7 +380,7 @@ Without pre-commit, put `qshift scan --staged --fail-on high` in `.git/hooks/pre
 
 ## AI coding tools (MCP)
 
-`qshift mcp` is a Model Context Protocol server on stdin and stdout, so an AI coding tool can scan the project it works on, explain a finding, check a server and look up deadlines. Tools: `scan` (a folder, one file or a saved container image; profile, test code, staged files), `explain` (a rule id), `probe` (up to 20 live servers) and `deadlines` (post-quantum dates of governments, standards bodies and vendors, each with its source; also `qshift deadlines` on the command line). It writes no files (an image is unpacked to a temporary folder that is removed after the scan) and runs on your computer; nothing goes to us. Add it in the MCP settings of your tool:
+`qshift mcp` is a Model Context Protocol server on stdin and stdout, so an AI coding tool can scan the project it works on, explain a finding, check a server and look up deadlines. Tools: `scan` (a folder, one file or a saved container image; profile, test code, staged files), `explain` (a rule id), `probe` (up to 20 live servers) and `deadlines` (post-quantum dates of governments, standards bodies and vendors, each with its source; also `qshift deadlines` on the command line). Each tool declares an output schema and returns its result twice: as text for the model to read and as typed JSON (`structuredContent`: grade, counts by level and up to 100 findings with rule id, file and line for `scan` and `probe`). It writes no files (an image is unpacked to a temporary folder that is removed after the scan) and runs on your computer; nothing goes to us. Add it in the MCP settings of your tool:
 
 ```json
 {"mcpServers": {"qshift": {"command": "qshift", "args": ["mcp"]}}}
