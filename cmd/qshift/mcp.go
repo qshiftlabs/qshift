@@ -11,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/qshiftlabs/qshift/deadlines"
+	"github.com/qshiftlabs/qshift/internal/model"
 )
 
 // maxToolText caps the text one tool call returns, so a big scan does not fill the model's context
@@ -18,6 +21,9 @@ const maxToolText = 60000
 
 // maxProbeTargets keeps one probe call to a size that answers within a minute or two
 const maxProbeTargets = 20
+
+// maxToolFindings caps the findings listed in a tool's structured result; the counts cover all
+const maxToolFindings = 100
 
 // toolRunner runs one tool call; tests swap it
 var toolRunner func(args []string, stdout, stderr io.Writer) int
@@ -43,11 +49,12 @@ type mcpError struct {
 }
 
 type mcpTool struct {
-	Name        string         `json:"name"`
-	Title       string         `json:"title,omitempty"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
-	Annotations map[string]any `json:"annotations,omitempty"`
+	Name         string         `json:"name"`
+	Title        string         `json:"title,omitempty"`
+	Description  string         `json:"description"`
+	InputSchema  map[string]any `json:"inputSchema"`
+	OutputSchema map[string]any `json:"outputSchema,omitempty"`
+	Annotations  map[string]any `json:"annotations,omitempty"`
 }
 
 func strProp(desc string) map[string]any {
@@ -56,6 +63,47 @@ func strProp(desc string) map[string]any {
 
 var profileProp = map[string]any{"type": "string", "enum": []string{"cnsa2", "nist", "eu"},
 	"description": "grading profile: cnsa2 (NSA CNSA 2.0, default), nist (NIST IR 8547) or eu (ECCG ACM 3.0)"}
+
+func intProp(desc string) map[string]any {
+	return map[string]any{"type": "integer", "description": desc}
+}
+
+func object(props map[string]any, required ...string) map[string]any {
+	o := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		o["required"] = required
+	}
+	return o
+}
+
+var levels = []string{"critical", "high", "medium", "info", "ok"}
+
+// findingsSchema is the structured result of scan and probe
+var findingsSchema = object(map[string]any{
+	"grade":        strProp("A+ to F; missing when nothing could be graded"),
+	"profile":      strProp("grading profile used: cnsa2, nist or eu"),
+	"filesScanned": intProp("files read (scan only)"),
+	"counts": object(map[string]any{
+		"critical": intProp("quantum-vulnerable"),
+		"high":     intProp("weak today"),
+		"medium":   intProp("below the profile"),
+		"info":     intProp("notes"),
+		"ok":       intProp("ready"),
+	}, levels...),
+	"findingsTotal": intProp("findings in all, suppressed ones left out"),
+	"truncated":     map[string]any{"type": "boolean", "description": "true when findings lists only the first part"},
+	"findings": map[string]any{"type": "array", "description": "the findings, at most 100; explain gives the details of a ruleId",
+		"items": object(map[string]any{
+			"ruleId":    strProp("rule id, for the explain tool"),
+			"level":     map[string]any{"type": "string", "enum": levels},
+			"algorithm": strProp("algorithm found, e.g. RSA or MD5"),
+			"keySize":   intProp("key size in bits, when known"),
+			"path":      strProp("file, relative to the scanned folder"),
+			"line":      intProp("line in the file"),
+			"endpoint":  strProp("server, for probe findings"),
+			"waitingOn": strProp("why the fix waits on others (a library, a standard), when it does"),
+		}, "ruleId", "level", "algorithm")},
+}, "counts", "findingsTotal", "truncated", "findings")
 
 var mcpTools = []mcpTool{
 	{
@@ -71,7 +119,8 @@ var mcpTools = []mcpTool{
 			"tests":   map[string]any{"type": "boolean", "description": "also show findings in test and example code (not graded)"},
 			"staged":  map[string]any{"type": "boolean", "description": "only the files staged for the next git commit"},
 		}, "required": []string{"path"}},
-		Annotations: readOnly(false),
+		OutputSchema: findingsSchema,
+		Annotations:  readOnly(false),
 	},
 	{
 		Name:        "explain",
@@ -80,6 +129,10 @@ var mcpTools = []mcpTool{
 		InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 			"rule": strProp("rule id, for example py-cryptography-rsa-keygen or tls-no-pq-kex"),
 		}, "required": []string{"rule"}},
+		OutputSchema: object(map[string]any{
+			"rule": strProp("the rule id asked for"),
+			"text": strProp("what it means, how urgent it is, how to fix it"),
+		}, "rule", "text"),
 		Annotations: readOnly(false),
 	},
 	{
@@ -93,6 +146,19 @@ var mcpTools = []mcpTool{
 			"kind":  map[string]any{"type": "string", "enum": []string{"requirement", "in effect", "recommendation", "vendor goal"}, "description": "only this kind of date"},
 			"all":   map[string]any{"type": "boolean", "description": "also list dates that have passed"},
 		}},
+		OutputSchema: object(map[string]any{
+			"checked": strProp("date the country and vendor dates were last checked against their sources"),
+			"items": map[string]any{"type": "array", "items": object(map[string]any{
+				"date":         strProp("YYYY, YYYY-MM or YYYY-MM-DD"),
+				"jurisdiction": strProp("country, region or vendor"),
+				"body":         strProp("who set the date"),
+				"document":     strProp("source document"),
+				"kind":         map[string]any{"type": "string", "enum": []string{"requirement", "in effect", "recommendation", "vendor goal"}},
+				"scope":        strProp("what it applies to"),
+				"text":         strProp("what is due"),
+				"url":          strProp("source link"),
+			}, "date", "jurisdiction", "body", "kind", "text", "url")},
+		}, "checked", "items"),
 		Annotations: readOnly(false),
 	},
 	{
@@ -105,7 +171,8 @@ var mcpTools = []mcpTool{
 			"targets": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": maxProbeTargets, "description": "servers to check"},
 			"profile": profileProp,
 		}, "required": []string{"targets"}},
-		Annotations: readOnly(true),
+		OutputSchema: findingsSchema,
+		Annotations:  readOnly(true),
 	},
 }
 
@@ -246,6 +313,18 @@ func mcpHandle(req mcpRequest) (any, *mcpError) {
 		if err != nil {
 			return toolText(err.Error(), true), nil
 		}
+		//scan and probe also write JSON, read back for the structured result
+		jsonPath := ""
+		if p.Name == "scan" || p.Name == "probe" {
+			f, err := os.CreateTemp("", "qshift-mcp-*.json")
+			if err != nil {
+				return toolText("temporary file: "+err.Error(), true), nil
+			}
+			jsonPath = f.Name()
+			f.Close()
+			defer os.Remove(jsonPath)
+			args = append([]string{args[0], "--json", jsonPath}, args[1:]...)
+		}
 		var out, errOut bytes.Buffer
 		code := toolRunner(args, &out, &errOut)
 		text := strings.TrimSpace(out.String())
@@ -259,7 +338,11 @@ func mcpHandle(req mcpRequest) (any, *mcpError) {
 			}
 			text = text[:cut] + "\n... (cut; scan a smaller folder or run qshift in a terminal for the rest)"
 		}
-		return toolText(text, code == exitError), nil
+		res := toolText(text, code == exitError)
+		if sc := structured(p.Name, args, jsonPath, code, text); sc != nil {
+			res["structuredContent"] = sc
+		}
+		return res, nil
 	}
 	if strings.HasPrefix(req.Method, "notifications/") {
 		return nil, nil
@@ -269,6 +352,94 @@ func mcpHandle(req mcpRequest) (any, *mcpError) {
 
 func toolText(text string, isError bool) map[string]any {
 	return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isError}
+}
+
+// structured is the result of a tool call that matches the tool's outputSchema, nil when there is none
+func structured(tool string, args []string, jsonPath string, code int, text string) map[string]any {
+	switch tool {
+	case "scan", "probe":
+		b, err := os.ReadFile(jsonPath)
+		if err != nil || len(b) == 0 {
+			return nil
+		}
+		var r model.ScanResult
+		if json.Unmarshal(b, &r) != nil {
+			return nil
+		}
+		return findingsResult(&r)
+	case "explain":
+		if code == exitError {
+			return nil
+		}
+		return map[string]any{"rule": args[len(args)-1], "text": text}
+	case "deadlines":
+		var out bytes.Buffer
+		if toolRunner(append(args, "--format=json"), &out, io.Discard) == exitError {
+			return nil
+		}
+		var d struct {
+			Checked string           `json:"checked"`
+			Items   []deadlines.Item `json:"items"`
+		}
+		if json.Unmarshal(out.Bytes(), &d) != nil {
+			return nil
+		}
+		if d.Items == nil {
+			d.Items = []deadlines.Item{}
+		}
+		return map[string]any{"checked": d.Checked, "items": d.Items}
+	}
+	return nil
+}
+
+func findingsResult(r *model.ScanResult) map[string]any {
+	counts := map[string]int{}
+	for _, l := range levels {
+		counts[l] = 0
+	}
+	list := []map[string]any{}
+	total := 0
+	for _, f := range r.Findings {
+		if f.Suppressed {
+			continue
+		}
+		if _, ok := counts[string(f.Level)]; !ok {
+			continue
+		}
+		total++
+		counts[string(f.Level)]++
+		if len(list) == maxToolFindings {
+			continue
+		}
+		item := map[string]any{"ruleId": f.RuleID, "level": string(f.Level), "algorithm": f.Algorithm}
+		if f.KeySize > 0 {
+			item["keySize"] = f.KeySize
+		}
+		if f.Location.Path != "" {
+			item["path"] = f.Location.Path
+		}
+		if f.Location.Line > 0 {
+			item["line"] = f.Location.Line
+		}
+		if f.Location.Endpoint != "" {
+			item["endpoint"] = f.Location.Endpoint
+		}
+		if f.WaitingOn != "" {
+			item["waitingOn"] = f.WaitingOn
+		}
+		list = append(list, item)
+	}
+	sc := map[string]any{"counts": counts, "findingsTotal": total, "truncated": total > len(list), "findings": list}
+	if r.Grade != "" {
+		sc["grade"] = r.Grade
+	}
+	if r.Profile != "" {
+		sc["profile"] = r.Profile
+	}
+	if r.FilesScanned > 0 {
+		sc["filesScanned"] = r.FilesScanned
+	}
+	return sc
 }
 
 func knownTool(name string) bool {

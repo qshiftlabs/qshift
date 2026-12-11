@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/qshiftlabs/qshift/internal/model"
 )
 
 func TestMCP(t *testing.T) {
@@ -275,5 +277,139 @@ func TestDeadlines(t *testing.T) {
 		if got := periodEnd(d); got != want {
 			t.Errorf("periodEnd(%s) = %s", d, got)
 		}
+	}
+}
+
+// conforms checks v against the parts of JSON Schema the tools use
+func conforms(t *testing.T, where string, schema map[string]any, v any) {
+	t.Helper()
+	switch schema["type"] {
+	case "object":
+		m, ok := v.(map[string]any)
+		if !ok {
+			t.Errorf("%s: want object, got %T", where, v)
+			return
+		}
+		props, _ := schema["properties"].(map[string]any)
+		if req, ok := schema["required"].([]string); ok {
+			for _, k := range req {
+				if _, ok := m[k]; !ok {
+					t.Errorf("%s: %s missing", where, k)
+				}
+			}
+		}
+		for k, sub := range m {
+			ps, ok := props[k].(map[string]any)
+			if !ok {
+				t.Errorf("%s: %s not in the schema", where, k)
+				continue
+			}
+			conforms(t, where+"."+k, ps, sub)
+		}
+	case "array":
+		a, ok := v.([]any)
+		if !ok {
+			t.Errorf("%s: want array, got %T", where, v)
+			return
+		}
+		for i, sub := range a {
+			conforms(t, fmt.Sprintf("%s[%d]", where, i), schema["items"].(map[string]any), sub)
+		}
+	case "string":
+		s, ok := v.(string)
+		if !ok {
+			t.Errorf("%s: want string, got %T", where, v)
+			return
+		}
+		if enum, ok := schema["enum"].([]string); ok {
+			found := false
+			for _, e := range enum {
+				found = found || e == s
+			}
+			if !found {
+				t.Errorf("%s: %q not in %v", where, s, enum)
+			}
+		}
+	case "integer":
+		if f, ok := v.(float64); !ok || f != float64(int64(f)) {
+			t.Errorf("%s: want integer, got %v", where, v)
+		}
+	case "boolean":
+		if _, ok := v.(bool); !ok {
+			t.Errorf("%s: want boolean, got %T", where, v)
+		}
+	}
+}
+
+func TestMCPStructured(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{"app.py": "from cryptography.hazmat.primitives.asymmetric import rsa\nimport hashlib\nk = rsa.generate_private_key(65537, 2048)\nh = hashlib.md5(b'x')\n"})
+	call := func(id int, name string, args any) string {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
+		return string(b)
+	}
+	got := mcpRun(t,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+		call(2, "scan", map[string]any{"path": dir}),
+		call(3, "explain", map[string]any{"rule": "tls-no-pq-kex"}),
+		call(4, "deadlines", map[string]any{"where": "United States", "all": true}),
+		call(5, "scan", map[string]any{"path": filepath.Join(dir, "missing")}),
+	)
+	if len(got) != 5 {
+		t.Fatalf("%d answers", len(got))
+	}
+	schemas := map[string]map[string]any{}
+	for _, tool := range mcpTools {
+		if tool.OutputSchema == nil {
+			t.Errorf("%s has no outputSchema", tool.Name)
+		}
+		schemas[tool.Name] = tool.OutputSchema
+	}
+	//the listed schemas are plain JSON
+	tools := got[0]["result"].(map[string]any)["tools"].([]any)
+	for _, tl := range tools {
+		if _, ok := tl.(map[string]any)["outputSchema"].(map[string]any); !ok {
+			t.Errorf("tools/list without outputSchema: %v", tl)
+		}
+	}
+	for i, name := range []string{"scan", "explain", "deadlines"} {
+		res := got[1+i]["result"].(map[string]any)
+		sc, ok := res["structuredContent"]
+		if !ok || res["isError"] == true {
+			t.Errorf("%s: no structuredContent: %v", name, res)
+			continue
+		}
+		conforms(t, name, schemas[name], sc)
+	}
+	scan := got[1]["result"].(map[string]any)["structuredContent"].(map[string]any)
+	counts := scan["counts"].(map[string]any)
+	if scan["grade"] == "" || scan["findingsTotal"].(float64) < 2 || counts["critical"].(float64) < 1 || counts["high"].(float64) < 1 || scan["truncated"] != false {
+		t.Errorf("scan: %v", scan)
+	}
+	first := scan["findings"].([]any)[0].(map[string]any)
+	if !strings.HasSuffix(first["path"].(string), "app.py") || first["line"].(float64) < 3 {
+		t.Errorf("finding: %v", first)
+	}
+	if sc := got[2]["result"].(map[string]any)["structuredContent"].(map[string]any); sc["rule"] != "tls-no-pq-kex" || !strings.Contains(sc["text"].(string), "X25519MLKEM768") {
+		t.Errorf("explain: %v", sc)
+	}
+	if items := got[3]["result"].(map[string]any)["structuredContent"].(map[string]any)["items"].([]any); len(items) == 0 {
+		t.Error("deadlines: no items")
+	}
+	//a failed scan is a tool error, without a structured result
+	if res := got[4]["result"].(map[string]any); res["isError"] != true || res["structuredContent"] != nil {
+		t.Errorf("missing path: %v", res)
+	}
+}
+
+func TestFindingsResultCaps(t *testing.T) {
+	r := &model.ScanResult{Grade: "C"}
+	for i := 0; i < maxToolFindings+5; i++ {
+		r.Findings = append(r.Findings, model.Finding{RuleID: "x", Level: model.LevelCritical, Algorithm: "RSA"})
+	}
+	r.Findings = append(r.Findings, model.Finding{RuleID: "y", Level: model.LevelHigh, Suppressed: true})
+	sc := findingsResult(r)
+	if sc["findingsTotal"] != maxToolFindings+5 || sc["truncated"] != true || len(sc["findings"].([]map[string]any)) != maxToolFindings || sc["counts"].(map[string]int)["high"] != 0 {
+		t.Errorf("caps: %v %v", sc["findingsTotal"], sc["counts"])
 	}
 }
