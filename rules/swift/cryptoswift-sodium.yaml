@@ -51,3 +51,32 @@ finding:
   confidence: high
   cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
   fix: "libsodium has no post-quantum algorithms; plan ML-KEM and ML-DSA through CryptoKit (iOS 26 / macOS 26)."
+---
+id: swift-cryptoswift-own-rsa
+language: swift
+description: RSA implemented in the code itself, like CryptoSwift's own RSA class
+match:
+  patterns:
+    - '^\s*(public\s+|open\s+)?(final\s+)?class\s+RSA\s*:\s*(DERCodable|DERDecodable|DEREncodable)\b'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "A library that offers RSA: add ML-KEM and ML-DSA beside it (swift-crypto 4 and CryptoKit on iOS 26 / macOS 26 have both), and mark RSA for older systems only."
+---
+id: swift-cryptoswift-own-weak
+language: swift
+description: MD5, SHA-1, Blowfish or Rabbit implemented in the code itself, like CryptoSwift's own classes
+match:
+  patterns:
+    - '^\s*(public\s+|open\s+)?(final\s+)?class\s+(MD5|SHA1)\s*:\s*DigestType\b'
+    - '^\s*(public\s+|open\s+)?(final\s+)?class\s+(Blowfish|Rabbit)\s*(:\s*BlockCipher\s*)?\{'
+finding:
+  algorithm: MD5/SHA-1/Blowfish
+  primitive: hash-or-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0: SHA-384 or SHA-512, and AES-256."
+  fix: "A library that offers these: keep them only for reading old data, and point new code at SHA-384 and AES-256-GCM."

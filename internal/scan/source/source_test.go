@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 67 {
-		t.Errorf("files scanned = %d, want 67", files)
+	if files != 68 {
+		t.Errorf("files scanned = %d, want 68", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -348,6 +348,9 @@ func TestCorpus(t *testing.T) {
 		"swift/Crypto.swift:20 swift-pq-cnsa2",
 		"swift/Crypto.swift:21 swift-pq-below-cnsa2",
 		"swift/Crypto.swift:22 swift-pq-below-cnsa2",
+		"swift/CryptoSwiftLib.swift:4 swift-cryptoswift-own-rsa",
+		"swift/CryptoSwiftLib.swift:8 swift-cryptoswift-own-weak",
+		"swift/CryptoSwiftLib.swift:11 swift-cryptoswift-own-weak",
 	}
 	sort.Strings(got)
 	sort.Strings(want)
