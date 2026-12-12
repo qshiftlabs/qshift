@@ -1,0 +1,19 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    base64 (0.2.0)
+    jwt (2.9.3)
+      base64
+    nokogiri (1.16.0-x86_64-linux)
+    rbnacl (7.1.2)
+      ffi (~> 1)
+
+PLATFORMS
+  x86_64-linux
+
+DEPENDENCIES
+  jwt (~> 2.9)
+  rbnacl
+
+BUNDLED WITH
+   2.5.3

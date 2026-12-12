@@ -43,7 +43,7 @@ qshift scan app.tar                # a container image saved with docker save or
   --no-gitignore                   # also scan what .gitignore excludes (build output, bundles, caches)
   --staged                         # only the files staged for the next commit (git), for a pre-commit hook
   --tests                          # also scan test and example code (the folders and files below); its findings are shown, marked "test or example code", but not graded
-  --no-default-ignores             # also scan test and fixture folders and files (*_test.go, test_*.py, *.spec.ts, folders whose name starts with test or ends in tests, -test or _test, regress, examples, samples, test vectors (vectors, cryptography_vectors), bundled release copies such as curl-8.23.0, ...), vendor, third_party, node_modules
+  --no-default-ignores             # also scan test and fixture folders and files (*_test.go, test_*.py, *.spec.ts, folders whose name starts with test or ends in tests, -test or _test, regress, examples, samples, test vectors (vectors, cryptography_vectors), fuzz targets and corpora (fuzz, oss-fuzz, fuzz_targets, corpus), bundled release copies such as curl-8.23.0 and bundled crypto library copies such as bitcoin's src/secp256k1, ...), vendor, third_party, node_modules
   --no-dependencies                # skip dependency manifests and lock files
   --no-snippets                    # leave the lines of code out of every report and upload
   --config file.yml | --no-config  # default: .qshift.yml or .qshift.yaml in the scanned folder
@@ -312,20 +312,22 @@ The repository must allow it under Settings, Actions, General: "Allow GitHub Act
 | Ecosystem | Files |
 |---|---|
 | Python | `requirements*.txt`, `requirements/*.txt`, `constraints*.txt`, `pyproject.toml` (PEP 621, Poetry, uv), `Pipfile`, `Pipfile.lock`, `poetry.lock`, `uv.lock`, `pdm.lock` |
-| JavaScript | `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` (v1 and berry), `pnpm-lock.yaml` |
+| JavaScript | `package.json`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock` (v1 and berry), `pnpm-lock.yaml`, `bun.lock` |
 | Java / Kotlin | `pom.xml` (with `${properties}`), `build.gradle`, `build.gradle.kts` (with version variables and `gradle.properties`), `*.versions.toml` |
 | Go | `go.mod` |
-| .NET | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Packages.props`, `Directory.Build.props`, `packages.config` |
+| .NET | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Packages.props`, `Directory.Build.props`, `packages.config`, `packages.lock.json` |
 | Rust | `Cargo.toml`, `Cargo.lock` |
 | PHP | `composer.json`, `composer.lock` |
 | C / C++ | `conanfile.txt`, `conanfile.py`, `vcpkg.json` |
 | Erlang / Elixir (Hex) | `mix.exs`, `mix.lock`, `rebar.config`, `rebar.lock` |
 | Dart / Flutter (pub) | `pubspec.yaml`, `pubspec.lock` |
+| Ruby | `Gemfile`, `gems.rb`, `*.gemspec`, `Gemfile.lock`, `gems.locked` |
+| Swift / iOS | `Package.swift`, `Package.resolved`, `Podfile`, `Podfile.lock` |
 | Linux packages (container images) | `var/lib/dpkg/status` and `status.d/` (Debian, Ubuntu, distroless), `lib/apk/db/installed` (Alpine) |
 
 A lock file wins over the manifests in its folder and below, so the version reported is the one installed. A range such as `cryptography>=42` is reported when it still allows a version without post-quantum support (confidence medium); an unpinned name is not, because the newest release is installed. Versions with support are listed as `ok`, so the inventory and the CBOM show every crypto library.
 
-Levels: `medium` for a version that cannot do the migration yet (for example `cryptography` before 48, Bouncy Castle before 1.79, OpenSSL before 3.5, rustls before 0.23.27), `high` for an abandoned library with known flaws (PyCrypto), `info` for libraries with only classic algorithms or meant for prototypes (node-forge, ring, libsodium, liboqs). `go.mod` also gets two checks of its own: a `go` line before 1.24 keeps the hybrid ML-KEM key exchange of `crypto/tls` off for the programs built from the module (`go-mod-pq-tls-off`), and `godebug tlsmlkem=0` is reported like the same setting in code. Each library finding also says whether the code imports it (`usage` in JSON: `imported` or `not-imported`, looked up in the source files of that language). A library without post-quantum support that nothing imports came in with another package: it is reported as `info` and does not count for the grade; weak-today findings keep their level. A pinned OpenSSL or Mbed TLS version from a release branch that no longer gets security fixes is `high` (`dep-end-of-support`, for example OpenSSL 1.1.1 or 3.0); `qshift probe` reports the same for an OpenSSL version a web server names in its Server header (`tls-server-end-of-support`, `medium` for a distribution build such as `-fips`, which may still be patched). The library table is `internal/scan/deps/libraries.yaml`, the support dates `internal/support/support.go`.
+Levels: `medium` for a version that cannot do the migration yet (for example `cryptography` before 48, Bouncy Castle before 1.79, OpenSSL before 3.5, rustls before 0.23.27, swift-crypto before 4.0), `high` for an abandoned library with known flaws (PyCrypto), `info` for libraries with only classic algorithms or meant for prototypes (node-forge, ring, libsodium, CryptoSwift, rbnacl, liboqs). `go.mod` also gets two checks of its own: a `go` line before 1.24 keeps the hybrid ML-KEM key exchange of `crypto/tls` off for the programs built from the module (`go-mod-pq-tls-off`), and `godebug tlsmlkem=0` is reported like the same setting in code. Each library finding also says whether the code imports it (`usage` in JSON: `imported` or `not-imported`, looked up in the source files of that language). A library without post-quantum support that nothing imports came in with another package: it is reported as `info` and does not count for the grade; weak-today findings keep their level. A pinned OpenSSL or Mbed TLS version from a release branch that no longer gets security fixes is `high` (`dep-end-of-support`, for example OpenSSL 1.1.1 or 3.0); `qshift probe` reports the same for an OpenSSL version a web server names in its Server header (`tls-server-end-of-support`, `medium` for a distribution build such as `-fips`, which may still be patched). The library table is `internal/scan/deps/libraries.yaml`, the support dates `internal/support/support.go`.
 
 ### Container images
 

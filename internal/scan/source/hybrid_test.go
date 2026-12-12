@@ -59,6 +59,7 @@ func TestIsTestPath(t *testing.T) {
 		"src/testing/x.go": true, "a/b_test.go": true, "src/com/example/App.java": false, "src/contest/x.go": false,
 		"pkg/attestation/x.go": false, "lib/rsa.js": false,
 		"vectors/cryptography_vectors/x509/a.pem": true, "wycheproof/testvectors_v1/x.json": true, "src/vectorstore/db.go": false,
+		"fuzz/fuzz_targets/x.rs": true, "rust/protocol/fuzz/corpus/seed": true, "oss-fuzz/build.sh": true, "src/fuzzy/match.go": false,
 	} {
 		if got := IsTestPath(p); got != want {
 			t.Errorf("%s: %v, want %v", p, got, want)

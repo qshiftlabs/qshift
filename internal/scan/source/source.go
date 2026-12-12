@@ -368,7 +368,9 @@ var TestDirs = []string{"test*", "__tests__", "fixtures", "__fixtures__", "regre
 	"*tests", "*-test", "*_test", "*.test",
 	"examples", "_examples", "samples",
 	//known-answer test data of crypto libraries: vectors, cryptography_vectors, test_vectors
-	"vectors", "*vectors"}
+	"vectors", "*vectors",
+	//fuzz targets and their seed inputs: fuzz, oss-fuzz, fuzz_targets, corpus
+	"fuzz", "fuzzing", "fuzzer", "fuzzers", "*-fuzz", "*_fuzz", "fuzz_targets", "fuzz-targets", "corpus", "corpora", "*_corpus", "*-corpus"}
 
 // OtherIgnoreDirs are the folders skipped by default that hold no project code: tools, dependencies, builds.
 var OtherIgnoreDirs = []string{
@@ -376,6 +378,8 @@ var OtherIgnoreDirs = []string{
 	".venv", "venv", "obj", "dist", "build", ".wrangler", "thirdparty", "3rdparty", "third-party",
 	//bundled release copies: curl-8.23.0, boost_1_92_0
 	walk.VersionedDirs,
+	//bundled copies of known crypto libraries under their plain name: bitcoin src/secp256k1
+	walk.BundledCryptoDirs,
 }
 
 // DefaultIgnoreDirs are skipped unless Options.NoDefaultIgnores is set.

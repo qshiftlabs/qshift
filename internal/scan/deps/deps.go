@@ -193,6 +193,22 @@ func parserFor(rel string) parser {
 		return parsePubspecLock
 	case lower == "pubspec.yaml":
 		return parsePubspecYAML
+	case lower == "gemfile.lock", lower == "gems.locked":
+		return parseGemfileLock
+	case lower == "gemfile", lower == "gems.rb", strings.HasSuffix(lower, ".gemspec"):
+		return parseGemfile
+	case lower == "package.resolved":
+		return parsePackageResolved
+	case lower == "package.swift":
+		return parsePackageSwift
+	case lower == "podfile.lock":
+		return parsePodfileLock
+	case lower == "podfile":
+		return parsePodfile
+	case lower == "bun.lock":
+		return parseBunLock
+	case lower == "packages.lock.json":
+		return parseNugetLock
 	}
 	return nil
 }
@@ -338,7 +354,7 @@ func evaluate(files []*file, libs []*Library, now time.Time) []model.Finding {
 // Lock files of tools with workspaces, which also pin the packages of manifests in folders below them.
 // Others (poetry.lock, Pipfile.lock, composer.lock) belong to the project in their own folder only.
 var workspaceLocks = map[string]bool{"package-lock.json": true, "npm-shrinkwrap.json": true, "yarn.lock": true, "pnpm-lock.yaml": true,
-	"cargo.lock": true, "uv.lock": true}
+	"cargo.lock": true, "uv.lock": true, "bun.lock": true}
 
 type lockDir struct {
 	dir   string
@@ -430,7 +446,7 @@ func normName(eco, name string) string {
 	case "pypi":
 		n := strings.ToLower(name)
 		return strings.NewReplacer("_", "-", ".", "-").Replace(n)
-	case "nuget", "composer", "conan", "vcpkg":
+	case "nuget", "composer", "conan", "vcpkg", "swift", "cocoapods":
 		return strings.ToLower(name)
 	}
 	return name
@@ -439,7 +455,7 @@ func normName(eco, name string) string {
 // purl builds a package URL for exact versions (and without version for ranges)
 func purl(d dep) string {
 	typ := map[string]string{"pypi": "pypi", "npm": "npm", "maven": "maven", "nuget": "nuget", "golang": "golang",
-		"cargo": "cargo", "composer": "composer", "conan": "conan", "hex": "hex", "pub": "pub"}[d.eco]
+		"cargo": "cargo", "composer": "composer", "conan": "conan", "hex": "hex", "pub": "pub", "rubygems": "gem", "cocoapods": "cocoapods"}[d.eco]
 	if typ == "" {
 		return ""
 	}

@@ -116,6 +116,11 @@ func TestUsagePatterns(t *testing.T) {
 		{"dep-c-openssl", "vcpkg", "#include <opensslv.h>", false},
 		{"dep-npm-classic-only", "npm", "const forge = require('node-forge')", true},
 		{"dep-npm-classic-only", "npm", "import x from 'elliptic-curve'", false},
+		{"dep-gem-classic-only", "rubygems", "require 'json/jwt'", true},
+		{"dep-gem-classic-only", "rubygems", "require \"jwtx\"", false},
+		{"dep-swift-crypto", "swift", "@_implementationOnly import Crypto", true},
+		{"dep-swift-crypto", "swift", "import CryptoKit", false},
+		{"dep-swift-classic-only", "cocoapods", "import CryptoSwift", true},
 	}
 	for _, c := range cases {
 		var q []string

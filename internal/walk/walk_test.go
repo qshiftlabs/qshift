@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -119,6 +121,33 @@ func TestListAndRead(t *testing.T) {
 	}
 	if _, err := List(filepath.Join(root, "missing"), Options{}); err == nil {
 		t.Error("a missing root is an error")
+	}
+}
+
+func TestBundledCrypto(t *testing.T) {
+	root := t.TempDir()
+	for _, f := range []string{"src/secp256k1/include/secp256k1.h", "src/secp256k1/src/secp256k1.c", "src/main.c",
+		"crypto/secp256k1/wrapper.go", "include/openssl/ssl.h", "deps/openssl/ssl/ssl_lib.c", "deps/openssl/crypto/evp/e.c"} {
+		write(t, filepath.Join(root, filepath.FromSlash(f)))
+	}
+	var mu sync.Mutex
+	var ignored []string
+	files, err := List(root, Options{IgnoreDirs: []string{BundledCryptoDirs}, OnIgnoredDir: func(rel string) {
+		mu.Lock()
+		ignored = append(ignored, rel)
+		mu.Unlock()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range files {
+		got = append(got, f.Rel)
+	}
+	sort.Strings(ignored)
+	//a folder named like a library without its files (go-ethereum crypto/secp256k1, include/openssl) stays
+	if strings.Join(got, " ") != "crypto/secp256k1/wrapper.go include/openssl/ssl.h src/main.c" || strings.Join(ignored, " ") != "deps/openssl src/secp256k1" {
+		t.Errorf("files %v, ignored %v", got, ignored)
 	}
 }
 

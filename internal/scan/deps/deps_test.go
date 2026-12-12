@@ -32,14 +32,15 @@ func TestScanCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 27 {
-		t.Errorf("read %d files, want 27", n)
+	if n != 37 {
+		t.Errorf("read %d files, want 37", n)
 	}
 	var got []string
 	for _, f := range fs {
 		got = append(got, fmt.Sprintf("%s:%d %s %s", f.Location.Path, f.Location.Line, f.RuleID, f.Level))
 	}
 	want := []string{
+		"bun/bun.lock:13 dep-npm-classic-only info",
 		"cpp/conanfile.txt:2 dep-c-openssl medium",
 		"cpp/conanfile.txt:2 dep-end-of-support high",
 		"cpp/conanfile.txt:3 dep-c-mbedtls info",
@@ -51,6 +52,7 @@ func TestScanCorpus(t *testing.T) {
 		"dotnet/App.csproj:3 dep-nuget-bouncycastle medium",
 		"dotnet/App.csproj:4 dep-nuget-bouncycastle-old medium",
 		"dotnet/legacy/packages.config:3 dep-nuget-bouncycastle-old medium",
+		"dotnet2/packages.lock.json:5 dep-nuget-bouncycastle medium",
 		"elixir/mix.lock:3 dep-hex-classic-only info",
 		"elixir/mix.lock:4 dep-hex-classic-only info",
 		"erlang/rebar.config:5 dep-hex-classic-only info",
@@ -61,6 +63,8 @@ func TestScanCorpus(t *testing.T) {
 		"go/go.mod:10 dep-go-circl medium",
 		"gradle/build.gradle.kts:4 dep-maven-bouncycastle-ok ok",
 		"gradle/gradle/libs.versions.toml:5 dep-maven-bouncycastle medium",
+		"ios/Podfile.lock:2 dep-swift-classic-only info",
+		"ios/Podfile.lock:5 dep-swift-classic-only info",
 		"maven/pom.xml:9 dep-maven-bouncycastle medium",
 		"maven/pom.xml:14 dep-maven-bouncycastle-old-line medium",
 		"maven/pom.xml:19 dep-maven-bouncycastle-tls-ok ok",
@@ -78,9 +82,15 @@ func TestScanCorpus(t *testing.T) {
 		"py/requirements.txt:4 dep-pypi-pycrypto high",
 		"py/requirements.txt:6 dep-pypi-pycryptodome medium",
 		"py/requirements.txt:7 dep-pypi-liboqs info",
+		"ruby/Gemfile.lock:5 dep-gem-classic-only info",
+		"ruby/Gemfile.lock:8 dep-gem-classic-only info",
+		"ruby/signer.gemspec:5 dep-gem-classic-only info",
 		"rust/Cargo.lock:4 dep-cargo-ring info",
 		"rust/Cargo.lock:8 dep-cargo-rustls-ok ok",
 		"rust/Cargo.toml:6 dep-cargo-rustls-ring-only medium",
+		"swift/Package.resolved:5 dep-swift-classic-only info",
+		"swift/Package.resolved:14 dep-swift-crypto medium",
+		"swift2/Package.swift:7 dep-swift-crypto medium",
 		"yarn/yarn.lock:4 dep-npm-classic-only info",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -177,6 +187,23 @@ func TestParsersEdgeCases(t *testing.T) {
 		parseCargoToml(f, []byte(strings.Join(f.lines, "\n")))
 		if len(f.deps) != 1 || f.deps[0].name != "rustls" || !f.deps[0].exact || f.deps[0].version != "=0.21.0" {
 			t.Fatalf("got %+v", f.deps)
+		}
+	})
+	t.Run("gem platform suffix, Package.resolved version 1, Package.swift forms", func(t *testing.T) {
+		f := &file{lines: splitLines([]byte("GEM\n  specs:\n    nokogiri (1.16.0-x86_64-linux)\n    jwt (2.9.3)\n      base64\nPLATFORMS\n    ruby (1.0)\n"))}
+		parseGemfileLock(f, nil)
+		if len(f.deps) != 2 || f.deps[0].version != "1.16.0" || f.deps[1].name != "jwt" {
+			t.Fatalf("gems %+v", f.deps)
+		}
+		f = &file{lines: splitLines([]byte("{\"object\": {\"pins\": [{\"package\": \"CryptoSwift\", \"repositoryURL\": \"u\",\n\"state\": {\"branch\": null, \"revision\": \"r\",\n\"version\": \"1.4.0\"}}]}, \"version\": 1}"))}
+		parsePackageResolved(f, nil)
+		if len(f.deps) != 1 || f.deps[0].name != "CryptoSwift" || f.deps[0].version != "1.4.0" || f.deps[0].line != 1 {
+			t.Fatalf("resolved v1 %+v", f.deps)
+		}
+		f = &file{lines: splitLines([]byte(".package(url: \"https://github.com/apple/swift-crypto\", exact: \"3.1.0\"),\n.package(name: \"X\", url: \"https://github.com/a/BlueRSA.git\", .upToNextMinor(from: \"1.0.200\"))\n"))}
+		parsePackageSwift(f, nil)
+		if len(f.deps) != 2 || f.deps[0].name != "swift-crypto" || !f.deps[0].exact || f.deps[1].name != "BlueRSA" || f.deps[1].version != "1.0.200" || f.deps[1].exact {
+			t.Fatalf("Package.swift %+v", f.deps)
 		}
 	})
 	t.Run("big npm lock stays fast and keeps lines", func(t *testing.T) {

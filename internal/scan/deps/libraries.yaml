@@ -9,8 +9,8 @@
 # imports: names the code imports the library by, when they differ from names (Python modules, Java and
 #          C# namespaces, PHP namespaces, C header folders); used to tell whether the code uses it.
 #
-# Ecosystems: pypi, npm, maven, nuget, golang, cargo, composer, conan, vcpkg, hex (Erlang and Elixir), pub (Dart and Flutter), and the installed packages
-# of a Linux system (container images): deb (dpkg) and apk (Alpine).
+# Ecosystems: pypi, npm, maven, nuget, golang, cargo, composer, conan, vcpkg, hex (Erlang and Elixir), pub (Dart and Flutter),
+# rubygems, swift (Swift Package Manager), cocoapods, and the installed packages of a Linux system (container images): deb (dpkg) and apk (Alpine).
 
 - id: dep-pypi-cryptography
   ecosystems: [pypi]
@@ -259,3 +259,35 @@
   problem: "This library has only classic algorithms (RSA, ECC, X25519/Ed25519, secp256k1), no post-quantum replacement."
   cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87 in another library."
   fix: "OTP 28.1+ with OpenSSL 3.5 has ML-KEM (crypto:encapsulate_key/2 with mlkem1024) and ML-DSA (crypto:sign/4 with mldsa87) in the crypto module."
+
+# Ruby: the openssl gem has no ML-KEM or ML-DSA API of its own (checked 2026-12-12, History.md up to 4.0.2); TLS takes
+# hybrid ML-KEM from the OpenSSL it is built against, and 4.0.0 added SSLContext#groups=.
+- id: dep-gem-classic-only
+  ecosystems: [rubygems]
+  names: [rbnacl, ed25519, x25519, jwt, json-jwt, jose, ecdsa, eth, rbsecp256k1, bitcoin-secp256k1]
+  imports: [rbnacl, ed25519, x25519, jwt, json/jwt, jose, ecdsa, eth, rbsecp256k1, secp256k1]
+  level: info
+  problem: "This library has only classic public-key algorithms (RSA, ECC, X25519/Ed25519, secp256k1), no ML-KEM or ML-DSA."
+  cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87; no maintained Ruby gem offers them yet."
+  fix: "List the keys it makes in the migration plan. For TLS, build Ruby against OpenSSL 3.5+ (hybrid X25519MLKEM768 by default; openssl gem 4.0+ can set SSLContext#groups=)."
+
+# Swift: swift-crypto 4.0.0 (2026-10) brought the CryptoKit 2025 API to the Crypto module: MLKEM768, MLKEM1024, ML-DSA, X-Wing.
+- id: dep-swift-crypto
+  ecosystems: [swift]
+  names: [swift-crypto]
+  imports: [Crypto, CryptoExtras, _CryptoExtras]
+  below: "4.0.0"
+  level: medium
+  problem: "have no ML-KEM, ML-DSA or X-Wing"
+  good: "Has ML-KEM-768 and ML-KEM-1024, ML-DSA and the X-Wing hybrid KEM in the Crypto module."
+  cnsa2: "Migration to ML-KEM-1024 and ML-DSA-87 needs a version with post-quantum support."
+  fix: "Use swift-crypto 4.0.0 or later (on Apple platforms CryptoKit has the same API from the 2025 OS releases)."
+
+- id: dep-swift-classic-only
+  ecosystems: [swift, cocoapods]
+  names: [CryptoSwift, BlueRSA, BlueECC, SwiftyRSA, secp256k1.swift, swift-secp256k1]
+  imports: [CryptoSwift, CryptorRSA, CryptorECC, SwiftyRSA, secp256k1, P256K]
+  level: info
+  problem: "This library has only classic public-key algorithms (RSA, ECC, secp256k1), no ML-KEM or ML-DSA."
+  cnsa2: "Plan the move to ML-KEM-1024 and ML-DSA-87 in another library."
+  fix: "Use swift-crypto 4.0.0+ or CryptoKit (MLKEM768, MLKEM1024, ML-DSA, X-Wing) for post-quantum keys."

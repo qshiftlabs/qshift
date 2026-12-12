@@ -1,0 +1,11 @@
+PODS:
+  - CryptoSwift (1.8.3)
+  - Firebase/Core (10.0.0):
+    - FirebaseCore (= 10.0.0)
+  - SwiftyRSA (1.7.0)
+
+DEPENDENCIES:
+  - CryptoSwift
+  - SwiftyRSA (~> 1.7)
+
+COCOAPODS: 1.15.2

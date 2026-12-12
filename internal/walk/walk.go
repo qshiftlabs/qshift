@@ -17,7 +17,8 @@ import (
 // Options control a walk.
 type Options struct {
 	// IgnoreDirs are folder names skipped anywhere below the root, matched case-insensitively; "*.tests" matches by suffix, "test*" by prefix,
-	// and VersionedDirs matches folders named after a release (curl-8.23.0, boost_1_92_0), which hold a bundled copy
+	// VersionedDirs matches folders named after a release (curl-8.23.0, boost_1_92_0), which hold a bundled copy,
+	// and BundledCryptoDirs a copy of a known crypto library under its plain name (bitcoin src/secp256k1)
 	IgnoreDirs []string
 	// Exclude skips files and folders by their slash path relative to the root. It may be called
 	// from several goroutines at once.
@@ -52,6 +53,8 @@ func List(root string, o Options) ([]File, error) {
 	for _, d := range o.IgnoreDirs {
 		if d == VersionedDirs {
 			l.versioned = true
+		} else if d == BundledCryptoDirs {
+			l.bundled = true
 		} else if strings.HasPrefix(d, "*") {
 			l.suffixes = append(l.suffixes, strings.ToLower(d[1:]))
 		} else if strings.HasSuffix(d, "*") {
@@ -85,6 +88,7 @@ type lister struct {
 	suffixes  []string
 	prefixes  []string
 	versioned bool
+	bundled   bool
 	sem       chan struct{}
 	wg        sync.WaitGroup
 	mu        sync.Mutex
@@ -116,7 +120,7 @@ func (l *lister) Entries(p, prefix string, entries []fs.DirEntry) {
 			if l.o.Exclude != nil && l.o.Exclude(rel, true) {
 				continue
 			}
-			if l.ignored(d.Name()) {
+			if l.ignored(d.Name()) || l.bundled && BundledCopy(full, d.Name()) {
 				if l.o.OnIgnoredDir != nil {
 					l.o.OnIgnoredDir(rel)
 				}
@@ -247,5 +251,35 @@ func (l *lister) ignored(name string) bool {
 
 // VersionedDirs in Options.IgnoreDirs skips folders named NAME-1.2.3 or NAME_1_2_3
 const VersionedDirs = "<name>-<version>"
+
+// BundledCryptoDirs in Options.IgnoreDirs skips a folder that holds a copy of a known crypto library:
+// its name is one of bundledCrypto and it has that library's own files
+const BundledCryptoDirs = "<bundled crypto library>"
+
+// bundledCrypto maps folder names of crypto libraries often copied into other repos to files only their own tree has
+var bundledCrypto = map[string][]string{
+	"secp256k1":    {"include/secp256k1.h"},
+	"libsecp256k1": {"include/secp256k1.h"},
+	"openssl":      {"ssl/ssl_lib.c", "crypto/evp"},
+	"libressl":     {"ssl/ssl_lib.c", "crypto/evp"},
+	"boringssl":    {"ssl/ssl_lib.cc", "crypto/evp"},
+	"mbedtls":      {"include/mbedtls/ssl.h"},
+	"wolfssl":      {"wolfcrypt/src", "wolfssl/ssl.h"},
+	"libsodium":    {"src/libsodium/include/sodium.h"},
+}
+
+// BundledCopy reports whether the folder p, named name, is a copy of a known crypto library.
+func BundledCopy(p, name string) bool {
+	markers, ok := bundledCrypto[strings.ToLower(name)]
+	if !ok {
+		return false
+	}
+	for _, m := range markers {
+		if _, err := os.Stat(filepath.Join(p, filepath.FromSlash(m))); err != nil {
+			return false
+		}
+	}
+	return true
+}
 
 var versionedRe = regexp.MustCompile(`^[a-z][a-z0-9+]*([-_.][a-z][a-z0-9+]*)*[-_]v?\d+([._]\d+)+([-.]?(rc|alpha|beta|p)\d*)?$`)
