@@ -215,6 +215,7 @@
     { "repo": "bcgit/pc-dart", "name": "Pointy Castle (Dart)", "category": "security" },
     { "repo": "authpass/authpass", "name": "AuthPass", "category": "security" },
     { "repo": "jwt/ruby-jwt", "name": "ruby-jwt", "category": "security" },
+    { "repo": "krzyzanowskim/CryptoSwift", "name": "CryptoSwift", "category": "security" },
     { "repo": "signalapp/Signal-iOS", "name": "Signal iOS", "category": "security" },
     { "repo": "signalapp/Signal-Desktop", "name": "Signal Desktop", "category": "security" },
     { "repo": "gravitational/teleport", "name": "Teleport", "category": "security" },
