@@ -47,8 +47,8 @@ func TestCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files != 68 {
-		t.Errorf("files scanned = %d, want 68", files)
+	if files != 69 {
+		t.Errorf("files scanned = %d, want 69", files)
 	}
 	var got []string
 	for _, f := range findings {
@@ -304,6 +304,10 @@ func TestCorpus(t *testing.T) {
 		"go/sops.go:13 go-age-x25519",
 		"go/sops.go:14 go-age-hybrid",
 		"go/k8scert.go:8 go-k8s-selfsigned-cert",
+		"go/k8skeys.go:10 go-k8s-ecdsa-key",
+		"go/k8skeys.go:11 go-k8s-ecdsa-key",
+		"go/k8skeys.go:12 go-k8s-ecdsa-key",
+		"go/k8skeys.go:13 go-k8s-selfsigned-cert",
 		"go/pgpprofile.go:9 go-openpgp-key-algo-classic",
 		"go/pgpprofile.go:10 go-openpgp-key-algo-classic",
 		"go/pgpprofile.go:11 go-openpgp-key-algo-pq-below-cnsa2",

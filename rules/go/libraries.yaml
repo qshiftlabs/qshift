@@ -92,12 +92,14 @@ finding:
 ---
 id: go-k8s-selfsigned-cert
 language: go
-description: Self-signed RSA certificate from k8s.io/client-go/util/cert
+description: Self-signed RSA certificate or RSA key from k8s.io/client-go/util/cert or its copy in rancher/dynamiclistener/cert
 match:
   requires_import:
     - 'k8s.io/client-go/util/cert"'
+    - 'github.com/rancher/dynamiclistener/cert"'
   patterns:
-    - '\b\w*cert\.GenerateSelfSignedCertKey(WithFixtures)?\s*\('
+    - '\b\w*cert(util)?\.GenerateSelfSignedCertKey(WithFixtures|WithOptions)?\s*\('
+    - '\b\w*cert(util)?\.NewPrivateKey\s*\('
 finding:
   algorithm: RSA-2048
   primitive: signature
@@ -105,6 +107,26 @@ finding:
   confidence: high
   cnsa2: "Quantum-vulnerable certificate key. CNSA 2.0 signatures: ML-DSA-87."
   fix: "Make the certificate key a setting; Go 1.27 crypto/mldsa (ML-DSA-87) once the peers accept ML-DSA certificates."
+---
+id: go-k8s-ecdsa-key
+language: go
+description: ECDSA P-256 keys made by the Kubernetes client-go key helpers (keyutil, cert) or rancher/dynamiclistener
+match:
+  requires_import:
+    - 'k8s.io/client-go/util/keyutil"'
+    - 'k8s.io/client-go/util/cert"'
+    - 'github.com/rancher/dynamiclistener/cert"'
+    - 'github.com/rancher/dynamiclistener/factory"'
+  patterns:
+    - '\b\w+\.(LoadOrGenerateKeyFile|MakeEllipticPrivateKeyPEM)\s*\('
+    - '\bfactory\.(NewPrivateKey|GenCA|LoadOrGenCA|LoadOrGenCAChain)\s*\('
+finding:
+  algorithm: ECDSA P-256
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature key, made by the helper when the key file does not exist yet. CNSA 2.0 signatures: ML-DSA-87."
+  fix: "Make the key type a setting; Go 1.27 crypto/mldsa (ML-DSA-87) once the TLS peers and Kubernetes accept ML-DSA certificates."
 ---
 id: go-openpgp-key-algo-classic
 language: go
