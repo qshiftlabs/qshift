@@ -31,7 +31,7 @@ finding:
   level: critical
   confidence: medium
   cnsa2: "Explicit group list without ML-KEM turns off the hybrid X25519MLKEM768 default. CNSA 2.0 key establishment: ML-KEM-1024."
-  fix: "Leave kx_groups at the provider default, or put kx_group::X25519MLKEM768 (kx_group::MLKEM1024 for CNSA 2.0) first."
+  fix: "Leave kx_groups at the provider default, or put kx_group::X25519MLKEM768 (kx_group::MLKEM1024 or SECP384R1MLKEM1024 for CNSA 2.0) first."
 ---
 id: rust-rustls-tls12-only
 language: rust
@@ -65,7 +65,7 @@ finding:
   level: medium
   confidence: medium
   cnsa2: "Post-quantum key exchange, but CNSA 2.0 requires ML-KEM-1024."
-  fix: "Also offer kx_group::MLKEM1024 (rustls aws-lc-rs provider, in 0.23.48)."
+  fix: "Also offer kx_group::MLKEM1024 (rustls aws-lc-rs provider, from 0.23.48) or the hybrid kx_group::SECP384R1MLKEM1024 (from 0.23.49, not on by default)."
 ---
 id: rust-rustls-pq-cnsa2
 language: rust
@@ -74,7 +74,7 @@ match:
   requires_import:
     - "rustls"
   patterns:
-    - '\bMLKEM1024\b'
+    - '\b(SECP384R1)?MLKEM1024\b'
 finding:
   algorithm: MLKEM1024
   primitive: key-agreement

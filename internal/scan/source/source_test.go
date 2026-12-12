@@ -264,6 +264,7 @@ func TestCorpus(t *testing.T) {
 		"rust/pq.rs:12 rust-oqs-cnsa2",
 		"rust/pq.rs:13 rust-pqcrypto-below-cnsa2",
 		"rust/pq.rs:14 rust-rustls-pq-cnsa2",
+		"rust/pq.rs:15 rust-rustls-pq-cnsa2",
 		"rust/stark.rs:5 rust-stark-ecdsa",
 		"rust/stark.rs:6 rust-stark-ecdsa",
 		"rust/stark.rs:7 rust-stark-ecdsa",

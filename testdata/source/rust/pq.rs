@@ -12,4 +12,5 @@ fn demo() {
     let kem = Kem::new(Algorithm::MlKem1024).unwrap();
     let (pk, sk) = mlkem768::keypair();
     let groups = vec![kx_group::MLKEM1024, kx_group::X25519MLKEM768];
+    let hybrid = vec![kx_group::SECP384R1MLKEM1024];
 }
