@@ -91,7 +91,7 @@ func callPattern(call string) (string, error) {
 }
 
 // Languages are the rule languages the scanner runs; a rule for any other language would never fire.
-var Languages = []string{"python", "csharp", "javascript", "java", "go", "c", "rust", "php", "ruby", "swift", "conf", "k8s", "shell", "terraform", "solidity", "erlang", "dart", "lua"}
+var Languages = []string{"python", "csharp", "javascript", "java", "go", "c", "rust", "php", "ruby", "swift", "conf", "k8s", "shell", "terraform", "solidity", "erlang", "dart", "lua", "zig"}
 
 func knownLanguage(lang string) bool {
 	for _, l := range Languages {

@@ -6,6 +6,8 @@ match:
     - "java.security"
   patterns:
     - '\bKeyPairGenerator\.getInstance\s*\(\s*"(RSA|RSASSA-PSS|DSA|EC|DH|DiffieHellman|Ed25519|Ed448|EdDSA|X25519|X448|XDH)"'
+    #Android names them by constant
+    - '\bKeyPairGenerator\.getInstance\s*\(\s*(KeyProperties\.)?KEY_ALGORITHM_(RSA|EC|XDH)\b'
 finding:
   algorithm: RSA/DSA/EC/DH/EdDSA/XDH
   primitive: signature-or-key-agreement
@@ -298,6 +300,8 @@ match:
     - '"ML-KEM-(512|768)"'
     - '"ML-DSA-(44|65)"'
     - '\bNamedParameterSpec\.ML_(KEM_512|KEM_768|DSA_44|DSA_65)\b'
+    - '\b(MLKEMParameterSpec\.ml_kem_(512|768)|MLDSAParameterSpec\.ml_dsa_(44|65))\b'
+    - '\bKeyProperties\.KEY_ALGORITHM_ML_(DSA_65|KEM_768)\b'
 finding:
   algorithm: ML-KEM-512/768 or ML-DSA-44/65
   primitive: kem-or-signature
@@ -316,6 +320,8 @@ match:
     - '"ML-KEM-1024"'
     - '"ML-DSA-87"'
     - '\bNamedParameterSpec\.ML_(KEM_1024|DSA_87)\b'
+    - '\b(MLKEMParameterSpec\.ml_kem_1024|MLDSAParameterSpec\.ml_dsa_87)\b'
+    - '\bKeyProperties\.KEY_ALGORITHM_ML_(DSA_87|KEM_1024)\b'
 finding:
   algorithm: ML-KEM-1024 or ML-DSA-87
   primitive: kem-or-signature
@@ -601,3 +607,96 @@ examples:
     - |
       import javax.crypto.Cipher;
       String seed = conf.get("SEED");
+---
+id: java-ml-kem-default-size
+language: java
+description: ML-KEM key pair without a parameter set in the name
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\bKeyPairGenerator\.getInstance\s*\(\s*"ML-KEM"'
+finding:
+  algorithm: ML-KEM
+  primitive: kem
+  level: info
+  confidence: high
+  cnsa2: "Post-quantum. Without initialize() the JDK makes ML-KEM-768 keys, which is below CNSA 2.0 (ML-KEM-1024)."
+  fix: "Name the parameter set: KeyPairGenerator.getInstance(\"ML-KEM-1024\")."
+examples:
+  finds:
+    - |
+      import java.security.KeyPairGenerator;
+      var g = KeyPairGenerator.getInstance("ML-KEM");
+  skips:
+    - |
+      import java.security.KeyPairGenerator;
+      var g = KeyPairGenerator.getInstance("ML-KEM-1024");
+---
+id: java-ml-dsa-default-size
+language: java
+description: ML-DSA key pair without a parameter set in the name
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\bKeyPairGenerator\.getInstance\s*\(\s*"ML-DSA"'
+finding:
+  algorithm: ML-DSA
+  primitive: signature
+  level: info
+  confidence: high
+  cnsa2: "Post-quantum. Without initialize() the JDK makes ML-DSA-65 keys, which is below CNSA 2.0 (ML-DSA-87)."
+  fix: "Name the parameter set: KeyPairGenerator.getInstance(\"ML-DSA-87\")."
+examples:
+  finds:
+    - |
+      import java.security.KeyPairGenerator;
+      var g = KeyPairGenerator.getInstance("ML-DSA");
+  skips:
+    - |
+      import java.security.KeyPairGenerator;
+      var g = KeyPairGenerator.getInstance("ML-DSA-87");
+---
+id: java-slh-dsa
+language: java
+description: SLH-DSA signatures through JCA (BouncyCastle)
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\b(KeyPairGenerator|Signature|KeyFactory)\.getInstance\s*\(\s*"SLH-DSA[A-Za-z0-9-]*"'
+finding:
+  algorithm: SLH-DSA
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
+  fix: "Fine against quantum attacks; for National Security Systems use ML-DSA-87."
+examples:
+  finds:
+    - |
+      import java.security.KeyPairGenerator;
+      var g = KeyPairGenerator.getInstance("SLH-DSA", "BC");
+
+---
+id: java-falcon
+language: java
+description: Falcon (FN-DSA) signatures through JCA (BouncyCastle)
+match:
+  requires_import:
+    - "java.security"
+  patterns:
+    - '\b(KeyPairGenerator|Signature|KeyFactory)\.getInstance\s*\(\s*"Falcon(-(512|1024))?"'
+finding:
+  algorithm: Falcon
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
+  fix: "Fine against quantum attacks; for National Security Systems use ML-DSA-87."
+examples:
+  finds:
+    - |
+      import java.security.KeyPairGenerator;
+      var g = KeyPairGenerator.getInstance("Falcon", "BC");

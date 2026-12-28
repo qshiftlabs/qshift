@@ -159,3 +159,93 @@ match:
 finding:
   algorithm: Argon2
   primitive: kdf
+---
+id: inv-c-psa
+language: c
+description: AES, ChaCha20-Poly1305, SHA-2, HMAC or HKDF with PSA Crypto or Mbed TLS
+match:
+  requires_import: ["PSA_ALG_", "PSA_KEY_TYPE_", "mbedtls_", "MBEDTLS_"]
+  patterns:
+    - '\bPSA_ALG_(CHACHA20_POLY1305)\b'
+    - '\bpsa_hash_(compute|setup|compare)\s*\([^)]*\bPSA_ALG_SHA_(224|256|384|512)\b'
+    - '\bmbedtls_sha(256|512)(_starts)?\s*\('
+    - '\bMBEDTLS_CIPHER_(AES_(128|192|256)_\w+|CHACHA20_POLY1305)\b'
+    - '\bMBEDTLS_TLS1_3_(AES_\w+|CHACHA20_POLY1305_SHA256)\b'
+finding:
+  algorithm: AES/ChaCha20-Poly1305/SHA-2
+  primitive: cipher-or-hash
+---
+id: inv-c-psa-aes
+language: c
+description: AES with PSA Crypto
+match:
+  requires_import: ["PSA_ALG_", "PSA_KEY_TYPE_"]
+  patterns:
+    - '\bPSA_KEY_TYPE_AES\b'
+    - '\bpsa_(aead_encrypt|aead_decrypt|cipher_encrypt|cipher_decrypt)(_setup)?\s*\([^)]*\bPSA_ALG_(CCM|GCM|CTR|CBC_NO_PADDING|CBC_PKCS7)\b'
+  not_patterns:
+    - '^\s*#\s*define\s'
+finding:
+  algorithm: AES
+  primitive: cipher
+---
+id: inv-c-psa-hkdf
+language: c
+description: HKDF with PSA Crypto
+match:
+  requires_import: ["PSA_ALG_"]
+  patterns:
+    - '\bPSA_ALG_HKDF\s*\('
+  not_patterns:
+    - '^\s*#\s*define\s'
+finding:
+  algorithm: HKDF
+  primitive: kdf
+---
+id: inv-c-windows-aes
+language: c
+description: AES with Windows CNG or CryptoAPI
+match:
+  requires_import: ["BCryptOpenAlgorithmProvider", "CryptGenKey", "CryptDeriveKey", "bcrypt.h", "wincrypt.h"]
+  patterns:
+    - '\bBCRYPT_AES(_GCM|_CBC|_CCM|_ECB)?_ALGORITHM\b'
+    - '\bBCRYPT_AES_(GCM|CBC|CCM|ECB)_ALG_HANDLE\b'
+    - '\bCALG_AES_(128|192|256)\b'
+finding:
+  algorithm: AES
+  primitive: cipher
+---
+id: inv-c-windows-sha2
+language: c
+description: SHA-2 with Windows CNG or CryptoAPI
+match:
+  requires_import: ["BCryptOpenAlgorithmProvider", "BCryptHash", "CryptCreateHash", "bcrypt.h", "wincrypt.h"]
+  patterns:
+    - '\bBCRYPT_SHA(256|384|512)_(ALGORITHM|ALG_HANDLE)\b'
+    - '\bCALG_SHA_(256|384|512)\b'
+finding:
+  algorithm: SHA-2
+  primitive: hash
+---
+id: inv-c-botan
+language: c
+description: AES, ChaCha20-Poly1305 or SHA-2 from Botan by name
+match:
+  requires_import: ["botan/", "Botan::"]
+  patterns:
+    - '\b(AEAD_Mode|Cipher_Mode|BlockCipher|StreamCipher|HashFunction)::create(_or_throw)?\s*\(\s*"(AES-|ChaCha20|XChaCha20|SHA-(224|256|384|512)|SHA-3)'
+finding:
+  algorithm: AES/ChaCha20-Poly1305/SHA-2/SHA-3
+  primitive: cipher-or-hash
+---
+id: inv-c-botan-argon2
+language: c
+description: Argon2 from Botan
+match:
+  requires_import: ["botan/", "Botan::"]
+  patterns:
+    - '\bPasswordHashFamily::create(_or_throw)?\s*\(\s*"Argon2(id|i|d)"'
+    - '\bargon2_generate_pwhash\s*\('
+finding:
+  algorithm: Argon2
+  primitive: kdf

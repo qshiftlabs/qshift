@@ -79,3 +79,14 @@ match:
 finding:
   algorithm: TLS
   primitive: protocol
+---
+id: inv-cs-bc-chacha20
+language: csharp
+description: ChaCha20-Poly1305 from BouncyCastle
+match:
+  requires_import: ["Org.BouncyCastle"]
+  patterns:
+    - '\bnew\s+([\w.]+\.)?ChaCha20Poly1305\s*\('
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: cipher

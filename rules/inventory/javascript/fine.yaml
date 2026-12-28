@@ -76,3 +76,14 @@ match:
 finding:
   algorithm: TLS
   primitive: protocol
+---
+id: inv-js-webcrypto-aes
+language: javascript
+description: AES with WebCrypto
+match:
+  requires_import: ["subtle"]
+  patterns:
+    - '\bname\s*:\s*[''"]AES-(GCM|CBC|CTR|KW)[''"]'
+finding:
+  algorithm: AES
+  primitive: cipher

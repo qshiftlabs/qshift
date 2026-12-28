@@ -29,3 +29,36 @@ finding:
   confidence: high
   cnsa2: "CNSA 2.0 parameter set, but liboqs says it is not for production use."
   fix: "Move production code to pyca/cryptography (mlkem.MLKEM1024PrivateKey, mldsa.MLDSA87PrivateKey)."
+---
+id: py-liboqs-falcon
+language: python
+description: Falcon signatures from liboqs-python
+match:
+  requires_import:
+    - "oqs"
+  patterns:
+    - '\boqs\.Signature\s*\(\s*[''"]Falcon-(padded-)?(512|1024)[''"]'
+finding:
+  algorithm: Falcon
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87. liboqs says it is not for production use."
+  fix: "Use ML-DSA-87, and move production code to pyca/cryptography (mldsa)."
+
+---
+id: py-liboqs-slh-dsa
+language: python
+description: SLH-DSA or SPHINCS+ signatures from liboqs-python
+match:
+  requires_import:
+    - "oqs"
+  patterns:
+    - '\boqs\.Signature\s*\(\s*[''"](SPHINCS\+-|SLH_DSA_|SLH-DSA-)[^''"]+[''"]'
+finding:
+  algorithm: SLH-DSA
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87. liboqs says it is not for production use."
+  fix: "Use ML-DSA-87, and move production code to pyca/cryptography (mldsa)."

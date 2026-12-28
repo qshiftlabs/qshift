@@ -113,3 +113,48 @@ finding:
   confidence: high
   cnsa2: "Post-quantum, but not a CNSA 2.0 algorithm: CNSA 2.0 key establishment is ML-KEM-1024. HQC is the second KEM NIST chose (2025), as a backup to ML-KEM; its standard (FIPS 207) is not final yet."
   fix: "Fine against quantum attacks. For National Security Systems use ML-KEM-1024; keep HQC as a second KEM next to ML-KEM, not instead of it, until FIPS 207 is final."
+---
+id: rust-fips-pq-below-cnsa2
+language: rust
+description: ML-KEM-512/768 or ML-DSA-44/65 from the fips203 and fips204 crates
+match:
+  requires_import:
+    - "fips203"
+    - "fips204"
+  patterns:
+    - '\bml_kem_(512|768)::\w+'
+    - '\bml_dsa_(44|65)::\w+'
+  not_patterns:
+    - '^\s*(pub\s+)?use\s'
+finding:
+  algorithm: ML-KEM-768/ML-DSA-65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87). NIST IR 8547 accepts them."
+  fix: "Use ml_kem_1024 / ml_dsa_87 for National Security Systems."
+examples:
+  finds:
+    - |
+      use fips203::ml_kem_768;
+      let (ek, dk) = ml_kem_768::KG::try_keygen()?;
+---
+id: rust-fips-pq-cnsa2
+language: rust
+description: ML-KEM-1024 or ML-DSA-87 from the fips203 and fips204 crates
+match:
+  requires_import:
+    - "fips203"
+    - "fips204"
+  patterns:
+    - '\bml_kem_1024::\w+'
+    - '\bml_dsa_87::\w+'
+  not_patterns:
+    - '^\s*(pub\s+)?use\s'
+finding:
+  algorithm: ML-KEM-1024/ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 parameter set."
+  fix: "None needed."

@@ -129,3 +129,54 @@ finding:
   confidence: high
   cnsa2: "Weak today: RSA under 2048 bits is disallowed by NIST SP 800-131A, and quantum-vulnerable."
   fix: "Set the minimum to 2048 or more (wolfSSL_CTX_SetMinRsaKey_Sz(ctx, 2048), WOLFSSL_MIN_RSA_BITS 2048), and plan ML-DSA-87."
+---
+id: c-wolfssl-lms
+language: c
+description: LMS hash-based signatures from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+    - "wolfcrypt/"
+  patterns:
+    - '\bwc_LmsKey_(SetLmsParm|SetParameters|MakeKey|Sign|Verify)\s*\('
+  not_patterns:
+    #wolfCrypt's own declarations
+    - '^\s*(WOLFSSL_API\s+)?int\s+wc_'
+finding:
+  algorithm: LMS
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep track of the one-time key state so no leaf is used twice."
+examples:
+  finds:
+    - |
+      #include <wolfssl/wolfcrypt/lms.h>
+      rc = wc_LmsKey_MakeKey(&key, &rng);
+
+---
+id: c-wolfssl-xmss
+language: c
+description: XMSS hash-based signatures from wolfCrypt
+match:
+  requires_import:
+    - "wolfssl/"
+    - "wolfcrypt/"
+  patterns:
+    - '\bwc_XmssKey_(SetParamStr|MakeKey|Sign|Verify)\s*\('
+  not_patterns:
+    #wolfCrypt's own declarations
+    - '^\s*(WOLFSSL_API\s+)?int\s+wc_'
+finding:
+  algorithm: XMSS
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep track of the one-time key state so no leaf is used twice."
+examples:
+  finds:
+    - |
+      #include <wolfssl/wolfcrypt/xmss.h>
+      rc = wc_XmssKey_MakeKey(&key, &rng);

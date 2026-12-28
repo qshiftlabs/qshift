@@ -119,3 +119,28 @@ match:
 finding:
   algorithm: TLS
   primitive: protocol
+---
+id: inv-java-android-aes
+language: java
+description: AES keys in the Android key store or Jetpack Security
+match:
+  requires_import: ["android.security.keystore", "androidx.security.crypto"]
+  patterns:
+    - '\bKeyGenerator\.getInstance\s*\(\s*(KeyProperties\.)?KEY_ALGORITHM_AES\b'
+    - '\bKeyScheme\.AES256_GCM\b'
+    - '\bFileEncryptionScheme\.AES256_GCM\w*'
+    - '\bPref(Key|Value)EncryptionScheme\.AES256_\w+'
+finding:
+  algorithm: AES
+  primitive: cipher
+---
+id: inv-java-bc-chacha20
+language: java
+description: ChaCha20-Poly1305 from BouncyCastle
+match:
+  requires_import: ["org.bouncycastle.crypto"]
+  patterns:
+    - '(^|[^\w.])ChaCha20Poly1305\s*\('
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: cipher

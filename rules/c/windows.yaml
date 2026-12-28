@@ -5,6 +5,9 @@ match:
   requires_import:
     - "bcrypt.h"
     - "ncrypt.h"
+    #often included through a header of the project
+    - "BCryptOpenAlgorithmProvider"
+    - "NCryptCreatePersistedKey"
   patterns:
     - '\b(BCRYPT|NCRYPT)_(RSA|RSA_SIGN|ECDSA|ECDSA_P256|ECDSA_P384|ECDSA_P521|ECDH|ECDH_P256|ECDH_P384|ECDH_P521|DH|DSA)_ALGORITHM\b'
 finding:
@@ -22,6 +25,9 @@ match:
   requires_import:
     - "bcrypt.h"
     - "ncrypt.h"
+    #often included through a header of the project
+    - "BCryptOpenAlgorithmProvider"
+    - "NCryptCreatePersistedKey"
   patterns:
     - '\bBCRYPT_(MD2|MD4|MD5|SHA1|DES|DESX|3DES|3DES_112|RC2|RC4)_ALGORITHM\b'
 finding:
@@ -39,6 +45,9 @@ match:
   requires_import:
     - "bcrypt.h"
     - "ncrypt.h"
+    #often included through a header of the project
+    - "BCryptOpenAlgorithmProvider"
+    - "NCryptCreatePersistedKey"
   patterns:
     - '\bBCRYPT_(MLKEM_PARAMETER_SET_512|MLKEM_PARAMETER_SET_768|MLDSA_PARAMETER_SET_44|MLDSA_PARAMETER_SET_65)\b'
 finding:
@@ -56,6 +65,9 @@ match:
   requires_import:
     - "bcrypt.h"
     - "ncrypt.h"
+    #often included through a header of the project
+    - "BCryptOpenAlgorithmProvider"
+    - "NCryptCreatePersistedKey"
   patterns:
     - '\bBCRYPT_(MLKEM_PARAMETER_SET_1024|MLDSA_PARAMETER_SET_87)\b'
 finding:
@@ -72,6 +84,10 @@ description: RSA, DH or DSA from the old Windows CryptoAPI (wincrypt.h)
 match:
   requires_import:
     - "wincrypt.h"
+    - "CryptGenKey"
+    - "CryptCreateHash"
+    - "CryptDeriveKey"
+    - "CryptAcquireContext"
   patterns:
     - '\bCALG_(RSA_SIGN|RSA_KEYX|DH_SF|DH_EPHEM|DSS_SIGN|ECDSA|ECDH|ECDH_EPHEM)\b'
 finding:
@@ -88,6 +104,10 @@ description: MD5, SHA-1, DES, 3DES, RC2 or RC4 from the old Windows CryptoAPI
 match:
   requires_import:
     - "wincrypt.h"
+    - "CryptGenKey"
+    - "CryptCreateHash"
+    - "CryptDeriveKey"
+    - "CryptAcquireContext"
   patterns:
     - '\bCALG_(MD2|MD4|MD5|SHA|SHA1|DES|3DES|3DES_112|RC2|RC4)\b'
 finding:

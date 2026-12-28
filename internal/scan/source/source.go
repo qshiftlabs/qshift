@@ -92,6 +92,7 @@ var extLang = map[string]string{
 	".exs":  "erlang",
 	".dart": "dart",
 	".lua":  "lua",
+	".zig":  "zig",
 }
 
 // otherLang names code files of languages without rules, so a scan can say what it could not read.
@@ -105,7 +106,6 @@ var otherLang = map[string]string{
 	".clj":   "Clojure",
 	".cljs":  "Clojure",
 	".cljc":  "Clojure",
-	".zig":   "Zig",
 	".nim":   "Nim",
 	".jl":    "Julia",
 	".fs":    "F#",
@@ -168,7 +168,7 @@ var langNames = map[string]string{
 	"python": "Python", "csharp": "C#", "javascript": "JavaScript", "java": "Java", "go": "Go", "c": "C/C++",
 	"rust": "Rust", "php": "PHP", "ruby": "Ruby", "swift": "Swift", ConfLanguage: "Server config", K8sLanguage: "Kubernetes",
 	ShellLanguage: "Shell", "terraform": "Terraform", "solidity": "Solidity", "erlang": "Erlang",
-	"dart": "Dart", "lua": "Lua",
+	"dart": "Dart", "lua": "Lua", "zig": "Zig",
 }
 
 // DisplayLanguage names the language of a scanned file: TypeScript and Kotlin apart from the rule
@@ -295,6 +295,7 @@ var lineComment = map[string][]string{
 	"erlang":      {"%"},
 	"dart":        {"//", "/*"},
 	"lua":         {"--"},
+	"zig":         {"//"},
 	//Elixir files take the erlang rules but comment with #; % starts a map there (%{...}), iex> lines are doc examples
 	elixirComments: {"#", "iex>", "...>"},
 }
@@ -328,7 +329,7 @@ var testFileSuffixes = []string{
 	"_test.go", "_test.py", "_test.c", "_test.cc", "_test.cpp", "_unittest.cc", "_unittest.cpp", "_tests.cpp", "_spec.rb", "_test.rb",
 	//Common Test suites, EUnit modules and ExUnit files
 	"_suite.erl", "_tests.erl", "_test.erl", "_test.exs",
-	"_test.dart",
+	"_test.zig", "_tests.zig", "_test.dart",
 	//busted specs
 	"_spec.lua", "_test.lua",
 }

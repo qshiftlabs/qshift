@@ -176,6 +176,27 @@ finding:
   cnsa2: "CNSA 2.0 signature algorithm."
   fix: "None needed."
 ---
+id: cs-slh-dsa
+language: csharp
+description: SLH-DSA (FIPS 205) signatures in .NET 10+
+match:
+  requires_import:
+    - "System.Security.Cryptography"
+  patterns:
+    - '\bSlhDsaAlgorithm\.SlhDsa(Sha2|Shake)_(128|192|256)[sf]\b'
+finding:
+  algorithm: SLH-DSA
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum (FIPS 205), but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
+  fix: "Use MLDsaAlgorithm.MLDsa87 where CNSA 2.0 applies; SLH-DSA is fine under NIST IR 8547 and the EU profile."
+examples:
+  finds:
+    - |
+      using System.Security.Cryptography;
+      using var key = SlhDsa.GenerateKey(SlhDsaAlgorithm.SlhDsaSha2_128s);
+---
 id: cs-jwt-classic-alg
 language: csharp
 description: RSA or ECDSA token signing or encryption with Microsoft.IdentityModel (JWT, OpenID Connect)

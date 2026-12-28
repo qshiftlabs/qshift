@@ -10,7 +10,8 @@ match:
   not_patterns:
     #the hash of an HMAC or a key derivation is listed with it
     - '\bhmac\.(new|HMAC|digest)\b'
-    - '\bdigest(mod)?\s*='
+    - '[(,]\s*digest(mod)?\s*='
+    - '^\s*digest(mod)?\s*=[^=]*,\s*$'
     - '\bpbkdf2_hmac\b'
 finding:
   algorithm: SHA-2/SHA-3/BLAKE2
@@ -123,3 +124,48 @@ match:
 finding:
   algorithm: TLS
   primitive: protocol
+---
+id: inv-py-nacl-secretbox
+language: python
+description: XSalsa20-Poly1305 or XChaCha20-Poly1305 with PyNaCl
+match:
+  requires_import: ["nacl"]
+  patterns:
+    - '\b(nacl\.secret|secret)\.Aead\s*\('
+finding:
+  algorithm: XChaCha20-Poly1305
+  primitive: cipher
+---
+id: inv-py-nacl-xsalsa
+language: python
+description: XSalsa20-Poly1305 with PyNaCl (SecretBox)
+match:
+  requires_import: ["nacl"]
+  patterns:
+    - '\bSecretBox\s*\('
+finding:
+  algorithm: XSalsa20-Poly1305
+  primitive: cipher
+---
+id: inv-py-nacl-hash
+language: python
+description: SHA-2 or BLAKE2b with PyNaCl
+match:
+  requires_import: ["nacl.hash"]
+  patterns:
+    - '\bnacl\.hash\.(sha256|sha512|blake2b)\s*\('
+finding:
+  algorithm: SHA-2/BLAKE2
+  primitive: hash
+---
+id: inv-py-nacl-argon2
+language: python
+description: Argon2 password hashing with PyNaCl
+match:
+  requires_import: ["nacl"]
+  patterns:
+    - '\bpwhash\.(argon2id|argon2i)\.\w+\s*\('
+    - '\bpwhash\.str\s*\('
+finding:
+  algorithm: Argon2
+  primitive: kdf

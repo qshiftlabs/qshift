@@ -129,3 +129,21 @@ finding:
   confidence: high
   cnsa2: "Weak today: level 0 lets in RSA and DH keys of any size and broken signature hashes."
   fix: "Drop @SECLEVEL=0 (keep the default level 1 or 2) and fix the peer that needed it."
+---
+id: ruby-openssl-slh-dsa
+language: ruby
+description: SLH-DSA keys with OpenSSL 3.5+
+match:
+  patterns:
+    - '[''"]SLH-DSA-(SHA2|SHAKE)-(128|192|256)[sf][''"]'
+finding:
+  algorithm: SLH-DSA
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum (FIPS 205), but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
+  fix: "Use ML-DSA-87 where CNSA 2.0 applies; SLH-DSA is fine under NIST IR 8547 and the EU profile."
+examples:
+  finds:
+    - |
+      key = OpenSSL::PKey.generate_key("SLH-DSA-SHA2-128s")

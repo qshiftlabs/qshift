@@ -202,6 +202,7 @@ func TestCorpus(t *testing.T) {
 		"javascript/vulnerable.js:8 js-node-weak-cipher",
 		"javascript/vulnerable.js:9 js-node-tls-old",
 		"javascript/vulnerable.js:10 js-jwt-classic-alg",
+		"javascript/vulnerable.js:13 js-pq-cnsa2",
 		"javascript/webcrypto.ts:2 js-webcrypto-classic",
 		"javascript/webcrypto.ts:4 js-webcrypto-classic 4096",
 		"php/legacy.php:2 php-mcrypt",
@@ -482,7 +483,7 @@ func TestIgnoredSuffix(t *testing.T) {
 }
 
 func TestIsTestFile(t *testing.T) {
-	yes := []string{"tls_test.go", "test_crypto.py", "crypto_test.py", "conftest.py", "auth.test.ts", "auth.spec.js", "KeyTest.java", "KeyTests.java", "KeyIT.java", "CryptoTests.cs", "rsa_test.c", "ssl_unittest.cc", "kem_tests.cpp",
+	yes := []string{"enr_test.zig", "tls_test.go", "test_crypto.py", "crypto_test.py", "conftest.py", "auth.test.ts", "auth.spec.js", "KeyTest.java", "KeyTests.java", "KeyIT.java", "CryptoTests.cs", "rsa_test.c", "ssl_unittest.cc", "kem_tests.cpp",
 		"KeyTest.kt", "SigningTests.swift", "key_spec.rb", "test_key.rb", "gen-test-certs.sh", "test.sh", "run_tests.sh", "test-cmd.sh",
 		"rabbit_ssl_SUITE.erl", "couch_hash_tests.erl", "auth_test.exs"}
 	no := []string{"tls.go", "testing.py", "attest.py", "latest.js", "Contest.cs", "protest.go", "latest.c", "attest.cpp",
@@ -700,6 +701,23 @@ func TestEveryRuleHasACase(t *testing.T) {
 }
 
 var ruleCases = []ruleCase{
+	{"psa crypto through the project header", "identity.c", "c", "#include \"meter.h\"\nrc = generate(PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1), 256, PSA_ALG_ECDSA(PSA_ALG_SHA_256), &k);\nrc = generate(PSA_KEY_TYPE_RSA_KEY_PAIR, 2048, alg, &k);\n#define PSA_ALG_ECDSA_BASE ((psa_algorithm_t) 0x06000600)\n#define PSA_X PSA_ALG_ECDSA(h)\n", []string{"c-mbedtls-ecc", "c-mbedtls-rsa"}, model.LevelCritical},
+	{"mbedtls curve25519 setup", "agree.c", "c", "#include <mbedtls/ecdh.h>\nif (mbedtls_ecdh_setup(&ctx, MBEDTLS_ECP_DP_CURVE25519) != 0) return -1;\n", []string{"c-mbedtls-ecc"}, model.LevelCritical},
+	{"windows cng through the project header", "seal.c", "c", "#include \"vault.h\"\nBCryptOpenAlgorithmProvider(&p, BCRYPT_RSA_ALGORITHM, NULL, 0);\nCryptCreateHash(prov, CALG_MD5, 0, 0, &h);\n", []string{"c-cng-classic", "c-capi-weak"}, ""},
+	{"botan lms and xmss", "a.cpp", "c", "#include <botan/xmss.h>\nconst Botan::XMSS_PrivateKey key(Botan::XMSS_Parameters::XMSS_SHA2_10_256, rng);\nBotan::HSS_LMS_PrivateKey lms(rng, \"SHA-256,HW(20,8)\");\n", []string{"c-botan-xmss", "c-botan-lms"}, model.LevelOK},
+	{"c++ using alias", "a.cpp", "c", "#include <botan/ed25519.h>\nusing ManifestKey = Botan::Ed25519_PrivateKey;\nconst ManifestKey key(rng);\n", []string{"c-botan-classic"}, model.LevelCritical},
+	{"android key store keys", "Keys.kt", "java", "import android.security.keystore.KeyProperties\nimport java.security.KeyPairGenerator\nval g = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, \"AndroidKeyStore\")\nval p = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_ML_DSA_65, \"AndroidKeyStore\")\nval s = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES)\n", []string{"java-keypair-classic", "java-pq-below-cnsa2"}, ""},
+	{"kotlin import alias", "A.kt", "java", "import java.security.KeyPairGenerator as Maker\nval g = Maker.getInstance(\"RSA\")\n", []string{"java-keypair-classic"}, model.LevelCritical},
+	{"java static import", "A.java", "java", "import static java.security.KeyPairGenerator.getInstance;\nimport java.security.KeyPair;\nvar g = getInstance(\"EC\", \"BC\");\nvar h = other.getInstance(\"EC\");\n", []string{"java-keypair-classic"}, model.LevelCritical},
+	{"java two static imports of one name say nothing", "A.java", "java", "import static java.security.KeyPairGenerator.getInstance;\nimport static com.acme.Maker.getInstance;\nvar g = getInstance(\"EC\");\n", nil, ""},
+	{"csharp using alias", "A.cs", "csharp", "using Org.BouncyCastle.Crypto.Parameters;\nusing LetterSigner = Org.BouncyCastle.Crypto.Signers.Ed25519Signer;\nvar s = new LetterSigner();\n", []string{"cs-bouncycastle-classic"}, model.LevelCritical},
+	{"js import and require aliases", "a.js", "javascript", "import {\n  createHash as digestOf,\n  randomBytes,\n} from 'node:crypto';\nimport { generateKeyPairSync as make } from 'node:crypto';\nconst { createHash: h2 } = require('crypto');\nconst a = digestOf('md5');\nconst b = make('rsa', { modulusLength: 2048 });\nconst c = h2('sha1');\n", []string{"js-node-weak-hash", "js-node-keypair-classic", "js-node-weak-hash"}, ""},
+	{"js type casts are no aliases", "a.ts", "javascript", "import { createHash } from 'crypto';\nconst x = value as Digest;\nconst d = Digest('md5');\n", nil, ""},
+	{"js slh-dsa", "a.js", "javascript", "import { generateKeyPairSync } from 'node:crypto';\nconst k = generateKeyPairSync('slh-dsa-sha2-128s');\n", []string{"js-node-slh-dsa"}, model.LevelMedium},
+	{"js own publicEncrypt method", "a.js", "javascript", "const crypto = require('crypto');\nclass V {\n  publicEncrypt(data) {\n    return this.vault.publicEncrypt(data);\n  }\n}\n", nil, ""},
+	{"python liboqs falcon and sphincs", "a.py", "python", "import oqs\nwith oqs.Signature(\"Falcon-1024\") as s:\n    pass\nt = oqs.Signature(\"SPHINCS+-SHA2-128s-simple\")\n", []string{"py-liboqs-falcon", "py-liboqs-slh-dsa"}, model.LevelMedium},
+	{"rust fips204 cnsa", "main.rs", "rust", "use fips204::ml_dsa_87;\nlet (pk, sk) = ml_dsa_87::try_keygen()?;\n", []string{"rust-fips-pq-cnsa2"}, model.LevelOK},
+	{"zig std crypto", "a.zig", "zig", "const std = @import(\"std\");\nconst X25519 = std.crypto.dh.X25519;\nconst Key = std.crypto.sign.Ed25519.KeyPair;\nconst H = std.crypto.hash.Md5;\nconst K = std.crypto.kem.ml_kem.MLKem768;\nconst S = std.crypto.sign.mldsa.MLDSA87;\n// const Old = std.crypto.hash.Sha1;\nconst ok = std.crypto.hash.sha2.Sha256;\n", []string{"zig-std-classic", "zig-std-classic", "zig-std-weak-hash", "zig-std-pq-below-cnsa2", "zig-std-pq-cnsa2"}, ""},
 	{"java rsa pkcs1", "A.java", "java", "import javax.crypto.Cipher;\nCipher c = Cipher.getInstance(\"RSA/ECB/PKCS1Padding\");\n", []string{"java-cipher-rsa"}, model.LevelCritical},
 	{"java x9.31 signature", "A.java", "java", "import java.security.Signature;\nSignature s = Signature.getInstance(\"SHA256withRSA/X9.31\", \"BC\");\n", []string{"java-signature-classic"}, model.LevelCritical},
 	{"java bc pkcs1 encoding", "A.java", "java", "import org.bouncycastle.crypto.encodings.PKCS1Encoding;\nAsymmetricBlockCipher c = new PKCS1Encoding(engine);\n", []string{"java-bouncycastle-classic"}, model.LevelCritical},

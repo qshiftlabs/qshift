@@ -1,0 +1,45 @@
+#inventory rules: cryptography that is fine to keep, listed in the CBOM only (rules.LoadInventory)
+id: inv-zig-aes
+language: zig
+description: AES from the Zig standard library
+match:
+  requires_import: ["std.crypto", "crypto."]
+  patterns:
+    - '\baead\.aes_(gcm|ccm|ocb|siv|gcm_siv)\.Aes(128|256)\w+'
+    - '\bcore\.aes\.Aes(128|256)\b'
+finding:
+  algorithm: AES
+  primitive: cipher
+---
+id: inv-zig-chacha20
+language: zig
+description: ChaCha20-Poly1305 from the Zig standard library
+match:
+  requires_import: ["std.crypto", "crypto."]
+  patterns:
+    - '\bchacha_poly\.X?ChaCha20Poly1305\b'
+finding:
+  algorithm: ChaCha20-Poly1305
+  primitive: cipher
+---
+id: inv-zig-hash
+language: zig
+description: SHA-2, SHA-3 or BLAKE2 from the Zig standard library
+match:
+  requires_import: ["std.crypto", "crypto."]
+  patterns:
+    - '\bhash\.(sha2|sha3|blake2)\.\w+'
+finding:
+  algorithm: SHA-2/SHA-3/BLAKE2
+  primitive: hash
+---
+id: inv-zig-hmac
+language: zig
+description: HMAC from the Zig standard library
+match:
+  requires_import: ["std.crypto", "crypto."]
+  patterns:
+    - '\bhmac\.sha2\.HmacSha(224|256|384|512)\b'
+finding:
+  algorithm: HMAC
+  primitive: mac

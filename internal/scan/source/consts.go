@@ -30,7 +30,20 @@ var (
 	goImportAs = regexp.MustCompile(`^\s*(?:import\s+)?([A-Za-z_]\w*|\.)\s+"([\w./\-]+)"\s*(?://.*)?$`)
 	//Rust: use ring as r; use p256::ecdsa as sig; extern crate rsa as r;
 	rustUseAs = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?(?:use|extern\s+crate)\s+(?:::)?(\w+(?:::\w+)*)\s+as\s+(\w+)\s*;`)
-	goVersion = regexp.MustCompile(`^v\d+$`)
+	//Kotlin: import org.bouncycastle.crypto.modes.ChaCha20Poly1305 as BeaconCipher
+	kotlinImportAs = regexp.MustCompile(`^\s*import\s+[\w.]*\b(\w+)\s+as\s+(\w+)\s*;?\s*$`)
+	//Java: import static java.security.KeyPairGenerator.getInstance;
+	javaStatic = regexp.MustCompile(`^\s*import\s+static\s+[\w.]*\b(\w+)\.(\w+)\s*;`)
+	//C#: using Signer = Org.BouncyCastle.Crypto.Signers.Ed25519Signer; C++: using Key = Botan::Ed25519_PrivateKey;
+	usingAs = regexp.MustCompile(`^\s*(?:global\s+)?using\s+(\w+)\s*=\s*(?:\w+(?:\.|::))*(\w+)\s*;`)
+	//JavaScript: import { createHash as digest } from 'crypto', also with one name per line
+	jsImportList = regexp.MustCompile(`^\s*import\b[^{]*\{([^}]*)\}`)
+	jsAsLine     = regexp.MustCompile(`^\s*(\w+)\s+as\s+(\w+)\s*,?\s*$`)
+	jsAsPart     = regexp.MustCompile(`(?:^|,)\s*(\w+)\s+as\s+(\w+)\s*(?:,|$)`)
+	//const { createHash: digest } = require('crypto')
+	jsRequireList = regexp.MustCompile(`^\s*(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:require\s*\(|await\s+import\s*\()`)
+	jsRenamePart  = regexp.MustCompile(`(?:^|,)\s*(\w+)\s*:\s*(\w+)\s*(?:,|$)`)
+	goVersion     = regexp.MustCompile(`^v\d+$`)
 	//an exported call with no package before it, the form a dot import allows
 	goBareCall = regexp.MustCompile(`(^|[^\w.])([A-Z]\w*\s*\()`)
 	//only values that can name an algorithm or a key size are put in
@@ -99,6 +112,16 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				}
 				continue
 			}
+		}
+		if a, isImport := renamedImports(lang, line); isImport {
+			for name, target := range a {
+				//the same name taken from two classes says nothing
+				if old, ok := aliases[name]; ok && old != target {
+					target = name
+				}
+				aliases[name] = target
+			}
+			continue
 		}
 		if strings.Contains(line, ":") {
 			if m := propDef.FindStringSubmatch(line); m != nil && m[1] == m[3] {
@@ -169,6 +192,10 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		if lang == "rust" {
 			before, after = `(^|[^\w.:])(`, `)(::)`
 		}
+		if lang == "c" {
+			//also a variable of the renamed type: const ManifestKey key(rng);
+			before, after = `(^|[^\w.:])(`, `)(\s*[.({]|::|\s+\w+\s*[({;=])`
+		}
 		aliasUse = regexp.MustCompile(before + strings.Join(names, "|") + after)
 	}
 	if use == nil && propUse == nil && aliasUse == nil && dotPkg == "" {
@@ -225,6 +252,55 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		return nil, nil
 	}
 	return out, used
+}
+
+// renamedImports reads one import line of Java, Kotlin, C#, C++ or JavaScript: the names the file gives
+// to imported ones (alias to original), and whether the line is an import that renames
+func renamedImports(lang, line string) (map[string]string, bool) {
+	out := map[string]string{}
+	put := func(ms [][]string) {
+		for _, m := range ms {
+			if m[1] != m[2] {
+				out[m[2]] = m[1]
+			}
+		}
+	}
+	switch lang {
+	case "java":
+		if !strings.Contains(line, "import") {
+			return nil, false
+		}
+		if m := kotlinImportAs.FindStringSubmatch(line); m != nil {
+			out[m[2]] = m[1]
+		} else if m := javaStatic.FindStringSubmatch(line); m != nil {
+			out[m[2]] = m[1] + "." + m[2]
+		}
+	case "csharp", "c":
+		if !strings.Contains(line, "using") {
+			return nil, false
+		}
+		if m := usingAs.FindStringSubmatch(line); m != nil && m[1] != m[2] {
+			out[m[1]] = m[2]
+		}
+	case "javascript":
+		if strings.Contains(line, " as ") {
+			if m := jsAsLine.FindStringSubmatch(line); m != nil {
+				put([][]string{m})
+			} else if m := jsImportList.FindStringSubmatch(line); m != nil {
+				//a comma ends one part and starts the next
+				for _, part := range strings.Split(m[1], ",") {
+					put(jsAsPart.FindAllStringSubmatch(part, 1))
+				}
+			}
+		} else if strings.Contains(line, "require") || strings.Contains(line, "import(") {
+			if m := jsRequireList.FindStringSubmatch(line); m != nil {
+				for _, part := range strings.Split(m[1], ",") {
+					put(jsRenamePart.FindAllStringSubmatch(part, 1))
+				}
+			}
+		}
+	}
+	return out, len(out) > 0
 }
 
 // rustAliasedCrates are the paths of the renamed Rust imports (use ring as r;) written as ring::, the form

@@ -26,6 +26,7 @@ var exampleFile = map[string]string{
 	"erlang":     "app.erl",
 	"dart":       "main.dart",
 	"lua":        "main.lua",
+	"zig":        "main.zig",
 }
 
 // ExampleResult is the outcome of one rule's examples.

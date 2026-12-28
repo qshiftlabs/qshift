@@ -88,3 +88,46 @@ finding:
   confidence: high
   cnsa2: "CNSA 2.0 algorithm."
   fix: "None needed for the algorithm choice."
+---
+id: c-botan-lms
+language: c
+description: LMS (HSS) hash-based signatures from Botan
+match:
+  requires_import:
+    - "botan/"
+    - "Botan::"
+  patterns:
+    - '\bHSS_LMS_(PrivateKey|PublicKey)\s*[(<{>]'
+    - '\bHSS_LMS_(PrivateKey|PublicKey)\s+\w+\s*[({;=]'
+  not_patterns:
+    - '^\s*class\s'
+    - '#include'
+finding:
+  algorithm: LMS
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep the key state safe so no one-time key is used twice."
+
+---
+id: c-botan-xmss
+language: c
+description: XMSS hash-based signatures from Botan
+match:
+  requires_import:
+    - "botan/"
+    - "Botan::"
+  patterns:
+    - '\bXMSS(MT)?_(PrivateKey|PublicKey)\s*[(<{>]'
+    - '\bXMSS(MT)?_(PrivateKey|PublicKey)\s+\w+\s*[({;=]'
+  not_patterns:
+    - '^\s*class\s'
+    - '#include'
+finding:
+  algorithm: XMSS
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm for signing firmware and software (NIST SP 800-208)."
+  fix: "None needed for the algorithm choice; keep the key state safe so no one-time key is used twice."
