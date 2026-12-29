@@ -312,3 +312,98 @@ examples:
     - |
       const crypto = require('crypto');
       const s = crypto.sign('sha256', data, { key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING });
+---
+id: js-node-groups-no-pq
+language: javascript
+description: TLS group list without an ML-KEM group in Node tls / https options (switches off the hybrid default)
+match:
+  requires_import:
+    - 'tls'
+    - 'https'
+    - 'http2'
+  patterns:
+    - '\b(ecdhCurve\s*:|DEFAULT_ECDH_CURVE\s*=)\s*[''"][^''"]*[''"]'
+  not_patterns:
+    - '(?i)mlkem'
+    - '[''"]auto[''"]'
+    - '[''"][''"]'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Remove ecdhCurve to keep the default (Node 24.5+ offers X25519MLKEM768), or put X25519MLKEM768 first (SecP384r1MLKEM1024 for CNSA 2.0)."
+examples:
+  finds:
+    - "const tls = require('tls');\ntls.createServer({ key, cert, ecdhCurve: 'P-256:X25519' });"
+  skips:
+    - "const tls = require('tls');\ntls.createServer({ key, cert, ecdhCurve: 'auto' });"
+    - "const tls = require('tls');\ntls.createServer({ key, cert, ecdhCurve: 'X25519MLKEM768:X25519' });"
+---
+id: js-node-groups-pq-below-cnsa2
+language: javascript
+description: TLS group list with a hybrid group below CNSA 2.0 in Node tls / https options
+match:
+  requires_import:
+    - 'tls'
+    - 'https'
+    - 'http2'
+  patterns:
+    - '\b(ecdhCurve\s*:|DEFAULT_ECDH_CURVE\s*=)\s*[''"][^''"]*(X25519MLKEM768|SecP256r1MLKEM768)'
+  not_patterns:
+    - '(?i)MLKEM1024'
+finding:
+  algorithm: X25519MLKEM768
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024 (SecP384r1MLKEM1024 or MLKEM1024)."
+  fix: "For National Security Systems put SecP384r1MLKEM1024 first; keep X25519MLKEM768 after it for other clients."
+examples:
+  finds:
+    - "const tls = require('tls');\ntls.createServer({ ecdhCurve: 'X25519MLKEM768:X25519' });"
+---
+id: js-node-groups-pq-cnsa2
+language: javascript
+description: TLS group list with an ML-KEM-1024 group in Node tls / https options
+match:
+  requires_import:
+    - 'tls'
+    - 'https'
+    - 'http2'
+  patterns:
+    - '\b(ecdhCurve\s*:|DEFAULT_ECDH_CURVE\s*=)\s*[''"][^''"]*MLKEM1024'
+finding:
+  algorithm: SecP384r1MLKEM1024
+  primitive: key-agreement
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment."
+  fix: "None needed."
+examples:
+  finds:
+    - "const tls = require('tls');\ntls.createServer({ ecdhCurve: 'SecP384r1MLKEM1024:X25519MLKEM768' });"
+---
+id: js-node-sigalgs-sha1
+language: javascript
+description: SHA-1 or MD5 signatures allowed in Node tls / https options (sigalgs)
+match:
+  requires_import:
+    - 'tls'
+    - 'https'
+    - 'http2'
+  patterns:
+    - '(?i)\bsigalgs\s*:\s*[''"][^''"]*(rsa_pkcs1_sha1|ecdsa_sha1|dsa_sha1|\+sha1|\+md5)\b'
+finding:
+  algorithm: SHA-1/MD5 signature
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today: forged signatures are practical with SHA-1 and MD5."
+  fix: "Remove the SHA-1 and MD5 entries, or drop sigalgs to keep the defaults."
+examples:
+  finds:
+    - "const tls = require('tls');\ntls.connect({ host, sigalgs: 'RSA+SHA256:RSA+SHA1' });"
+  skips:
+    - "const tls = require('tls');\ntls.connect({ host, sigalgs: 'ecdsa_secp384r1_sha384' });"

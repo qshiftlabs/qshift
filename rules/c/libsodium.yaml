@@ -56,3 +56,29 @@ finding:
   confidence: high
   cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87 (the EU profile ML-DSA-65 or more)."
   fix: "For CNSA 2.0 sign with ML-DSA-87 from OpenSSL 3.5+ or liboqs."
+---
+id: c-sodium-ristretto255
+language: c
+description: Ristretto255 group operations from libsodium
+match:
+  requires_import:
+    - 'sodium.h'
+    - 'sodium/'
+    - 'crypto_core_ristretto255.h'
+    - 'crypto_scalarmult_ristretto255.h'
+  patterns:
+    - '\bcrypto_(core|scalarmult)_ristretto255(_\w+)?\s*\('
+  not_patterns:
+    - '^(int|void|size_t|static)\s'
+    - '^\s*crypto_\w+\s*\((const\s+)?(unsigned|void)\b'
+finding:
+  algorithm: Ristretto255
+  primitive: other
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable: the security rests on elliptic curve discrete logarithms. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Depends on the protocol built on it: move that protocol to a post-quantum one; ML-DSA-87 and ML-KEM-1024 for plain signatures and key agreement."
+examples:
+  file: a.c
+  finds:
+    - "#include <sodium.h>\ncrypto_core_ristretto255_random(p);"

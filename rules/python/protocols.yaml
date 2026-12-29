@@ -1,0 +1,92 @@
+id: py-spake2
+language: python
+description: SPAKE2 password-authenticated key exchange (spake2)
+match:
+  requires_import:
+    - 'spake2'
+  patterns:
+    - '\bSPAKE2_(A|B|Symmetric)\s*\('
+  not_patterns:
+    - '^\s*class\s'
+finding:
+  algorithm: SPAKE2 (Ed25519 group)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: a recorded login can be attacked once elliptic curves fall. CNSA 2.0 has no password-authenticated key exchange."
+  fix: "No standard post-quantum replacement exists yet. Run it inside a TLS 1.3 connection with X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0), so recorded logins stay protected, and keep the protocol exchangeable."
+examples:
+  finds:
+    - "from spake2 import SPAKE2_A\ns = SPAKE2_A(b\"password\")"
+---
+id: py-sodium-ristretto255
+language: python
+description: Ristretto255 group operations with PyNaCl or pysodium
+match:
+  requires_import:
+    - 'nacl'
+    - 'pysodium'
+  patterns:
+    - '\bcrypto_(core|scalarmult)_ristretto255\w*\s*\('
+  not_patterns:
+    - '^\s*def\s'
+finding:
+  algorithm: Ristretto255
+  primitive: other
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable: the security rests on elliptic curve discrete logarithms. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Depends on the protocol built on it: move that protocol to a post-quantum one; cryptography>=48 has ML-KEM and ML-DSA."
+examples:
+  finds:
+    - "import pysodium\np = pysodium.crypto_scalarmult_ristretto255_base(k)"
+---
+id: py-fastecdsa
+language: python
+description: ECDSA keys and signatures with fastecdsa
+match:
+  requires_import:
+    - 'fastecdsa'
+  patterns:
+    - '\bkeys\.gen_(keypair|private_key)\s*\('
+    - '(^|[^\w.])gen_(keypair|private_key)\s*\('
+    - '\becdsa\.sign\s*\('
+  not_patterns:
+    - '^\s*def\s'
+finding:
+  algorithm: ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Plan ML-DSA with cryptography>=48 (ML-DSA-87 for CNSA 2.0)."
+examples:
+  finds:
+    - "from fastecdsa import curve, ecdsa, keys\nk = keys.gen_private_key(curve.P256)\nr, s = ecdsa.sign(m, k)"
+  skips:
+    - "import keys\nk = keys.gen_private_key(1)"
+---
+id: py-otp-sha1
+language: python
+description: One-time codes (TOTP, HOTP) with the SHA-1 default (pyotp)
+match:
+  requires_import:
+    - 'pyotp'
+  block: true
+  patterns:
+    - '\b(pyotp\.)?(totp\.|hotp\.)?(TOTP|HOTP)\s*\('
+  not_patterns:
+    - '\bdigest\s*=\s*(hashlib\.)?["]?sha(256|512)'
+    - '^\s*(class|from|import)\s'
+finding:
+  algorithm: HMAC-SHA-1 (one-time codes)
+  primitive: mac
+  level: info
+  confidence: high
+  cnsa2: "HMAC over SHA-1 is still safe for one-time codes, but SHA-1 is not a CNSA 2.0 hash: those are SHA-384 or SHA-512."
+  fix: "Nothing urgent. Most authenticator apps read SHA-1 codes only; use SHA-256 or SHA-512 where you control the app."
+examples:
+  finds:
+    - "import pyotp\nt = pyotp.TOTP(secret)"
+  skips:
+    - "import pyotp\nt = pyotp.TOTP(\n    secret,\n    digest=hashlib.sha256)"

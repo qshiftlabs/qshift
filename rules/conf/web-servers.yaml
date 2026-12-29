@@ -1,0 +1,149 @@
+# lighttpd (.conf), Traefik (.toml; its YAML is in rules/k8s) and the App Transport Security part of Info.plist
+id: conf-lighttpd-tls-old
+language: conf
+description: SSL 3.0, TLS 1.0 or TLS 1.1 enabled in lighttpd
+match:
+  patterns:
+    - '(?i)"MinProtocol"\s*=>\s*"(SSLv3|TLSv1|TLSv1\.0|TLSv1\.1|None)"'
+    - '(?i)^\s*ssl\.use-sslv[23]\s*=\s*"enable"'
+    - '(?i)"Protocol"\s*=>\s*"([^"]*[ ,+])?(SSLv3|TLSv1|TLSv1\.1)([ ,"]|$)'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Set ssl.openssl.ssl-conf-cmd = (\"MinProtocol\" => \"TLSv1.2\"), or drop the line: current lighttpd starts at TLS 1.2."
+examples:
+  file: lighttpd.conf
+  finds:
+    - "ssl.openssl.ssl-conf-cmd = (\"MinProtocol\" => \"TLSv1.0\")\n"
+  skips:
+    - "ssl.openssl.ssl-conf-cmd = (\"MinProtocol\" => \"TLSv1.3\")\n"
+---
+id: conf-lighttpd-groups-no-pq
+language: conf
+description: TLS group list without an ML-KEM group in lighttpd (switches off its hybrid default)
+match:
+  patterns:
+    - '(?i)"(Groups|Curves)"\s*=>\s*"[^"]+"'
+    - '(?i)^\s*ssl\.ec-curve\s*=\s*"[^"]+"'
+  not_patterns:
+    - '(?i)mlkem'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Put X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0) first, or remove the list to keep the default, which has it in current versions. Needs lighttpd built with OpenSSL 3.5+."
+examples:
+  file: lighttpd.conf
+  finds:
+    - "ssl.openssl.ssl-conf-cmd += (\"Groups\" => \"X25519:P-256\")\n"
+  skips:
+    - "ssl.openssl.ssl-conf-cmd += (\"Groups\" => \"X25519MLKEM768:X25519\")\n"
+---
+id: conf-lighttpd-weak-cipher
+language: conf
+description: RC4, DES, 3DES, NULL, export or MD5 cipher suites enabled in lighttpd
+match:
+  patterns:
+    - '(?i)^\s*ssl\.cipher-list\s*=\s*"([^"]*[:\s])?\+?([A-Z0-9][A-Z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Remove the weak suites, or drop ssl.cipher-list to keep the defaults."
+examples:
+  file: lighttpd.conf
+  finds:
+    - "ssl.cipher-list = \"ECDHE-RSA-AES256-GCM-SHA384:RC4-SHA\"\n"
+  skips:
+    - "ssl.cipher-list = \"ECDHE+AESGCM:!RC4:!MD5\"\n"
+---
+id: conf-traefik-tls-old
+language: conf
+description: TLS 1.0 or TLS 1.1 allowed in Traefik (TOML)
+match:
+  patterns:
+    - '^\s*minVersion\s*=\s*"VersionTLS1[01]"'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Set minVersion = \"VersionTLS12\" or \"VersionTLS13\"."
+examples:
+  file: dynamic.toml
+  finds:
+    - "[tls.options.default]\n  minVersion = \"VersionTLS10\"\n"
+  skips:
+    - "[tls.options.default]\n  minVersion = \"VersionTLS12\"\n"
+---
+id: conf-traefik-tls12-cap
+language: conf
+description: TLS 1.2 or older as the newest version in Traefik (TOML)
+match:
+  patterns:
+    - '^\s*maxVersion\s*=\s*"VersionTLS1[0-2]"'
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so recorded traffic can be decrypted later."
+  fix: "Remove maxVersion."
+examples:
+  file: dynamic.toml
+  finds:
+    - "[tls.options.default]\n  maxVersion = \"VersionTLS12\"\n"
+---
+id: conf-traefik-groups-no-pq
+language: conf
+description: TLS curve list without an ML-KEM group in Traefik (TOML)
+match:
+  block: true
+  patterns:
+    - '^\s*curvePreferences\s*=\s*\['
+  not_patterns:
+    - '(?i)mlkem'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "Put X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0) first, or remove the list to keep the default, which has it in current versions."
+examples:
+  file: dynamic.toml
+  finds:
+    - "[tls.options.default]\n  curvePreferences = [\"CurveP521\", \"CurveP384\"]\n"
+  skips:
+    - "[tls.options.default]\n  curvePreferences = [\n    \"X25519MLKEM768\",\n    \"X25519\"\n  ]\n"
+---
+id: conf-plist-tls-old
+language: conf
+description: TLS 1.0 or TLS 1.1 allowed for an app connection in Info.plist (App Transport Security)
+match:
+  requires_import:
+    - 'MinimumTLSVersion'
+  patterns:
+    - '^\s*<string>TLSv1\.[01]</string>'
+    - 'MinimumTLSVersion</key>\s*<string>TLSv1\.[01]</string>'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Remove NSExceptionMinimumTLSVersion (the default is TLS 1.2) or set TLSv1.3, and update the server."
+examples:
+  file: Info.plist
+  finds:
+    - "<key>NSExceptionMinimumTLSVersion</key>\n<string>TLSv1.0</string>\n"
+  skips:
+    - "<key>NSExceptionMinimumTLSVersion</key>\n<string>TLSv1.3</string>\n"

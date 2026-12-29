@@ -43,9 +43,50 @@ type composition struct {
 }
 
 type metadata struct {
-	Timestamp string     `json:"timestamp"`
-	Tools     tools      `json:"tools"`
-	Component *component `json:"component,omitempty"`
+	Timestamp string `json:"timestamp"`
+	// Lifecycles says what the document describes: code before a build, a built image or a running server
+	Lifecycles []lifecycle `json:"lifecycles,omitempty"`
+	Tools      tools       `json:"tools"`
+	Component  *component  `json:"component,omitempty"`
+}
+
+type lifecycle struct {
+	Phase string `json:"phase"`
+}
+
+// Subject is what the CBOM is about, as its producer names it; a scanner cannot know it.
+type Subject struct {
+	Name, Version string
+	// Type is product, deployment, service or system
+	Type string
+	// ID is a package URL (pkg:...) for a product, a tag URI (tag:...) for the others
+	ID string
+	// Image says the scan read a built container image, not source code
+	Image bool
+}
+
+// SubjectTypes are the values of Subject.Type, the subject types of the PKI Consortium CBOM profiles
+var SubjectTypes = []string{"product", "deployment", "service", "system"}
+
+// Check says what is wrong with a subject, nil when it is empty or complete
+func (s Subject) Check() error {
+	if s.ID != "" && s.Type == "" {
+		return fmt.Errorf("a CBOM subject id needs a subject type (%s)", strings.Join(SubjectTypes, ", "))
+	}
+	if s.Type == "" {
+		return nil
+	}
+	if !containsStr(SubjectTypes, s.Type) {
+		return fmt.Errorf("unknown CBOM subject type %q (want one of %s)", s.Type, strings.Join(SubjectTypes, ", "))
+	}
+	want := "tag:"
+	if s.Type == "product" {
+		want = "pkg:"
+	}
+	if s.ID != "" && !strings.HasPrefix(s.ID, want) {
+		return fmt.Errorf("the id of a %s starts with %s, not %q", s.Type, want, s.ID)
+	}
+	return nil
 }
 
 type tools struct {
@@ -203,8 +244,27 @@ func (b *builder) algorithm(name, primitive string, bits int) string {
 	return ref
 }
 
+// phases are the CycloneDX lifecycle phases of a result: pre-build for source code, post-build for a container image,
+// discovery for servers that were asked
+func phases(res *model.ScanResult, image bool) []lifecycle {
+	var out []lifecycle
+	switch {
+	case image:
+		out = append(out, lifecycle{"post-build"})
+	case res.FilesScanned > 0:
+		out = append(out, lifecycle{"pre-build"})
+	}
+	if len(res.Endpoints) > 0 {
+		out = append(out, lifecycle{"discovery"})
+	}
+	return out
+}
+
 // Write emits the CBOM. version is "1.6" or "1.7".
-func Write(w io.Writer, res *model.ScanResult, version string) error {
+func Write(w io.Writer, res *model.ScanResult, version string, about Subject) error {
+	if err := about.Check(); err != nil {
+		return err
+	}
 	if version == "" {
 		version = "1.6"
 	}
@@ -234,7 +294,8 @@ func Write(w io.Writer, res *model.ScanResult, version string) error {
 		SerialNumber: "urn:uuid:" + uuid4(),
 		Version:      1,
 		Metadata: metadata{
-			Timestamp: stamp(res.FinishedAt),
+			Timestamp:  stamp(res.FinishedAt),
+			Lifecycles: phases(res, about.Image),
 			Tools: tools{Components: []component{{Type: "application", Name: res.Tool, Version: res.Version,
 				ExtRefs: []extRef{{Type: "website", URL: infoURI}}}}},
 		},
@@ -242,6 +303,26 @@ func Write(w io.Writer, res *model.ScanResult, version string) error {
 	}
 	if res.Root != "" && res.FilesScanned > 0 {
 		out.Metadata.Component = &component{Type: "application", Name: filepath.Base(res.Root)}
+	}
+	if about.Name+about.Version+about.Type != "" {
+		c := out.Metadata.Component
+		if c == nil {
+			c = &component{Type: "application", Name: res.Tool + " scan"}
+			out.Metadata.Component = c
+		}
+		if about.Name != "" {
+			c.Name = about.Name
+		}
+		c.Version = about.Version
+		if about.Type != "" {
+			c.Properties = append(c.Properties, property{"pkic:profile:subjectType", about.Type})
+		}
+		switch {
+		case strings.HasPrefix(about.ID, "pkg:"):
+			c.PURL = about.ID
+		case about.ID != "":
+			c.BOMRef = about.ID
+		}
 	}
 	//a scanner cannot claim a complete list, so only the known gap is stated
 	if res.Coverage != nil && res.Coverage.Partial {

@@ -123,7 +123,7 @@ func TestSchemaValid(t *testing.T) {
 	for _, v := range Versions {
 		t.Run(v, func(t *testing.T) {
 			var buf bytes.Buffer
-			if err := Write(&buf, sample(), v); err != nil {
+			if err := Write(&buf, sample(), v, Subject{}); err != nil {
 				t.Fatal(err)
 			}
 			doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
@@ -139,7 +139,7 @@ func TestSchemaValid(t *testing.T) {
 
 func TestContent(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Write(&buf, sample(), "1.6"); err != nil {
+	if err := Write(&buf, sample(), "1.6", Subject{}); err != nil {
 		t.Fatal(err)
 	}
 	var out struct {
@@ -254,7 +254,7 @@ func TestContent(t *testing.T) {
 }
 
 func TestBadVersion(t *testing.T) {
-	if err := Write(&bytes.Buffer{}, sample(), "1.5"); err == nil {
+	if err := Write(&bytes.Buffer{}, sample(), "1.5", Subject{}); err == nil {
 		t.Error("want an error for 1.5")
 	}
 }
@@ -294,7 +294,7 @@ func TestFamilies17(t *testing.T) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := Write(&buf, sample(), "1.7"); err != nil {
+	if err := Write(&buf, sample(), "1.7", Subject{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`"algorithmFamily": "RSASSA-PKCS1"`, `"algorithmFamily": "ML-KEM"`} {
@@ -306,7 +306,7 @@ func TestFamilies17(t *testing.T) {
 		t.Error("1.7 CBOM still has the deprecated curve field")
 	}
 	buf.Reset()
-	if err := Write(&buf, sample(), "1.6"); err != nil {
+	if err := Write(&buf, sample(), "1.6", Subject{}); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(buf.Bytes(), []byte(`algorithmFamily`)) {
@@ -338,7 +338,7 @@ func TestCipherSuites(t *testing.T) {
 	}}
 	for _, v := range Versions {
 		var buf bytes.Buffer
-		if err := Write(&buf, res, v); err != nil {
+		if err := Write(&buf, res, v, Subject{}); err != nil {
 			t.Fatal(err)
 		}
 		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
@@ -392,7 +392,7 @@ func TestKexNames(t *testing.T) {
 	}}
 	for _, v := range Versions {
 		var buf bytes.Buffer
-		if err := Write(&buf, res, v); err != nil {
+		if err := Write(&buf, res, v, Subject{}); err != nil {
 			t.Fatal(err)
 		}
 		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
@@ -440,7 +440,7 @@ func withInventory() *model.ScanResult {
 func TestInventory(t *testing.T) {
 	comps := func(res *model.ScanResult) map[string]outComp {
 		var buf bytes.Buffer
-		if err := Write(&buf, res, "1.6"); err != nil {
+		if err := Write(&buf, res, "1.6", Subject{}); err != nil {
 			t.Fatal(err)
 		}
 		var out struct {
@@ -485,7 +485,7 @@ func TestInventory(t *testing.T) {
 		t.Errorf("RSA-2048 with an inventory place: level %s, %d places", prop(rsa, "qshift:level"), len(rsa.Evidence.Occurrences))
 	}
 	var buf bytes.Buffer
-	if err := Write(&buf, withInventory(), "1.6"); err != nil {
+	if err := Write(&buf, withInventory(), "1.6", Subject{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), `"name": "TLS_AES_256_GCM_SHA384"`) || !strings.Contains(buf.String(), `"name": "ECDHE-RSA-AES128-GCM-SHA256"`) {
@@ -493,7 +493,7 @@ func TestInventory(t *testing.T) {
 	}
 	for _, v := range Versions {
 		var buf bytes.Buffer
-		if err := Write(&buf, withInventory(), v); err != nil {
+		if err := Write(&buf, withInventory(), v, Subject{}); err != nil {
 			t.Fatal(err)
 		}
 		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
@@ -547,7 +547,7 @@ func TestDefaultNoteNotInCBOM(t *testing.T) {
 	res := sample()
 	res.Findings = []model.Finding{note, noise}
 	var buf bytes.Buffer
-	if err := Write(&buf, res, "1.6"); err != nil {
+	if err := Write(&buf, res, "1.6", Subject{}); err != nil {
 		t.Fatal(err)
 	}
 	out := buf.String()
@@ -556,5 +556,49 @@ func TestDefaultNoteNotInCBOM(t *testing.T) {
 	}
 	if !strings.Contains(out, "p2p.go") {
 		t.Error("Noise finding missing")
+	}
+}
+
+func TestSubjectAndPhase(t *testing.T) {
+	var out struct {
+		Metadata struct {
+			Lifecycles []lifecycle
+			Component  component
+		}
+	}
+	read := func(res *model.ScanResult, about Subject) {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := Write(&buf, res, "1.7", about); err != nil {
+			t.Fatal(err)
+		}
+		out.Metadata.Lifecycles, out.Metadata.Component = nil, component{}
+		if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code := &model.ScanResult{Tool: "qshift", Root: "/src/app", FilesScanned: 3}
+	read(code, Subject{Type: "product", ID: "pkg:github/acme/app@1.2", Name: "Acme App", Version: "1.2"})
+	c := out.Metadata.Component
+	if len(out.Metadata.Lifecycles) != 1 || out.Metadata.Lifecycles[0].Phase != "pre-build" || c.Name != "Acme App" || c.Version != "1.2" || c.PURL != "pkg:github/acme/app@1.2" ||
+		len(c.Properties) != 1 || c.Properties[0] != (property{"pkic:profile:subjectType", "product"}) {
+		t.Errorf("product: %+v", out.Metadata)
+	}
+	read(code, Subject{Type: "service", ID: "tag:acme.com,2027:app"})
+	if c := out.Metadata.Component; c.Name != "app" || c.PURL != "" || c.BOMRef != "tag:acme.com,2027:app" {
+		t.Errorf("service: %+v", c)
+	}
+	read(code, Subject{Image: true})
+	if out.Metadata.Lifecycles[0].Phase != "post-build" || out.Metadata.Component.Name != "app" {
+		t.Errorf("image: %+v", out.Metadata)
+	}
+	read(&model.ScanResult{Tool: "qshift", Endpoints: []any{struct{}{}}}, Subject{})
+	if len(out.Metadata.Lifecycles) != 1 || out.Metadata.Lifecycles[0].Phase != "discovery" {
+		t.Errorf("servers: %+v", out.Metadata.Lifecycles)
+	}
+	for _, s := range []Subject{{ID: "pkg:x"}, {Type: "thing"}, {Type: "product", ID: "tag:x"}, {Type: "system", ID: "pkg:x"}} {
+		if s.Check() == nil {
+			t.Errorf("%+v: no error", s)
+		}
 	}
 }

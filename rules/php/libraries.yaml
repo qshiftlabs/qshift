@@ -99,3 +99,22 @@ finding:
   confidence: high
   cnsa2: "Weak today: unmaintained since 2007 and removed from PHP; its padding and modes are unsafe. CNSA 2.0 cipher: AES-256."
   fix: "Use openssl_encrypt() with aes-256-gcm or sodium_crypto_aead_aes256gcm_encrypt()."
+---
+id: php-sodium-ristretto255
+language: php
+description: Ristretto255 group operations with the sodium extension
+match:
+  patterns:
+    - '\bsodium_crypto_(core|scalarmult)_ristretto255\w*\s*\('
+  not_patterns:
+    - '\bfunction\s'
+finding:
+  algorithm: Ristretto255
+  primitive: other
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable: the security rests on elliptic curve discrete logarithms. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Depends on the protocol built on it: move that protocol to a post-quantum one."
+examples:
+  finds:
+    - "<?php\n$p = sodium_crypto_core_ristretto255_random();"

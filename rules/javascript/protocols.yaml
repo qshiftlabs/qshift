@@ -1,0 +1,155 @@
+id: js-opaque
+language: javascript
+description: OPAQUE password login (@serenity-kit/opaque, @cloudflare/opaque-ts)
+match:
+  requires_import:
+    - '@serenity-kit/opaque'
+    - '@cloudflare/opaque-ts'
+  patterns:
+    - '\bopaque\.(client\.startLogin|client\.startRegistration|server\.startLogin|server\.createSetup|server\.createRegistrationResponse)\s*\('
+    - '\bnew\s+(OpaqueClient|OpaqueServer|RegistrationClient|RegistrationServer)\s*\('
+finding:
+  algorithm: OPAQUE/OPRF (elliptic curve)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: a recorded login can be attacked once elliptic curves fall. CNSA 2.0 has no password-authenticated key exchange."
+  fix: "No standard post-quantum replacement exists yet. Run it inside a TLS 1.3 connection with X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0), so recorded logins stay protected, and keep the protocol exchangeable."
+examples:
+  finds:
+    - "import * as opaque from '@serenity-kit/opaque';\nconst s = opaque.server.createSetup();"
+---
+id: js-noble-ristretto-frost-oprf
+language: javascript
+description: Ristretto255, FROST or OPRF with @noble/curves
+match:
+  requires_import:
+    - '@noble/curves'
+  patterns:
+    - '\b(ristretto255|decaf448)\.Point\b'
+    - '\bRistrettoPoint\.'
+    - '\b\w+_FROST\.\w+'
+    - '\b\w+_oprf\.(oprf|voprf|poprf)\b'
+  not_patterns:
+    - '^\s*(import|export)\b'
+finding:
+  algorithm: Ristretto255/FROST/OPRF (elliptic curve)
+  primitive: other
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable: the security rests on elliptic curve discrete logarithms. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Depends on the protocol built on it; @noble/post-quantum has ml_dsa87 and ml_kem1024 for plain signatures and key agreement."
+examples:
+  finds:
+    - "import { ristretto255 } from '@noble/curves/ed25519.js';\nconst p = ristretto255.Point.BASE.multiply(k);"
+---
+id: js-blind-rsa
+language: javascript
+description: RSA blind signatures, RFC 9474 (@cloudflare/blindrsa-ts)
+match:
+  requires_import:
+    - '@cloudflare/blindrsa-ts'
+  patterns:
+    - '\bRSAP?BSSA\.SHA\d+\.PSS(Zero)?\.(Randomized|Deterministic)\b'
+finding:
+  algorithm: RSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "No standard post-quantum blind signature exists yet. Keep token lifetimes short and the scheme exchangeable."
+examples:
+  finds:
+    - "import { RSABSSA } from '@cloudflare/blindrsa-ts';\nconst suite = RSABSSA.SHA384.PSS.Randomized();"
+---
+id: js-libsignal-classic
+language: javascript
+description: Curve25519 keys with libsignal (@signalapp/libsignal-client)
+match:
+  requires_import:
+    - '@signalapp/libsignal-client'
+  patterns:
+    - '\b(PrivateKey|IdentityKeyPair)\.generate\s*\('
+finding:
+  algorithm: X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "libsignal adds Kyber-1024 to its handshake (PQXDH) next to Curve25519: give each session a Kyber prekey (KEMKeyPair.generate). Identity keys stay classic until libsignal changes them."
+examples:
+  finds:
+    - "import * as S from '@signalapp/libsignal-client';\nconst k = S.IdentityKeyPair.generate();"
+---
+id: js-libsignal-kem
+language: javascript
+description: Kyber-1024 prekeys with libsignal (PQXDH)
+match:
+  requires_import:
+    - '@signalapp/libsignal-client'
+  patterns:
+    - '\bKEMKeyPair\.generate\s*\('
+finding:
+  algorithm: Kyber1024
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, in a hybrid with X25519. The key type is the round 3 Kyber-1024, not the final ML-KEM-1024 of FIPS 203."
+  fix: "Follow libsignal releases; its key types move to ML-KEM-1024."
+examples:
+  finds:
+    - "import * as S from '@signalapp/libsignal-client';\nconst k = S.KEMKeyPair.generate();"
+---
+id: js-md5-packages
+language: javascript
+description: MD5 or SHA-1 with hash-wasm or blueimp-md5
+match:
+  requires_import:
+    - 'hash-wasm'
+    - 'blueimp-md5'
+  patterns:
+    - '(^|[^\w.$])(md5|sha1|createMD5|createSHA1)\s*\('
+  not_patterns:
+    - '\bfunction\s+(md5|sha1)\s*\('
+    - '\bcreateHMAC\s*\('
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use createHash('sha384') from Node crypto, crypto.subtle.digest('SHA-384', data) in the browser, or sha384 from hash-wasm."
+examples:
+  finds:
+    - "import { md5 } from 'hash-wasm';\nconst d = await md5(data);"
+    - "const md5 = require('blueimp-md5');\nconst h = md5(value);"
+  skips:
+    - "import { sha512 } from 'hash-wasm';\nconst d = await sha512(data);"
+---
+id: js-otp-sha1
+language: javascript
+description: One-time codes (TOTP, HOTP) with the SHA-1 default (otplib, otpauth, speakeasy)
+match:
+  requires_import:
+    - 'otplib'
+    - 'otpauth'
+    - 'speakeasy'
+  block: true
+  patterns:
+    - '\bnew\s+(OTPAuth\.)?(TOTP|HOTP)\s*\('
+    - '\b(authenticator|totp|hotp)\.(generate|generateSecret)\s*\('
+    - '\bspeakeasy\.(totp|hotp)\s*\('
+  not_patterns:
+    - '(?i)\balgorithm\s*:\s*[''"`]?sha-?(256|512)'
+finding:
+  algorithm: HMAC-SHA-1 (one-time codes)
+  primitive: mac
+  level: info
+  confidence: high
+  cnsa2: "HMAC over SHA-1 is still safe for one-time codes, but SHA-1 is not a CNSA 2.0 hash: those are SHA-384 or SHA-512."
+  fix: "Nothing urgent. Most authenticator apps read SHA-1 codes only; use SHA-256 or SHA-512 where you control the app."
+examples:
+  finds:
+    - "import * as OTPAuth from 'otpauth';\nconst t = new OTPAuth.TOTP({ issuer: 'a', secret });"
+  skips:
+    - "import * as OTPAuth from 'otpauth';\nconst t = new OTPAuth.TOTP({\n  issuer: 'a',\n  algorithm: 'SHA256',\n});"

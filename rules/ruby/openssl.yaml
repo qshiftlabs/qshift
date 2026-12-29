@@ -89,6 +89,8 @@ match:
   patterns:
     - '[''"](ML-KEM-512|ML-KEM-768|ML-DSA-44|ML-DSA-65|MLKEM512|MLKEM768)[''"]'
     - '\.(groups|ecdh_curves)\s*=\s*[''"](X25519MLKEM768|SecP256r1MLKEM768)'
+  not_patterns:
+    - '{{shown}}'
 finding:
   algorithm: ML-KEM-768/ML-DSA-65
   primitive: kem-or-signature
@@ -107,6 +109,8 @@ match:
   patterns:
     - '[''"](ML-KEM-1024|ML-DSA-87|MLKEM1024|SecP384r1MLKEM1024)[''"]'
     - '\.(groups|ecdh_curves)\s*=\s*[''"](MLKEM1024|SecP384r1MLKEM1024)'
+  not_patterns:
+    - '{{shown}}'
 finding:
   algorithm: ML-KEM-1024/ML-DSA-87
   primitive: kem-or-signature

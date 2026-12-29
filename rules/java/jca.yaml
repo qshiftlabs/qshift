@@ -302,6 +302,8 @@ match:
     - '\bNamedParameterSpec\.ML_(KEM_512|KEM_768|DSA_44|DSA_65)\b'
     - '\b(MLKEMParameterSpec\.ml_kem_(512|768)|MLDSAParameterSpec\.ml_dsa_(44|65))\b'
     - '\bKeyProperties\.KEY_ALGORITHM_ML_(DSA_65|KEM_768)\b'
+  not_patterns:
+    - '{{shown}}'
 finding:
   algorithm: ML-KEM-512/768 or ML-DSA-44/65
   primitive: kem-or-signature
@@ -322,6 +324,8 @@ match:
     - '\bNamedParameterSpec\.ML_(KEM_1024|DSA_87)\b'
     - '\b(MLKEMParameterSpec\.ml_kem_1024|MLDSAParameterSpec\.ml_dsa_87)\b'
     - '\bKeyProperties\.KEY_ALGORITHM_ML_(DSA_87|KEM_1024)\b'
+  not_patterns:
+    - '{{shown}}'
 finding:
   algorithm: ML-KEM-1024 or ML-DSA-87
   primitive: kem-or-signature
@@ -700,3 +704,49 @@ examples:
     - |
       import java.security.KeyPairGenerator;
       var g = KeyPairGenerator.getInstance("Falcon", "BC");
+---
+id: java-bc-content-signer-classic
+language: java
+description: RSA, ECDSA, DSA or EdDSA signer for certificates, CRLs or CMS with Bouncy Castle
+match:
+  requires_import:
+    - 'org.bouncycastle'
+  patterns:
+    - '\b(Jca|Bc\w*)ContentSignerBuilder\s*\(\s*"[A-Za-z0-9]*(?i:with)(RSA|ECDSA|DSA|PLAIN-ECDSA|CVC-ECDSA)[A-Za-z0-9/.-]*"'
+    - '\bJcaContentSignerBuilder\s*\(\s*"(Ed25519|Ed448|EdDSA|RSASSA-PSS)"'
+    - '\bJcaSimpleSignerInfoGeneratorBuilder\b.*\.build\s*\(\s*"[A-Za-z0-9]*(?i:with)(RSA|ECDSA|DSA|PLAIN-ECDSA|CVC-ECDSA)[A-Za-z0-9/.-]*"'
+    - '\bDefaultSignatureAlgorithmIdentifierFinder\s*\(\s*\)\s*\.find\s*\(\s*"[A-Za-z0-9]*(?i:with)(RSA|ECDSA|DSA|PLAIN-ECDSA|CVC-ECDSA)[A-Za-z0-9/.-]*"'
+finding:
+  algorithm: RSA/ECDSA/DSA/EdDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable signature. Replace with ML-DSA-87."
+  fix: "Bouncy Castle 1.79+ takes new JcaContentSignerBuilder(\"ML-DSA-87\"). Public CAs and browsers do not accept such certificates yet, so start with internal ones and keep the name in a setting."
+examples:
+  finds:
+    - "import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;\nvar s = new JcaContentSignerBuilder(\"SHA256withRSA\").build(key);"
+  skips:
+    - "import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;\nvar s = new JcaContentSignerBuilder(\"ML-DSA-87\").build(key);"
+---
+id: java-bc-content-signer-weak
+language: java
+description: SHA-1 or MD5 signature on certificates, CRLs or CMS with Bouncy Castle
+match:
+  requires_import:
+    - 'org.bouncycastle'
+  patterns:
+    - '\b(ContentSignerBuilder|SignatureAlgorithmIdentifierFinder)\b.*"(?i:sha-?1|md5|md2)(?i:with)\w+'
+    - '\b(Jca|Bc\w*)ContentSignerBuilder\s*\(\s*"(?i:sha-?1|md5|md2)(?i:with)\w+'
+finding:
+  algorithm: SHA-1/MD5 signature
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "Weak today: certificates signed with SHA-1 or MD5 can be forged and are refused by browsers."
+  fix: "Use SHA384withECDSA or SHA384withRSA now, and plan ML-DSA-87."
+examples:
+  finds:
+    - "import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;\nvar s = new JcaContentSignerBuilder(\"SHA1withRSA\").build(key);"
+  skips:
+    - "import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;\nvar s = new JcaContentSignerBuilder(\"SHA256withRSA\").build(key);"

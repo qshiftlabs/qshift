@@ -1,0 +1,86 @@
+id: go-ristretto255
+language: go
+description: Ristretto255 group operations (gtank/ristretto255, CIRCL)
+match:
+  requires_import:
+    - '"github.com/gtank/ristretto255"'
+    - '"github.com/cloudflare/circl/group"'
+  patterns:
+    - '\bristretto255\.New(Generator|Identity)?Element\s*\('
+    - '\bgroup\.Ristretto255\b'
+finding:
+  algorithm: Ristretto255
+  primitive: other
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable: the security rests on elliptic curve discrete logarithms. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Depends on the protocol built on it: move that protocol to a post-quantum one; crypto/mldsa and crypto/mlkem in Go 1.27 for plain signatures and key agreement."
+examples:
+  finds:
+    - "import \"github.com/gtank/ristretto255\"\ne := ristretto255.NewGeneratorElement()"
+---
+id: go-opaque-oprf
+language: go
+description: OPAQUE password login or OPRF on elliptic curves (bytemare/opaque, CIRCL oprf)
+match:
+  requires_import:
+    - '"github.com/bytemare/opaque"'
+    - '"github.com/cloudflare/circl/oprf"'
+  patterns:
+    - '\bopaque\.(DefaultConfiguration|DeserializeConfiguration|NewClient|NewServer)\s*\('
+    - '\boprf\.(New(Verifiable|PartialOblivious)?(Client|Server)|GenerateKey|DeriveKey)\s*\('
+finding:
+  algorithm: OPAQUE/OPRF (elliptic curve)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: a recorded login can be attacked once elliptic curves fall. CNSA 2.0 has no password-authenticated key exchange."
+  fix: "No standard post-quantum replacement exists yet. Run it inside a TLS 1.3 connection with X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0), so recorded logins stay protected, and keep the protocol exchangeable."
+examples:
+  finds:
+    - "import \"github.com/bytemare/opaque\"\nconf := opaque.DefaultConfiguration()"
+    - "import \"github.com/cloudflare/circl/oprf\"\nc := oprf.NewClient(oprf.SuiteP384)"
+---
+id: go-blind-rsa
+language: go
+description: RSA blind signatures, RFC 9474 (CIRCL blindrsa)
+match:
+  requires_import:
+    - 'circl/blindsign/blindrsa'
+  patterns:
+    - '\bblindrsa\.New(Client|Verifier|Signer|\w*Verifier)\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "No standard post-quantum blind signature exists yet. Keep token lifetimes short and the scheme exchangeable."
+examples:
+  finds:
+    - "import \"github.com/cloudflare/circl/blindsign/blindrsa\"\nc, err := blindrsa.NewClient(blindrsa.SHA384PSSRandomized, pk)"
+---
+id: go-otp-sha1
+language: go
+description: One-time codes (TOTP, HOTP) with the SHA-1 default (pquerna/otp)
+match:
+  requires_import:
+    - '"github.com/pquerna/otp'
+  block: true
+  patterns:
+    - '\b(totp|hotp)\.Generate\s*\('
+    - '\botp\.AlgorithmSHA1\b'
+  not_patterns:
+    - '\botp\.AlgorithmSHA(256|512)\b'
+finding:
+  algorithm: HMAC-SHA-1 (one-time codes)
+  primitive: mac
+  level: info
+  confidence: high
+  cnsa2: "HMAC over SHA-1 is still safe for one-time codes, but SHA-1 is not a CNSA 2.0 hash: those are SHA-384 or SHA-512."
+  fix: "Nothing urgent. Most authenticator apps read SHA-1 codes only; use SHA-256 or SHA-512 where you control the app."
+examples:
+  finds:
+    - "import \"github.com/pquerna/otp/totp\"\nkey, err := totp.Generate(totp.GenerateOpts{Issuer: \"a\", AccountName: \"b\"})"
+  skips:
+    - "import (\n\"github.com/pquerna/otp\"\n\"github.com/pquerna/otp/totp\"\n)\nkey, err := totp.Generate(totp.GenerateOpts{\n Issuer: \"a\",\n Algorithm: otp.AlgorithmSHA256,\n})"

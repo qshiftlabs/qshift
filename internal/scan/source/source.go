@@ -223,7 +223,32 @@ func LanguageOf(rel string) string {
 	if ext == ".yaml" || ext == ".yml" {
 		return K8sLanguage
 	}
+	//Traefik settings and App Transport Security, read only when hasTLSSettings finds them
+	if ext == ".toml" || strings.HasSuffix(name, "info.plist") {
+		return ConfLanguage
+	}
 	return ""
+}
+
+var (
+	//Traefik, Envoy and Istio TLS settings in a YAML file that is no Kubernetes manifest
+	proxyYAML = regexp.MustCompile(`(?m)^\s*(-\s*)?["']?(curvePreferences|ecdh_curves|ecdhCurves|tls_(minimum|maximum)_protocol_version|(min|max)Version["']?:\s*["']?VersionTLS1)`)
+	//Traefik TLS options in TOML
+	traefikTOML = regexp.MustCompile(`(?m)^\s*(curvePreferences\s*=|(min|max)Version\s*=\s*"VersionTLS1)`)
+)
+
+// hasTLSSettings says whether a file whose name alone does not make it a config file has settings the rules read
+func hasTLSSettings(rel, lang string, content []byte) bool {
+	name := strings.ToLower(path.Base(rel))
+	switch {
+	case lang == K8sLanguage:
+		return IsManifest(content) || springConfig.MatchString(path.Base(rel)) || proxyYAML.Match(content)
+	case lang == ConfLanguage && strings.HasSuffix(name, ".toml"):
+		return traefikTOML.Match(content)
+	case lang == ConfLanguage && strings.HasSuffix(name, "info.plist"):
+		return bytes.Contains(content, []byte("MinimumTLSVersion"))
+	}
+	return true
 }
 
 // dotnetConfig reports a .NET config file: Web.Release.config, MyApp.exe.config, MyLib.dll.config
@@ -531,12 +556,16 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			lang = scripts[f.Rel]
 		}
 		content = Decode(content)
-		if bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 || (lang == K8sLanguage && !IsManifest(content) && !springConfig.MatchString(path.Base(f.Rel))) {
+		if bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 || !hasTLSSettings(f.Rel, lang, content) {
 			return
 		}
 		files++
 		if opts.OnFile != nil {
-			opts.OnFile(DisplayLanguage(f.Rel, lang))
+			shown := DisplayLanguage(f.Rel, lang)
+			if lang == K8sLanguage && !IsManifest(content) {
+				shown = langNames[ConfLanguage]
+			}
+			opts.OnFile(shown)
 		}
 		found := append(ScanFile(f.Rel, lang, content, set.ForLanguage(lang)), keyfiles.Embedded(f.Rel, content, time.Now())...)
 		if lang == "rust" {

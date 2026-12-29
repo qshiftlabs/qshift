@@ -1,0 +1,141 @@
+id: rust-frost
+language: rust
+description: FROST threshold Schnorr signatures (frost-ed25519, frost-secp256k1, frost-ristretto255...)
+match:
+  requires_import:
+    - 'frost_'
+    - 'frost-'
+  patterns:
+    - '\b(frost\w*::)?keys::(generate_with_dealer|dkg::part1)\s*(::<|\()'
+    - '\bfrost\w*::round2::sign\s*\('
+    - '\bround2::sign\s*\('
+  not_patterns:
+    - '^\s*use\s'
+    - '^\s*pub\s+(use|fn)\s'
+    - '^\s*fn\s'
+finding:
+  algorithm: FROST (Schnorr threshold)
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: the security rests on elliptic curve discrete logarithms. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "No threshold version of ML-DSA is standardized yet. List where the group key is trusted and keep the signature scheme exchangeable; ML-DSA-87 for keys that do not need a threshold."
+examples:
+  finds:
+    - "use frost_ed25519 as frost;\nlet (shares, pk) = frost::keys::generate_with_dealer(5, 3, ids, rng)?;\nlet s = frost::round2::sign(&pkg, &nonces, &kp)?;"
+  skips:
+    - "use other as frost;\nfrost::round2::sign(&pkg);"
+---
+id: rust-ristretto255
+language: rust
+description: Ristretto255 group operations from curve25519-dalek
+match:
+  requires_import:
+    - 'curve25519_dalek'
+  patterns:
+    - '\bRistrettoPoint::(random|hash_from_bytes|from_uniform_bytes|from_hash|mul_base|multiscalar_mul|vartime_multiscalar_mul|vartime_double_scalar_mul_basepoint)\b'
+    - '\bRISTRETTO_BASEPOINT_(TABLE|POINT)\b'
+  not_patterns:
+    - '^\s*(pub\s+)?use\s'
+    #a line of an import list
+    - '^\s*(constants::)?RISTRETTO_BASEPOINT_(TABLE|POINT),?\s*$'
+finding:
+  algorithm: Ristretto255
+  primitive: other
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable: the security rests on elliptic curve discrete logarithms. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Depends on the protocol built on it (signatures, commitments, zero-knowledge proofs): move that protocol to a post-quantum one; ML-DSA-87 for plain signatures and ML-KEM-1024 for key agreement."
+examples:
+  finds:
+    - "use curve25519_dalek::constants::RISTRETTO_BASEPOINT_TABLE;\nlet p = &s * RISTRETTO_BASEPOINT_TABLE;"
+  skips:
+    - "use curve25519_dalek::scalar::Scalar;\nlet s = Scalar::random(&mut rng);"
+---
+id: rust-opaque-oprf
+language: rust
+description: OPAQUE password login or OPRF on elliptic curves (opaque-ke, voprf)
+match:
+  requires_import:
+    - 'opaque_ke'
+    - 'voprf'
+  patterns:
+    - '\b(ServerSetup|ClientRegistration|ServerRegistration|ClientLogin|ServerLogin)(::<[^>]*>)?::(new|start|start_with_\w+)\s*\('
+    - '\b(Oprf|Voprf|Poprf)(Client|Server)(::<[^>]*>)?::(new|new_from_seed|new_with_key|blind)\s*\('
+  not_patterns:
+    - '^\s*(pub\s+)?(use|fn)\s'
+finding:
+  algorithm: OPAQUE/OPRF (elliptic curve)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: a recorded login can be attacked once elliptic curves fall. CNSA 2.0 has no password-authenticated key exchange."
+  fix: "No standard post-quantum replacement exists yet. Run it inside a TLS 1.3 connection with X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0), so recorded logins stay protected, and keep the protocol exchangeable."
+examples:
+  finds:
+    - "use opaque_ke::ClientLogin;\nlet r = ClientLogin::<Suite>::start(&mut rng, pw)?;"
+    - "use voprf::OprfClient;\nlet b = OprfClient::<Ristretto255>::blind(input, &mut rng)?;"
+  skips:
+    - "struct ClientLogin;\nlet r = ClientLogin::start(a);"
+---
+id: rust-spake2
+language: rust
+description: SPAKE2 password-authenticated key exchange (spake2)
+match:
+  requires_import:
+    - 'spake2'
+  patterns:
+    - '\bSpake2(::<[^>]*>)?::start_(a|b|symmetric)\s*\('
+finding:
+  algorithm: SPAKE2 (Ed25519 group)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: a recorded login can be attacked once elliptic curves fall. CNSA 2.0 has no password-authenticated key exchange."
+  fix: "No standard post-quantum replacement exists yet. Run it inside a TLS 1.3 connection with X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0), so recorded logins stay protected, and keep the protocol exchangeable."
+examples:
+  finds:
+    - "use spake2::{Ed25519Group, Spake2};\nlet (s, m) = Spake2::<Ed25519Group>::start_a(&pw, &a, &b);"
+---
+id: rust-sodiumoxide
+language: rust
+description: X25519 or Ed25519 keys with sodiumoxide (unmaintained)
+match:
+  requires_import:
+    - 'sodiumoxide'
+  patterns:
+    - '\b(box_|curve25519xsalsa20poly1305)::(gen_keypair|keypair_from_seed|seal|precompute)\s*\('
+    - '\b(sign|ed25519)::(gen_keypair|keypair_from_seed|sign|sign_detached)\s*\('
+    - '\bkx::(gen_keypair|client_session_keys|server_session_keys)\s*\('
+    - '\bsealedbox::seal\s*\('
+finding:
+  algorithm: X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment). The crate is no longer maintained."
+  fix: "Move to a maintained crate with post-quantum algorithms: aws-lc-rs, or ml-kem and ml-dsa from RustCrypto."
+examples:
+  finds:
+    - "use sodiumoxide::crypto::box_;\nlet (pk, sk) = box_::gen_keypair();"
+  skips:
+    - "use sodiumoxide::crypto::secretbox;\nlet k = secretbox::gen_key();"
+---
+id: rust-blind-rsa
+language: rust
+description: RSA blind signatures, RFC 9474 (blind-rsa-signatures)
+match:
+  requires_import:
+    - 'blind_rsa_signatures'
+  patterns:
+    - '\bKeyPair\w*(::<[^>]*>)?::generate\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "No standard post-quantum blind signature exists yet. Keep token lifetimes short and the scheme exchangeable."
+examples:
+  finds:
+    - "use blind_rsa_signatures::{KeyPair, Sha384, PSS, Randomized};\nlet kp = KeyPair::<Sha384, PSS, Randomized>::generate(&mut rng, 2048)?;"

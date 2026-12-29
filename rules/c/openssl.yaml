@@ -216,6 +216,7 @@ match:
     - '\bSSL_GROUP_X25519_MLKEM768\b'
     - '\bEVP_hpke_mlkem768\s*\('
   not_patterns:
+    - '{{shown}}'
     #the library's own declarations and defines
     - '^\s*(OPENSSL_EXPORT\b|#\s*define\s+SSL_GROUP_)'
     - '^\s*(OPENSSL_EXPORT\s+)?const\s+EVP_HPKE_KEM\s*\*\s*EVP_hpke_\w+\s*\('
@@ -255,6 +256,7 @@ match:
     - '\bSSL_GROUP_MLKEM1024\b'
     - '\bEVP_hpke_mlkem1024\s*\('
   not_patterns:
+    - '{{shown}}'
     - '^\s*(OPENSSL_EXPORT\b|#\s*define\s+SSL_GROUP_)'
     - '^\s*(OPENSSL_EXPORT\s+)?const\s+EVP_HPKE_KEM\s*\*\s*EVP_hpke_\w+\s*\('
 finding:

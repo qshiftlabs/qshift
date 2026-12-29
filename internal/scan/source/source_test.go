@@ -913,7 +913,7 @@ var ruleCases = []ruleCase{
 	{"py xmss params", "a.py", "python", "PARAMS = \"XMSS-SHA2_10_256\"\n", []string{"py-xmss-params"}, model.LevelOK},
 	{"py pyca getattr", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric import mlkem\ncls = getattr(mlkem, f\"MLKEM{LEVEL}PrivateKey\")\n", []string{"py-pyca-pq-runtime-size"}, model.LevelInfo},
 	{"py md5 in a dispatch table", "a.py", "python", "import hashlib\nCHECKSUMS = {\n    \"legacy\": hashlib.md5,\n    \"default\": hashlib.sha256,\n}\n", []string{"py-hashlib-md5"}, model.LevelHigh},
-	{"py hmac sha1 by name", "a.py", "python", "import hashlib, hmac\nmac = hmac.new(key, msg, hashlib.sha1)\nt = pyotp.TOTP(s, digest=hashlib.sha1)\nm = hmac.new(key, msg, digestmod=hashlib.md5)\n", nil, ""},
+	{"py hmac sha1 by name", "a.py", "python", "import hashlib, hmac\nmac = hmac.new(key, msg, hashlib.sha1)\nt = pyotp.TOTP(s, digest=hashlib.sha1)\nm = hmac.new(key, msg, digestmod=hashlib.md5)\n", []string{"py-otp-sha1"}, model.LevelInfo},
 	{"py pyca getattr sha1", "a.py", "python", "from cryptography.hazmat.primitives import hashes\nh = hashes.Hash(getattr(hashes, \"SHA1\")())\nk = hashes.Hash(getattr(hashes, \"SHA384\")())\n", []string{"py-cryptography-weak-hash"}, ""},
 	{"cs md5 factory by name", "a.cs", "csharp", "using System.Security.Cryptography;\nvar d = new Dictionary<string, Func<HashAlgorithm>> {\n    [\"legacy\"] = MD5.Create,\n    [\"modern\"] = SHA512.Create,\n};\nvar n = new HashAlgorithmName(\"SHA1\");\n", []string{"cs-weak-hash", "cs-weak-hash"}, ""},
 	{"c getters in a table", "a.c", "c", "#include <openssl/evp.h>\nstatic const struct p P = {\"ledger\", EVP_sha1};\nstatic const struct c C = {\"pin\", EVP_des_ede3_ecb};\nstatic const struct g G = {\"ok\", EVP_sha384};\n", []string{"c-openssl-weak-hash", "c-openssl-weak-cipher"}, ""},
@@ -961,6 +961,9 @@ var ruleCases = []ruleCase{
 	{"c nid ml-kem-1024 without a library include", "kem.h", "c", "#include \"utils/blob.h\"\n#define S2N_NID_MLKEM1024 NID_MLKEM1024\n", []string{"c-openssl-nid-pq-cnsa2"}, model.LevelOK},
 	{"c nid ml-dsa-65", "sig.c", "c", "int nid = NID_ML_DSA_65;\n", []string{"c-openssl-nid-pq-below-cnsa2"}, model.LevelMedium},
 	{"c nid list of the library itself", "obj_mac.h", "c", "#define NID_ML_KEM_1024 1456\n", nil, ""},
+	{"java post-quantum name only shown", "A.java", "java", "import java.security.*;\nlog.info(\"ML-KEM-1024\");\nString title = \"ML-KEM-1024\";\nvar k = KeyPairGenerator.getInstance(\"ML-KEM-1024\");\n", []string{"java-pq-cnsa2"}, model.LevelOK},
+	{"c post-quantum name only printed", "a.c", "c", "#include <openssl/evp.h>\nprintf(\"ML-KEM-768 is on\\n\");\nputs(\"ML-KEM-768\");\n", nil, ""},
+	{"php in a laravel blade page", "resources/views/a.blade.php", "php", "<b>{{ md5($user->email) }}</b>\n", []string{"php-weak-hash"}, ""},
 	{"c boringssl hpke ml-kem-768", "a.c", "c", "#include <openssl/hpke.h>\nif (!EVP_HPKE_KEY_generate(key, EVP_hpke_mlkem768())) return 1;\n", []string{"c-openssl-pq-below-cnsa2"}, model.LevelMedium},
 	{"c boringssl hpke x25519", "a.c", "c", "#include <openssl/hpke.h>\nEVP_HPKE_KEY_generate(key, EVP_hpke_x25519_hkdf_sha256());\n", []string{"c-boringssl-hpke-classic"}, model.LevelCritical},
 	{"c boringssl hpke header declaration", "hpke.h", "c", "#include <openssl/hpke.h>\nOPENSSL_EXPORT const EVP_HPKE_KEM *EVP_hpke_mlkem768(void);\nOPENSSL_EXPORT const EVP_HPKE_KEM *EVP_hpke_x25519_hkdf_sha256(void);\n", nil, ""},
@@ -1429,5 +1432,39 @@ func TestLuaCommentLines(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("line %d %q: comment %v, want %v", i, src[i], got[i], want[i])
 		}
+	}
+}
+
+func TestTLSSettingsFiles(t *testing.T) {
+	root := t.TempDir()
+	for name, text := range map[string]string{
+		"traefik/dynamic.yml":  "tls:\n  options:\n    default:\n      minVersion: VersionTLS10\n      curvePreferences:\n        - CurveP521\n",
+		"traefik/dynamic.toml": "[tls.options.default]\n  minVersion = \"VersionTLS11\"\n",
+		"envoy.yaml":           "common_tls_context:\n  tls_params:\n    tls_minimum_protocol_version: TLSv1_0\n",
+		"ios/App-Info.plist":   "<key>NSExceptionMinimumTLSVersion</key>\n<string>TLSv1.0</string>\n",
+		"pyproject.toml":       "[tool.x]\nminVersion = \"3.9\"\n",
+		"Info.plist":           "<key>CFBundleName</key>\n<string>TLSv1.0</string>\n",
+		"values.yaml":          "minVersion: 3\n",
+	} {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown := map[string]int{}
+	findings, n, err := Scan(root, builtinSet(t), Options{OnFile: func(l string) { shown[l]++ }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range findings {
+		got = append(got, f.Location.Path+" "+f.RuleID)
+	}
+	want := "envoy.yaml k8s-proxy-tls-old,ios/App-Info.plist conf-plist-tls-old,traefik/dynamic.toml conf-traefik-tls-old,traefik/dynamic.yml k8s-tls-old,traefik/dynamic.yml k8s-proxy-groups-no-pq"
+	if n != 4 || shown["Server config"] != 4 || strings.Join(got, ",") != want {
+		t.Errorf("files %d, shown %v, findings %v", n, shown, got)
 	}
 }

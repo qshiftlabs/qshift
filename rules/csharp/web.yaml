@@ -1,0 +1,43 @@
+id: cs-oidc-development-key
+language: csharp
+description: RSA token keys made by IdentityServer or OpenIddict helpers
+match:
+  requires_import:
+    - 'IdentityServer'
+    - 'OpenIddict'
+    - 'AddOpenIddict'
+    - 'AddIdentityServer'
+  patterns:
+    - '\.AddDeveloperSigningCredential\s*\('
+    - '\.Add(Development|Ephemeral)(Signing|Encryption)(Certificate|Key)\s*\('
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable token signatures or encryption. These helpers make RSA keys, meant for development only."
+  fix: "Load a real key from a key store in production, keep token lifetimes short, and plan ML-DSA tokens (RFC 9964) once your clients support them."
+examples:
+  finds:
+    - "builder.Services.AddIdentityServer().AddDeveloperSigningCredential();"
+  skips:
+    - "builder.Services.AddSwaggerGen();"
+---
+id: cs-dataprotection-certificate
+language: csharp
+description: ASP.NET Core data protection keys wrapped with a certificate (RSA)
+match:
+  requires_import:
+    - 'DataProtection'
+  patterns:
+    - '\.ProtectKeysWithCertificate\s*\('
+finding:
+  algorithm: RSA
+  primitive: kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: the key ring is encrypted to an RSA key, so a copied key ring can be opened later. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Keep the key ring out of reach (key vault, restricted storage) or protect it with a symmetric key in a key vault or HSM."
+examples:
+  finds:
+    - "using Microsoft.AspNetCore.DataProtection;\nservices.AddDataProtection().ProtectKeysWithCertificate(cert);"

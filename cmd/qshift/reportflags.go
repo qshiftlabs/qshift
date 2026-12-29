@@ -6,6 +6,7 @@ import (
 
 	"github.com/qshiftlabs/qshift/internal/grade"
 	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/report/cbom"
 )
 
 // reportFlags are the output, profile and --fail-on flags of scan and probe
@@ -13,6 +14,7 @@ type reportFlags struct {
 	format, jsonPath, sarifPath, cbomPath, cbomVersion *string
 	htmlPath, title, mdPath, failOn, profile           *string
 	cqPath                                             *string
+	subName, subVersion, subType, subID                *string
 }
 
 func addReportFlags(fs *flag.FlagSet) *reportFlags {
@@ -22,6 +24,10 @@ func addReportFlags(fs *flag.FlagSet) *reportFlags {
 		sarifPath:   fs.String("sarif", "", "also write SARIF 2.1.0 to this file"),
 		cbomPath:    fs.String("cbom", "", "also write a CycloneDX CBOM to this file"),
 		cbomVersion: fs.String("cbom-version", "1.6", "CycloneDX version of the CBOM: 1.6 or 1.7"),
+		subType:     fs.String("subject-type", "", "CBOM: what it describes: product, deployment, service or system"),
+		subID:       fs.String("subject-id", "", "CBOM: its identifier, a package URL for a product (pkg:github/acme/app@1.2), a tag URI for the others (tag:acme.com,2027:app)"),
+		subName:     fs.String("subject-name", "", "CBOM: its name (default: the folder)"),
+		subVersion:  fs.String("subject-version", "", "CBOM: its version"),
 		htmlPath:    fs.String("html", "", "also write a self-contained HTML report to this file"),
 		title:       fs.String("title", "", "name shown on the HTML report (default: the folder or the servers)"),
 		mdPath:      fs.String("markdown", "", "also write a short Markdown summary to this file"),
@@ -49,11 +55,18 @@ func (f *reportFlags) check() (string, model.Level, error) {
 	if *f.cbomVersion != "1.6" && *f.cbomVersion != "1.7" {
 		return "", "", fmt.Errorf("unknown CBOM version %q: use 1.6 or 1.7", *f.cbomVersion)
 	}
+	if err := f.subject().Check(); err != nil {
+		return "", "", err
+	}
 	return profile, threshold, nil
 }
 
+func (f *reportFlags) subject() cbom.Subject {
+	return cbom.Subject{Name: *f.subName, Version: *f.subVersion, Type: *f.subType, ID: *f.subID}
+}
+
 func (f *reportFlags) opts(threshold model.Level, linkBase string) outputOpts {
-	return outputOpts{format: *f.format, jsonPath: *f.jsonPath, sarifPath: *f.sarifPath, cbomPath: *f.cbomPath, cbomVersion: *f.cbomVersion,
+	return outputOpts{format: *f.format, jsonPath: *f.jsonPath, sarifPath: *f.sarifPath, cbomPath: *f.cbomPath, cbomVersion: *f.cbomVersion, cbomAbout: f.subject(),
 		htmlPath: *f.htmlPath, title: *f.title, mdPath: *f.mdPath, cqPath: *f.cqPath, linkBase: linkBase, threshold: threshold}
 }
 

@@ -516,6 +516,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	}
 
 	o := rf.opts(threshold, *linkBase)
+	o.cbomAbout.Image = imageRoot != ""
 	if img == nil {
 		o.cqPrefix = pathBelowWorkdir(root)
 	}
@@ -586,6 +587,7 @@ func pathBelowWorkdir(root string) string {
 type outputOpts struct {
 	format, jsonPath, sarifPath string
 	cbomPath, cbomVersion       string
+	cbomAbout                   cbom.Subject
 	htmlPath, title             string
 	mdPath, linkBase            string
 	cqPath, cqPrefix            string
@@ -604,7 +606,7 @@ func emit(res *model.ScanResult, set *rules.Set, o outputOpts, stdout, stderr io
 	case "sarif":
 		err = sarif.Write(stdout, res, set)
 	case "cbom":
-		err = cbom.Write(stdout, res, o.cbomVersion)
+		err = cbom.Write(stdout, res, o.cbomVersion, o.cbomAbout)
 	case "markdown":
 		err = markdown.Write(stdout, res, markdown.Options{LinkBase: o.linkBase})
 	default:
@@ -624,7 +626,7 @@ func emit(res *model.ScanResult, set *rules.Set, o outputOpts, stdout, stderr io
 		err = writeFile(o.mdPath, func(w io.Writer) error { return markdown.Write(w, res, markdown.Options{LinkBase: o.linkBase}) })
 	}
 	if err == nil && o.cbomPath != "" {
-		err = writeFile(o.cbomPath, func(w io.Writer) error { return cbom.Write(w, res, o.cbomVersion) })
+		err = writeFile(o.cbomPath, func(w io.Writer) error { return cbom.Write(w, res, o.cbomVersion, o.cbomAbout) })
 	}
 	if err == nil && o.cqPath != "" {
 		err = writeFile(o.cqPath, func(w io.Writer) error { return codequality.Write(w, res, o.cqPrefix) })

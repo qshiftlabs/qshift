@@ -1,0 +1,72 @@
+id: java-cryptography-kotlin-classic
+language: java
+description: RSA, ECDSA, ECDH, EdDSA, XDH, DSA or DH with cryptography-kotlin
+match:
+  requires_import:
+    - 'dev.whyoleg.cryptography'
+  patterns:
+    - '\.get\s*\(\s*(RSA\.(OAEP|PSS|PKCS1|RAW)|ECDSA|ECDH|EdDSA|XDH|DSA|DH)\s*\)'
+finding:
+  algorithm: RSA/ECDSA/ECDH/EdDSA/XDH/DSA/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Plan ML-KEM and ML-DSA through the platform (JDK 24+ has both) and keep the algorithm in one place."
+examples:
+  finds:
+    - "import dev.whyoleg.cryptography.*\nval e = CryptographyProvider.Default.get(ECDSA)"
+  skips:
+    - "import dev.whyoleg.cryptography.*\nval a = CryptographyProvider.Default.get(AES.GCM)"
+---
+id: java-kotlin-weak-hash
+language: java
+description: MD5 or SHA-1 with cryptography-kotlin, KotlinCrypto or Krypto
+match:
+  requires_import:
+    - 'dev.whyoleg.cryptography'
+    - 'org.kotlincrypto.hash.md'
+    - 'org.kotlincrypto.hash.sha1'
+    - 'korlibs.crypto'
+    - 'com.soywiz.krypto'
+  patterns:
+    - '\.get\s*\(\s*(MD5|SHA1)\s*\)'
+    - '(^|[^\w.])(MD5|SHA1)\s*\(\s*\)'
+    - '\b(MD5|SHA1)\.digest\s*\('
+    - '\.(md5|sha1)\s*\(\s*\)'
+  not_patterns:
+    - '\bclass\s'
+finding:
+  algorithm: MD5/SHA-1
+  primitive: hash
+  level: high
+  confidence: high
+  cnsa2: "Broken or deprecated hash. CNSA 2.0 hashes: SHA-384 or SHA-512."
+  fix: "Use SHA384 or SHA512 from the same library."
+examples:
+  finds:
+    - "import org.kotlincrypto.hash.sha1.SHA1\nval d = SHA1().digest(b)"
+    - "import korlibs.crypto.*\nval h = bytes.md5()"
+  skips:
+    - "import org.kotlincrypto.hash.sha2.SHA512\nval d = SHA512().digest(b)"
+---
+id: java-libsignal-classic
+language: java
+description: Curve25519 keys with libsignal
+match:
+  requires_import:
+    - 'org.signal.libsignal'
+    - 'org.whispersystems.libsignal'
+  patterns:
+    - '\b(ECKeyPair|IdentityKeyPair)\.generate\s*\('
+    - '\bCurve\.(generateKeyPair|calculateAgreement|calculateSignature)\s*\('
+finding:
+  algorithm: X25519/Ed25519
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Current libsignal adds Kyber-1024 to its handshake (PQXDH) next to Curve25519: give each session a Kyber prekey (KEMKeyPair.generate). Identity keys stay classic until libsignal changes them."
+examples:
+  finds:
+    - "import org.signal.libsignal.protocol.ecc.ECKeyPair\nval k = ECKeyPair.generate()"

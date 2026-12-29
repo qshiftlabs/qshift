@@ -164,10 +164,12 @@ func (r *Rule) DowngradeByFunction() bool {
 // macros a pattern may use; {{secret}} is a name that holds a token, secret, password, IV, OTP or CSRF
 // value, or a key with a word that makes it a secret one (apiKey, AES_KEY, session_key), in snake, camel
 // or upper case; a bare key is mostly a map or list key, and keyboard or private never match. {{nonce}}
-// is a salt or nonce name: often only unique, not secret (request ids, proof-of-work starts)
+// is a salt or nonce name: often only unique, not secret (request ids, proof-of-work starts); {{shown}} is a
+// line that only prints or labels something, so a name in it is mentioned, not used
 var macros = strings.NewReplacer(
 	"{{secret}}", `(?:\b(?:\w*[_.])?(?:token|secret|passw(?:or)?d|pwd|iv|otp|csrf)s?(?:[_.A-Z0-9]\w*)?\b|\b\w*[a-z0-9](?:Token|Secret|Passw(?:or)?d|Pwd|Iv|IV|Otp|OTP|Csrf|CSRF)s?(?:[_A-Z0-9]\w*)?\b|\b(?:\w*_)?(?:TOKEN|SECRET|PASSW(?:OR)?D|PWD|IV|OTP|CSRF)S?(?:_\w*)?\b|\b\w*?(?i:api|secret|private|priv|encryption|enc|aes|des|hmac|signing|session|master|crypto|cipher|auth|access|shared|wrap|jwt|license|activation)_?(?:[Kk]eys?|KEYS?)(?:[_.A-Z0-9]\w*)?\b)`,
 	"{{nonce}}", `(?:\b(?:\w*[_.])?(?:salt|nonce)s?(?:[_.A-Z0-9]\w*)?\b|\b\w*[a-z0-9](?:Salt|Nonce)s?(?:[_A-Z0-9]\w*)?\b|\b(?:\w*_)?(?:SALT|NONCE)S?(?:_\w*)?\b)`,
+	"{{shown}}", `(?i)\b(?:printf?|fprintf|snprintf|println!?|eprintln!?|puts|echo|panic!?|throw|raise|cout|cerr|print|log(?:ger)?(?:[.:]+\w+)?|(?:warn|error|info|debug|trace)!?)\s*(?:\(|<<|["'])|\b(?:label|title|description|display_?name|message|tooltip|help|placeholder)\s*(?::=|[:=]|=>)|<(?:option|label|li|p|td)\b`,
 	"{{not_secret}}", `(?i)(?:key|token|secret|salt|nonce|iv|otp)s?_?(?:len|length|size|count|num|number|index|idx|id|name|type|bits|delay|timeout|ttl|offset|pos|position|interval|age|version|time|expir\w*)\b`,
 )
 

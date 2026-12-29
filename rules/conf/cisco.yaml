@@ -1,0 +1,181 @@
+# Cisco IOS, IOS XE and ASA: show running-config saved as .cfg or .conf
+id: conf-cisco-ike-weak
+language: conf
+description: DES, 3DES or MD5 in the VPN settings of a Cisco router or firewall
+match:
+  requires_import:
+    - 'crypto isakmp policy'
+    - 'crypto ikev2 proposal'
+    - 'crypto ipsec transform-set'
+    - 'crypto ikev1 policy'
+    - 'crypto ipsec ikev1 transform-set'
+    - 'crypto ikev2 policy'
+  patterns:
+    - '^\s+(encr|encryption)\s+([\w-]+\s+)*(des|3des)(\s|$)'
+    - '^\s+(hash|integrity|prf)\s+([\w-]+\s+)*md5(\s|$)'
+    - '^\s*crypto\s+ipsec\s+(ikev1\s+)?transform-set\s.*\b(esp-des|esp-3des|esp-md5-hmac|ah-md5-hmac)\b'
+    - '^\s+protocol\s+esp\s+(encryption|integrity)\s+([\w-]+\s+)*(des|3des|md5)(\s|$)'
+finding:
+  algorithm: DES/3DES/MD5
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (RFC 8221 and RFC 8247 retire them). CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use IKEv2 with encryption aes-gcm-256, prf sha384 and group 20, and transform-set esp-gcm 256."
+examples:
+  file: router.cfg
+  finds:
+    - "crypto isakmp policy 10\n encr 3des\n hash md5\n group 2\n"
+  skips:
+    - "crypto ikev2 proposal P\n encryption aes-gcm-256\n prf sha384\n group 20\n"
+---
+id: conf-cisco-dh-weak
+language: conf
+description: Diffie-Hellman group 1, 2 or 5 in the VPN settings of a Cisco router or firewall
+match:
+  requires_import:
+    - 'crypto isakmp policy'
+    - 'crypto ikev2 proposal'
+    - 'crypto ipsec transform-set'
+    - 'crypto ikev1 policy'
+    - 'crypto ipsec ikev1 transform-set'
+    - 'crypto ikev2 policy'
+  patterns:
+    - '^\s+group\s+(\d+\s+)*(1|2|5)(\s|$)'
+    - '^\s*(crypto\s+map\s+\S+\s+\d+\s+)?set\s+pfs\s+group(1|2|5)\s*$'
+finding:
+  algorithm: MODP-768/1024/1536
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today: groups of 1536 bits and less are too small, and quantum-vulnerable."
+  fix: "Use group 20 (ECP-384) or 16 now, and add ML-KEM (IOS XE 26.1+: pqc mlkem768 optional) where both sides support it."
+examples:
+  file: router.cfg
+  finds:
+    - "crypto isakmp policy 10\n encr aes 256\n group 2\n"
+  skips:
+    - "crypto isakmp policy 10\n encr aes 256\n group 14\n"
+---
+id: conf-cisco-ike-no-pq
+language: conf
+description: Classic key exchange only in the VPN settings of a Cisco router or firewall (no ML-KEM and no post-quantum preshared key)
+match:
+  requires_import:
+    - 'crypto isakmp policy'
+    - 'crypto ikev2 proposal'
+    - 'crypto ipsec transform-set'
+    - 'crypto ikev1 policy'
+    - 'crypto ipsec ikev1 transform-set'
+    - 'crypto ikev2 policy'
+  not_in_file:
+    - ' ppk manual'
+    - ' ppk dynamic'
+    - 'ml-kem'
+    - 'mlkem'
+  patterns:
+    - '^\s+group\s+(\d+\s+)*(1[4-9]|2[0-9]|3[12])(\s|$)'
+    - '^\s*(crypto\s+map\s+\S+\s+\d+\s+)?set\s+pfs\s+group(1[4-9]|2[0-9]|3[12])\s*$'
+finding:
+  algorithm: classic IKE key exchange
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: recorded IPsec traffic can be decrypted later. CNSA 2.0 wants ML-KEM-1024."
+  fix: "IOS XE 26.1+ has ML-KEM: add pqc mlkem768 optional to the IKEv2 proposal, and crypto ikev2 fragmentation. Older releases with RFC 8784 support take a post-quantum preshared key instead (ppk manual in the IKEv2 keyring)."
+examples:
+  file: router.cfg
+  finds:
+    - "crypto ikev2 proposal P\n encryption aes-gcm-256\n prf sha384\n group 20\n"
+  skips:
+    - "crypto ikev2 proposal P\n encryption aes-gcm-256\n group 20\ncrypto ikev2 keyring K\n peer A\n  ppk manual id 1 key 6 abc\n"
+---
+id: conf-cisco-ike-sha1
+language: conf
+description: SHA-1 integrity in the VPN settings of a Cisco router or firewall
+match:
+  requires_import:
+    - 'crypto isakmp policy'
+    - 'crypto ikev2 proposal'
+    - 'crypto ipsec transform-set'
+    - 'crypto ikev1 policy'
+    - 'crypto ipsec ikev1 transform-set'
+    - 'crypto ikev2 policy'
+  patterns:
+    - '^\s+(hash|integrity|prf)\s+([\w-]+\s+)*(sha|sha1)(\s|$)'
+    - '^\s*crypto\s+ipsec\s+(ikev1\s+)?transform-set\s.*\b(esp-sha-hmac|ah-sha-hmac)\b'
+finding:
+  algorithm: HMAC-SHA-1 (IPsec)
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Still allowed by RFC 8221, but below CNSA 2.0, which wants SHA-384."
+  fix: "Use sha384, or esp-gcm 256, which needs no separate integrity algorithm."
+examples:
+  file: router.cfg
+  finds:
+    - "crypto isakmp policy 10\n encr aes 256\n hash sha\n group 14\n"
+  skips:
+    - "crypto isakmp policy 10\n encr aes 256\n hash sha384\n group 20\n"
+---
+id: conf-cisco-ssh1
+language: conf
+description: SSH version 1 on a Cisco device
+match:
+  patterns:
+    - '^\s*ip\s+ssh\s+version\s+1\s*$'
+finding:
+  algorithm: SSH 1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Broken today."
+  fix: "Set ip ssh version 2 and limit it: ip ssh server algorithm kex, hostkey and encryption."
+examples:
+  file: router.cfg
+  finds:
+    - "ip ssh version 1\n"
+  skips:
+    - "ip ssh version 2\n"
+---
+id: conf-cisco-mlkem-below-cnsa2
+language: conf
+description: ML-KEM-512 or ML-KEM-768 in the IKEv2 proposal of a Cisco router (hybrid)
+match:
+  requires_import:
+    - 'crypto ikev2 proposal'
+    - 'crypto isakmp policy'
+  patterns:
+    - '^\s+pqc\s+mlkem(512|768)\b'
+finding:
+  algorithm: ML-KEM-512/768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "For National Security Systems use ML-KEM-1024 where your release offers it."
+examples:
+  file: router.cfg
+  finds:
+    - "crypto ikev2 proposal P\n pqc mlkem768 optional\n encryption aes-cbc-256\n group 20\n"
+---
+id: conf-cisco-mlkem-1024
+language: conf
+description: ML-KEM-1024 in the IKEv2 proposal of a Cisco router
+match:
+  requires_import:
+    - 'crypto ikev2 proposal'
+    - 'crypto isakmp policy'
+  patterns:
+    - '^\s+pqc\s+mlkem1024\b'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment."
+  fix: "None needed."
+examples:
+  file: router.cfg
+  finds:
+    - "crypto ikev2 proposal P\n pqc mlkem1024\n group 20\n"
