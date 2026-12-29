@@ -140,7 +140,7 @@ func union(a, b []string) []string {
 	return out
 }
 
-// WaitSSHSoftware is the Finding.WaitingOn of classic host keys: no post-quantum host key type in OpenSSH yet.
+// WaitSSHSoftware is the Finding.WaitingOn of classic host keys: few SSH clients can use a post-quantum host key yet.
 const WaitSSHSoftware = "SSH software"
 
 // Key exchange names by kind. OpenSSH 9.9+ has mlkem768x25519-sha256, 8.5+ sntrup761x25519-sha512.
@@ -153,7 +153,7 @@ var (
 	weakMAC    = []string{"hmac-md5", "hmac-md5-96", "hmac-md5-etm@openssh.com", "hmac-md5-96-etm@openssh.com"}
 	//not attackable today, but below CNSA 2.0 (SHA-384 or stronger); still on by default in OpenSSH 10
 	legacyMAC = []string{"hmac-sha1", "hmac-sha1-96", "hmac-sha1-etm@openssh.com", "hmac-sha1-96-etm@openssh.com", "umac-64@openssh.com", "umac-64-etm@openssh.com"}
-	pqHost    = []string{"ssh-mldsa87", "ssh-mldsa65", "ssh-mldsa44"}
+	pqHost    = []string{"ssh-mldsa87", "ssh-mldsa65", "ssh-mldsa44", "ssh-mldsa87-", "ssh-mldsa65-", "ssh-mldsa44-"}
 )
 
 // preferStandard keeps the ML-KEM methods when there are any, so the finding names the standardized ones
@@ -223,7 +223,7 @@ func (r *Result) Findings() []model.Finding {
 	}
 	if c := without(r.HostKeys, pqHost); len(pick(r.HostKeys, pqHost)) == 0 && len(c) > 0 {
 		add("ssh-hostkey-classic", model.LevelCritical, c, "signature", "Host keys are RSA, ECDSA or Ed25519: quantum-vulnerable signatures",
-			"Nothing to change now: OpenSSH has no post-quantum host keys yet. Keep host keys easy to replace (SSH certificates make that easy).")
+			"Nothing urgent: few SSH clients can use a post-quantum host key yet. OpenSSH 10.6+ offers the hybrid ssh-mldsa44-ed25519 (10.7 also ssh-mldsa87-p384): add one next to the classic key when your clients run OpenSSH 10.6 or newer. Keep host keys easy to replace (SSH certificates make that easy).")
 		out[len(out)-1].WaitingOn = WaitSSHSoftware
 	}
 	if w := pick(r.Ciphers, weakCipher); len(w) > 0 {

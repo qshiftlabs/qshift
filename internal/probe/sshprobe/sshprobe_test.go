@@ -79,6 +79,10 @@ func TestProbeAndGrade(t *testing.T) {
 			[]string{"ssh-pq-kex-below-cnsa2", "ssh-hostkey-classic"}, []string{"ssh-no-pq-kex", "ssh-weak-mac", "ssh-legacy-mac", "ssh-weak-kex"}},
 		{"cnsa2", "mlkem1024nistp384-sha384", "ssh-mldsa87", "hmac-sha2-512-etm@openssh.com",
 			[]string{"ssh-pq-kex-cnsa2"}, []string{"ssh-hostkey-classic", "ssh-no-pq-kex"}},
+		{"openssh10.6 hybrid host key", "mlkem768x25519-sha256", "ssh-mldsa44-ed25519,ssh-ed25519", "hmac-sha2-512-etm@openssh.com",
+			[]string{"ssh-pq-kex-below-cnsa2"}, []string{"ssh-hostkey-classic"}},
+		{"openssh10.7 hybrid host key", "mlkem768x25519-sha256", "ssh-mldsa87-p384,ecdsa-sha2-nistp384", "hmac-sha2-512-etm@openssh.com",
+			[]string{"ssh-pq-kex-below-cnsa2"}, []string{"ssh-hostkey-classic"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

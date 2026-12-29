@@ -129,5 +129,5 @@ finding:
   primitive: signature
   level: info
   confidence: high
-  cnsa2: "Quantum-vulnerable signature. OpenSSH has no post-quantum host key yet; CNSA 2.0 signatures: ML-DSA-87."
-  fix: "Nothing to change today (no post-quantum SSH host key exists yet); listed for the inventory so the host keys are known when one does."
+  cnsa2: "Quantum-vulnerable signature. OpenSSH 10.6+ has the hybrid host key ssh-mldsa44-ed25519, 10.7 ssh-mldsa87-p384; CNSA 2.0 signatures: ML-DSA-87."
+  fix: "Nothing urgent (few SSH clients can use a post-quantum host key yet); listed for the inventory. Once your clients run OpenSSH 10.6 or newer, add a hybrid host key (ssh-mldsa44-ed25519, or ssh-mldsa87-p384 from 10.7) next to this one."
