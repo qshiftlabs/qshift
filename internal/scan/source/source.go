@@ -362,6 +362,9 @@ var testFileSuffixes = []string{
 // Test class suffixes matched case-sensitively: FooTest.java is a test, Latest.java and Init.java are not.
 var testClassSuffixes = []string{"Test.java", "Tests.java", "IT.java", "Test.kt", "Tests.kt", "Test.cs", "Tests.cs", "Tests.swift"}
 
+// jsTestName matches JavaScript and TypeScript test files named by the kind of test: service.integration-test.ts, api.e2e-spec.ts
+var jsTestName = regexp.MustCompile(`\.[a-z0-9]+[-_](test|spec)\.[cm]?[jt]sx?$`)
+
 // IsTestFile reports whether a file name follows a test naming convention.
 func IsTestFile(name string) bool {
 	lower := strings.ToLower(name)
@@ -373,6 +376,9 @@ func IsTestFile(name string) bool {
 	}
 	//gen-test-certs.sh, test.sh: keys made only for tests
 	if Language(lower) == ShellLanguage && shellTestName.MatchString(lower) {
+		return true
+	}
+	if jsTestName.MatchString(lower) {
 		return true
 	}
 	for _, s := range testFileSuffixes {

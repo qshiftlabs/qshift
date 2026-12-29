@@ -483,7 +483,7 @@ func TestIgnoredSuffix(t *testing.T) {
 }
 
 func TestIsTestFile(t *testing.T) {
-	yes := []string{"enr_test.zig", "tls_test.go", "test_crypto.py", "crypto_test.py", "conftest.py", "auth.test.ts", "auth.spec.js", "KeyTest.java", "KeyTests.java", "KeyIT.java", "CryptoTests.cs", "rsa_test.c", "ssl_unittest.cc", "kem_tests.cpp",
+	yes := []string{"enr_test.zig", "tls_test.go", "test_crypto.py", "crypto_test.py", "conftest.py", "auth.test.ts", "service.integration-test.ts", "api.e2e-spec.ts", "auth.spec.js", "KeyTest.java", "KeyTests.java", "KeyIT.java", "CryptoTests.cs", "rsa_test.c", "ssl_unittest.cc", "kem_tests.cpp",
 		"KeyTest.kt", "SigningTests.swift", "key_spec.rb", "test_key.rb", "gen-test-certs.sh", "test.sh", "run_tests.sh", "test-cmd.sh",
 		"rabbit_ssl_SUITE.erl", "couch_hash_tests.erl", "auth_test.exs"}
 	no := []string{"tls.go", "testing.py", "attest.py", "latest.js", "Contest.cs", "protest.go", "latest.c", "attest.cpp",
