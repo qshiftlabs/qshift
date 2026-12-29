@@ -1,0 +1,45 @@
+# Publishes the release's Linux binaries as a container image: ghcr.io/qshiftlabs/qshift (tags X.Y.Z and latest).
+# The archives are checked against the checksums.txt of the same release; nothing is compiled here.
+name: image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag, for example v0.2.68
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/qshiftlabs/qshift
+    steps:
+      - name: Download and check the release
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag: $TAG"; exit 1; }
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'qshift_linux_*.tar.gz' -p checksums.txt
+          sha256sum --ignore-missing --strict -c checksums.txt
+          for a in amd64 arm64; do mkdir -p "ctx/$a"; tar -xzf "qshift_linux_$a.tar.gz" -C "ctx/$a" qshift; done
+          gh api "repos/$GITHUB_REPOSITORY/contents/packaging/Dockerfile?ref=$TAG" -H 'Accept: application/vnd.github.raw' > ctx/Dockerfile
+      - name: Build and push
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --push --platform linux/amd64,linux/arm64 -t "$IMAGE:${TAG#v}" -t "$IMAGE:latest" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.version="${TAG#v}" \
+            --label org.opencontainers.image.licenses=Apache-2.0 \
+            --label org.opencontainers.image.description="Finds quantum-vulnerable and weak cryptography in code, keys and servers" ctx
+      - name: Try it
+        run: |
+          docker run --rm "$IMAGE:${TAG#v}" version
