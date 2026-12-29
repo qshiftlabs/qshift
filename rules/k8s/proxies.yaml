@@ -46,8 +46,21 @@ id: k8s-proxy-groups-no-pq
 language: k8s
 description: TLS curve list without an ML-KEM group in Traefik, Envoy or Istio (switches off the hybrid default)
 match:
+  requires_import:
+    #a real curve, not only the name of the setting (schemas, sample files)
+    - 'CurveP256'
+    - 'CurveP384'
+    - 'CurveP521'
+    - 'X25519'
+    - 'secp256r1'
+    - 'secp384r1'
+    - 'secp521r1'
+    - 'P-256'
+    - 'P-384'
+    - 'P-521'
   not_in_file:
     - 'MLKEM'
+    - 'CustomResourceDefinition'
   patterns:
     - '^\s*(-\s*)?["]?(curvePreferences|ecdh_curves|ecdhCurves)["'']?:\s*(\[.+\]\s*)?(#.*)?$'
 finding:
@@ -63,6 +76,8 @@ examples:
     - "tls:\n  options:\n    default:\n      curvePreferences:\n        - CurveP521\n        - CurveP384\n"
     - "tls_params:\n  ecdh_curves: [X25519, P-256]\n"
   skips:
+    - "kind: CustomResourceDefinition\nproperties:\n  curvePreferences:\n    description: such as CurveP521\n"
+    - "tls:\n  options:\n    x:\n      curvePreferences:\n        - foobar\n"
     - "tls:\n  options:\n    default:\n      curvePreferences:\n        - X25519MLKEM768\n        - CurveP384\n"
 ---
 id: k8s-proxy-groups-pq-below-cnsa2

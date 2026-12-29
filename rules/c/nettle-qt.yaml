@@ -55,6 +55,10 @@ description: MD5, MD4 or SHA-1 with Qt (QCryptographicHash)
 match:
   patterns:
     - '\bQCryptographicHash::(Algorithm::)?(Md5|Md4|Sha1)\b'
+  not_patterns:
+    #a comparison or a case label
+    - '[=!]=\s*QCryptographicHash::'
+    - '\bcase\s+QCryptographicHash::'
 finding:
   algorithm: MD5/MD4/SHA-1
   primitive: hash
