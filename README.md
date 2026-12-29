@@ -114,7 +114,8 @@ With a package manager or as a container image:
 
 ```
 brew install qshiftlabs/tap/qshift                                  # macOS and Linux
-scoop bucket add qshiftlabs https://github.com/qshiftlabs/scoop-bucket && scoop install qshift
+scoop bucket add qshiftlabs https://github.com/qshiftlabs/scoop-bucket    # Windows, then:
+scoop install qshift
 docker run --rm -v "$PWD:/src" ghcr.io/qshiftlabs/qshift scan .     # Linux amd64 and arm64
 ```
 
