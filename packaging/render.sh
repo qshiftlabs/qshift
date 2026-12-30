@@ -95,7 +95,7 @@ cat > "$out/scoop/bucket/qshift.json" <<EOF
 }
 EOF
 
-id=QShiftLabs.qshift schema=1.10.0
+id=QShiftLabs.qshift schema=1.28.0
 head() { printf '# yaml-language-server: $schema=https://aka.ms/winget-manifest.%s.%s.schema.json\n\nPackageIdentifier: %s\nPackageVersion: %s\n' "$1" "$schema" "$id" "$ver"; }
 { head version; printf 'DefaultLocale: en-US\nManifestType: version\nManifestVersion: %s\n' "$schema"; } > "$out/winget/$id.yaml"
 { head defaultLocale; cat <<EOF
