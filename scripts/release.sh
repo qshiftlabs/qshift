@@ -45,8 +45,11 @@ for t in $targets; do
   [ "$os" = windows ] && exe=qshift.exe
   stage="dist/stage/${os}_${arch}"
   mkdir -p "$stage"
+  #Windows keeps its symbols: Defender takes the stripped 0.2.68 build for Wacatac.B!ml, a guess of its machine learning
+  strip="-s -w"
+  [ "$os" = windows ] && strip=""
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false \
-    -ldflags "-s -w -buildid= -X main.version=${version#v}" -o "$stage/$exe" ./cmd/qshift
+    -ldflags "$strip -buildid= -X main.version=${version#v}" -o "$stage/$exe" ./cmd/qshift
   cp LICENSE NOTICE README.md "$stage/"
   chmod 644 "$stage"/LICENSE "$stage"/NOTICE "$stage"/README.md
   chmod 755 "$stage/$exe"

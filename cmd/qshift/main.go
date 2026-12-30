@@ -262,6 +262,10 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	if real, err := filepath.EvalSymlinks(root); err == nil {
 		root = real
 	}
+	if err := refuseLinks(root, *rf.jsonPath, *rf.sarifPath, *rf.cbomPath, *rf.htmlPath, *rf.mdPath, *rf.cqPath, *writeBaseline); err != nil {
+		fmt.Fprintln(stderr, err)
+		return exitError
+	}
 
 	//flags given on the command line win over the config file
 	given := map[string]bool{}
