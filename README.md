@@ -110,13 +110,12 @@ A result uploaded this way is **self-reported**: the website only sees the JSON 
 
 ## Install
 
-With a package manager or as a container image:
+With a package manager:
 
 ```
 brew install qshiftlabs/tap/qshift                                  # macOS and Linux
 scoop bucket add qshiftlabs https://github.com/qshiftlabs/scoop-bucket    # Windows, then:
 scoop install qshift
-docker run --rm -v "$PWD:/src" ghcr.io/qshiftlabs/qshift scan .     # Linux amd64 and arm64
 ```
 
 Or download the archive for your system from the releases page, check it against `checksums.txt`, and put `qshift` on your PATH:
