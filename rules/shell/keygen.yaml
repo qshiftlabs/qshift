@@ -87,7 +87,7 @@ finding:
   level: critical
   confidence: high
   cnsa2: "SSH host and user keys are signature keys: a large quantum computer could take the private key from the public key."
-  fix: "No post-quantum SSH key type is standard yet: keep the key exchange post-quantum (mlkem768x25519-sha256, OpenSSH 9.9+) and plan to replace the keys when one is."
+  fix: "Keep the key exchange post-quantum (mlkem768x25519-sha256, OpenSSH 9.9+). OpenSSH 10.6 and newer add composite post-quantum keys (ssh-mldsa44-ed25519, ssh-mldsa87-p384): move to them where both sides support them."
   key_size_capture: '\s-b\s*(\d{3,5})\b'
 ---
 id: shell-ssh-keygen-dsa
@@ -102,7 +102,7 @@ finding:
   level: high
   confidence: high
   cnsa2: "DSA SSH keys are weak today (1024 bits, SHA-1) and quantum-vulnerable; OpenSSH removed them."
-  fix: "Use Ed25519 for now and the key exchange mlkem768x25519-sha256."
+  fix: "Use ECDSA P-384 for now (NIST deprecated P-256 and Ed25519 in December 2026), or a composite post-quantum key (ssh-mldsa87-p384, OpenSSH 10.7+) where both sides support it, with the key exchange mlkem768x25519-sha256."
 ---
 id: shell-gpg-keygen-classic
 language: shell

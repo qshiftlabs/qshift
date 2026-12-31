@@ -28,6 +28,7 @@ func TestEverything(t *testing.T) {
 	if checked == "" || len(items) < len(All())+10 {
 		t.Fatalf("%d items, checked %q", len(items), checked)
 	}
+	seen := map[string]bool{}
 	kinds := map[string]bool{"requirement": true, "in effect": true, "recommendation": true, "vendor goal": true}
 	for i, it := range items {
 		if !dateRe.MatchString(it.Date) || it.Jurisdiction == "" || it.Body == "" || it.Text == "" || it.URL == "" || !kinds[it.Kind] {
@@ -36,5 +37,9 @@ func TestEverything(t *testing.T) {
 		if i > 0 && it.Date < items[i-1].Date {
 			t.Errorf("item %d out of order", i)
 		}
+		if seen[it.Date+it.Text] {
+			t.Errorf("item %d listed twice: %s", i, it.Text)
+		}
+		seen[it.Date+it.Text] = true
 	}
 }

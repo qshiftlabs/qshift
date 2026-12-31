@@ -132,7 +132,7 @@ func TestParseProfile(t *testing.T) {
 }
 
 func TestProfileName(t *testing.T) {
-	for p, want := range map[string]string{"": "CNSA 2.0", ProfileCNSA2: "CNSA 2.0", ProfileNIST: "NIST IR 8547", ProfileEU: "EU (ECCG ACM 3.0)", ProfileSA: "Saudi Arabia (NCA NCS-2:2026)"} {
+	for p, want := range map[string]string{"": "CNSA 2.0", ProfileCNSA2: "CNSA 2.0", ProfileNIST: "NIST (FIPS 203, 204, 205)", ProfileEU: "EU (ECCG ACM 3.0)", ProfileSA: "Saudi Arabia (NCA NCS-2:2026)"} {
 		if got := ProfileName(p); got != want {
 			t.Errorf("ProfileName(%q) = %q, want %q", p, got, want)
 		}

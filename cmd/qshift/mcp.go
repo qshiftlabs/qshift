@@ -63,7 +63,7 @@ func strProp(desc string) map[string]any {
 }
 
 var profileProp = map[string]any{"type": "string", "enum": []string{"cnsa2", "nist", "eu", "sa"},
-	"description": "grading profile: cnsa2 (NSA CNSA 2.0, default), nist (NIST IR 8547), eu (ECCG ACM 3.0) or sa (Saudi NCA NCS-2:2026)"}
+	"description": "grading profile: cnsa2 (NSA CNSA 2.0, default), nist (NIST FIPS 203, 204, 205), eu (ECCG ACM 3.0) or sa (Saudi NCA NCS-2:2026)"}
 
 func intProp(desc string) map[string]any {
 	return map[string]any{"type": "integer", "description": desc}

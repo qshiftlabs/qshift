@@ -15,7 +15,7 @@ finding:
   primitive: kem
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-512/768)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST accepts ML-KEM-512/768)."
   fix: "Build mlkem-native with MLK_CONFIG_PARAMETER_SET 1024 for National Security Systems."
 ---
 id: c-mlkem-native-1024

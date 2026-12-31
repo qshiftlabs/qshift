@@ -262,3 +262,12 @@ func TestOldSignatureAndDSANames(t *testing.T) {
 		t.Errorf("DSA certificate should get cert-key-dsa, got %v", got)
 	}
 }
+
+func TestNISTSmallCurveNote(t *testing.T) {
+	for alg, want := range map[string]bool{"ECDSA P-256": true, "Ed25519": true, "ECDSA P-384": false, "X25519": false, "ECDSA secp256k1": false} {
+		g, _ := gradeKey(alg, 256, "certificate")
+		if got := strings.Contains(g.desc, "NIST deprecated curves under 384 bits"); got != want {
+			t.Errorf("%s: NIST note %v, want %v (%s)", alg, got, want, g.desc)
+		}
+	}
+}

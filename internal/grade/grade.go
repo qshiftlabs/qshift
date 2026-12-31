@@ -16,7 +16,7 @@ import (
 const (
 	// ProfileCNSA2 follows NSA CNSA 2.0: ML-KEM-1024 and ML-DSA-87 only
 	ProfileCNSA2 = "cnsa2"
-	// ProfileNIST follows NIST IR 8547: any standardized ML-KEM, ML-DSA or SLH-DSA parameter set is fine
+	// ProfileNIST follows NIST FIPS 203, 204 and 205 and the transition timelines of 30 Dec 2026: any standardized ML-KEM, ML-DSA or SLH-DSA parameter set is fine
 	ProfileNIST = "nist"
 	// ProfileEU follows the ECCG Agreed Cryptographic Mechanisms 3.0: ML-KEM-768/1024 (hybrid),
 	// ML-DSA-65/87, SLH-DSA, LMS/XMSS, FrodoKEM-976/1344
@@ -33,7 +33,7 @@ var Profiles = []string{ProfileCNSA2, ProfileNIST, ProfileEU, ProfileSA}
 func ProfileName(p string) string {
 	switch p {
 	case ProfileNIST:
-		return "NIST IR 8547"
+		return "NIST (FIPS 203, 204, 205)"
 	case ProfileEU:
 		return "EU (ECCG ACM 3.0)"
 	case ProfileSA:
@@ -46,7 +46,7 @@ func ProfileName(p string) string {
 func ProfileText(p string) string {
 	switch p {
 	case ProfileNIST:
-		return "NIST IR 8547: every NIST standardized ML-KEM, ML-DSA and SLH-DSA parameter set, and the hybrid key exchanges built on ML-KEM, count as ready."
+		return "NIST FIPS 203, 204 and 205: every NIST standardized ML-KEM, ML-DSA and SLH-DSA parameter set, and the hybrid key exchanges built on ML-KEM, count as ready."
 	case ProfileEU:
 		return "EU ECCG ACM 3.0: ML-KEM-768 or -1024 in a hybrid, ML-DSA-65 or -87, SLH-DSA, LMS, XMSS and FrodoKEM-976 or -1344 count as ready."
 	case ProfileSA:

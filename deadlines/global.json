@@ -1,6 +1,6 @@
 {
  "comment": "Post-quantum dates by country and vendor for qshiftlabs.com/deadlines. Each item was checked against the linked primary source on the date in checked; the CNSA 2.0 and NIST items come from milestones.json.",
- "checked": "2026-12-06",
+ "checked": "2026-12-31",
  "items": [
   {
    "date": "2027-03-19",
@@ -543,14 +543,34 @@
    "url": "https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF"
   },
   {
-   "date": "2030-12-31",
+   "date": "2026-12-30",
    "jurisdiction": "United States",
    "body": "NIST",
-   "document": "NIST IR 8547, Transition to Post-Quantum Cryptography Standards",
+   "document": "NIST cryptographic algorithm transition timelines (30 Dec 2026, replacing the dates of SP 800-131A and NIST IR 8547)",
+   "kind": "in effect",
+   "scope": "US federal standards; widely followed by others",
+   "text": "NIST deprecates elliptic-curve cryptography on curves smaller than 384 bits, including P-256 and Ed25519, and disallows finite-field Diffie-Hellman with FIPS 186-type parameters.",
+   "url": "https://csrc.nist.gov/projects/crypto-transitions/timelines"
+  },
+  {
+   "date": "2027-12-31",
+   "jurisdiction": "United States",
+   "body": "NIST",
+   "document": "NIST cryptographic algorithm transition timelines (30 Dec 2026, replacing the dates of SP 800-131A and NIST IR 8547)",
    "kind": "recommendation",
    "scope": "US federal standards; widely followed by others",
-   "text": "NIST deprecates quantum-vulnerable public-key cryptography (RSA, ECC, Diffie-Hellman) at all strengths.",
-   "url": "https://csrc.nist.gov/pubs/ir/8547/final"
+   "text": "NIST disallows new signatures and key establishment with elliptic curves smaller than 384 bits, including P-256 and Ed25519; verifying old signatures and recomputing old keys stays allowed.",
+   "url": "https://csrc.nist.gov/projects/crypto-transitions/timelines"
+  },
+  {
+   "date": "2028-12-31",
+   "jurisdiction": "United States",
+   "body": "NIST",
+   "document": "NIST cryptographic algorithm transition timelines (30 Dec 2026, replacing the dates of SP 800-131A and NIST IR 8547)",
+   "kind": "recommendation",
+   "scope": "US federal standards; widely followed by others",
+   "text": "NIST deprecates the other quantum-vulnerable public-key algorithms: RSA, finite-field Diffie-Hellman, and elliptic curves of 384 bits and more (P-384, P-521, Ed448).",
+   "url": "https://csrc.nist.gov/projects/crypto-transitions/timelines"
   },
   {
    "date": "2031-12-31",
@@ -563,14 +583,14 @@
    "url": "https://media.defense.gov/2025/May/30/2003728741/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS.PDF"
   },
   {
-   "date": "2035-12-31",
+   "date": "2032-12-31",
    "jurisdiction": "United States",
    "body": "NIST",
-   "document": "NIST IR 8547, Transition to Post-Quantum Cryptography Standards",
+   "document": "NIST cryptographic algorithm transition timelines (30 Dec 2026, replacing the dates of SP 800-131A and NIST IR 8547)",
    "kind": "recommendation",
    "scope": "US federal standards; widely followed by others",
-   "text": "Quantum-vulnerable public-key cryptography disallowed under NIST standards and guidelines.",
-   "url": "https://csrc.nist.gov/pubs/ir/8547/final"
+   "text": "Quantum-vulnerable public-key cryptography is planned to be generally disallowed under NIST standards and guidelines.",
+   "url": "https://csrc.nist.gov/projects/crypto-transitions/timelines"
   },
   {
    "date": "2026-03-15",

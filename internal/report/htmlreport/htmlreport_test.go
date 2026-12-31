@@ -94,7 +94,7 @@ func TestReportNIST(t *testing.T) {
 	res := sample()
 	res.Profile, res.Grade, res.NextSteps = "nist", "A", nil
 	out := render(t, res, Options{})
-	for _, want := range []string{"NIST IR 8547", "Nothing left to fix", "report: app"} {
+	for _, want := range []string{"NIST (FIPS 203, 204, 205)", "Nothing left to fix", "report: app"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("report misses %q", want)
 		}

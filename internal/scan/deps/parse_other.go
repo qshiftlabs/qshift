@@ -85,7 +85,7 @@ func (f *file) goTLSDefault(what string, line int) {
 		Description: "crypto/tls offers and prefers the hybrid X25519MLKEM768 key exchange by default for programs built from this module (" + what +
 			" in go.mod); a tls.Config with its own CurvePreferences replaces it, and such lists are reported on their own. Not graded: the code does not choose it, and the other side must support it too.",
 		CNSA2: "Post-quantum hybrid, below CNSA 2.0, which asks for ML-KEM-1024.",
-		Fix:   "None needed for NIST IR 8547 or the EU profile. For National Security Systems set CurvePreferences with tls.SecP384r1MLKEM1024 first (Go 1.26+).",
+		Fix:   "None needed for the NIST or EU profile. For National Security Systems set CurvePreferences with tls.SecP384r1MLKEM1024 first (Go 1.26+).",
 	}, line)
 }
 

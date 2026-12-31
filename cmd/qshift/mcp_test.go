@@ -256,7 +256,7 @@ func TestDeadlines(t *testing.T) {
 	if code := run([]string{"deadlines", "--where", "NIST", "--all"}, &out, &errb); code != exitOK {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "NIST IR 8547") || strings.Contains(out.String(), "Netherlands") {
+	if !strings.Contains(out.String(), "transition timelines") || strings.Contains(out.String(), "Netherlands") {
 		t.Errorf("--where NIST:\n%s", out.String())
 	}
 	out.Reset()

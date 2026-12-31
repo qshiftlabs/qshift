@@ -307,7 +307,7 @@ finding:
   primitive: kem
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-768)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST accepts ML-KEM-768)."
   fix: "Use mlkem.GenerateKey1024 for National Security Systems."
 ---
 id: go-mlkem-1024
@@ -340,7 +340,7 @@ finding:
   primitive: signature
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-DSA-87 (NIST IR 8547 accepts ML-DSA-65)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-DSA-87 (NIST accepts ML-DSA-65)."
   fix: "Use mldsa.MLDSA87() for National Security Systems."
 ---
 id: go-mldsa-87

@@ -67,7 +67,7 @@ finding:
   primitive: kem-or-signature
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST IR 8547 accepts these)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST accepts these)."
   fix: "Use ml_kem1024 and ml_dsa87 for National Security Systems."
 ---
 id: js-noble-pq-cnsa2
@@ -310,7 +310,7 @@ finding:
   level: medium
   confidence: high
   cnsa2: "Post-quantum (FIPS 205), but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
-  fix: "Use ml_dsa87 where CNSA 2.0 applies; SLH-DSA is fine under NIST IR 8547 and the EU profile."
+  fix: "Use ml_dsa87 where CNSA 2.0 applies; SLH-DSA is fine under the NIST and EU profiles."
 examples:
   finds:
     - |

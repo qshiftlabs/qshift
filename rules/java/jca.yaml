@@ -309,7 +309,7 @@ finding:
   primitive: kem-or-signature
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST IR 8547 accepts these)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST accepts these)."
   fix: "Use \"ML-KEM-1024\" and \"ML-DSA-87\" for National Security Systems."
 ---
 id: java-pq-cnsa2
@@ -511,7 +511,7 @@ finding:
   primitive: kem-or-signature
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST IR 8547 accepts these)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 and ML-DSA-87 (NIST accepts these)."
   fix: "Use MLKEMParameters.ml_kem_1024 and MLDSAParameters.ml_dsa_87 for National Security Systems."
 ---
 id: java-bouncycastle-pq-cnsa2

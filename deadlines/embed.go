@@ -57,8 +57,8 @@ type Item struct {
 
 // sources of the milestones, by their Source
 var milestoneSources = map[string]Item{
-	"CNSSP 15":     {Jurisdiction: "United States", Body: "CNSS and NSA (CNSA 2.0)", Document: "CNSSP 15 and the CNSA 2.0 FAQ", Scope: "National Security Systems", URL: "https://www.cnss.gov/CNSS/issuances/Policies.cfm"},
-	"NIST IR 8547": {Jurisdiction: "United States", Body: "NIST", Document: "NIST IR 8547, Transition to Post-Quantum Cryptography Standards", Scope: "Systems that follow NIST standards", URL: "https://csrc.nist.gov/pubs/ir/8547/final"},
+	"CNSSP 15":                  {Jurisdiction: "United States", Body: "CNSS and NSA (CNSA 2.0)", Document: "CNSSP 15 and the CNSA 2.0 FAQ", Scope: "National Security Systems", URL: "https://www.cnss.gov/CNSS/issuances/Policies.cfm"},
+	"NIST transition timelines": {Jurisdiction: "United States", Body: "NIST", Document: "NIST cryptographic algorithm transition timelines (30 Dec 2026, replacing the dates of SP 800-131A and NIST IR 8547)", Scope: "Systems that follow NIST standards", URL: "https://csrc.nist.gov/projects/crypto-transitions/timelines"},
 }
 
 // Everything returns the milestones and the dates by country and vendor in date order, and the day the
@@ -72,7 +72,15 @@ func Everything() ([]Item, string) {
 		panic("deadlines/global.json: " + err.Error())
 	}
 	out := g.Items
+	listed := map[string]bool{}
+	for _, it := range out {
+		listed[it.Date+it.Text] = true
+	}
 	for _, m := range All() {
+		//global.json may list a milestone itself, with its own kind and scope
+		if listed[m.Date+m.Text] {
+			continue
+		}
 		it := milestoneSources[m.Source]
 		it.Date, it.Kind, it.Text = m.Date, "requirement", m.Text
 		out = append(out, it)

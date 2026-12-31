@@ -77,7 +77,7 @@ finding:
   primitive: kem-or-signature
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87). NIST IR 8547 accepts them."
+  cnsa2: "Post-quantum, but not the CNSA 2.0 parameter set (ML-KEM-1024, ML-DSA-87). NIST accepts them."
   fix: "Use MLKEM1024 / MLDSA87 for National Security Systems."
 ---
 id: swift-pq-cnsa2

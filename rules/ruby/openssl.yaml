@@ -146,7 +146,7 @@ finding:
   level: medium
   confidence: high
   cnsa2: "Post-quantum (FIPS 205), but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
-  fix: "Use ML-DSA-87 where CNSA 2.0 applies; SLH-DSA is fine under NIST IR 8547 and the EU profile."
+  fix: "Use ML-DSA-87 where CNSA 2.0 applies; SLH-DSA is fine under the NIST and EU profiles."
 examples:
   finds:
     - |

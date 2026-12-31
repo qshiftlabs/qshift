@@ -229,6 +229,18 @@ func belowCNSA1(alg string, bits int) bool {
 	return strings.HasPrefix(alg, "ECDSA") || strings.HasPrefix(alg, "ECDH") || alg == "Ed25519" || alg == "X25519" || alg == "Ed448" || alg == "X448"
 }
 
+// nistSmallCurveNote ends the text of a key on a NIST curve under 384 bits (NIST transition timelines of 30 Dec 2026)
+const nistSmallCurveNote = "; NIST deprecated curves under 384 bits on 30 Dec 2026 and disallows them for new signatures and key establishment after 2027"
+
+// nistSmallCurve reports a NIST listed curve under 384 bits: P-224, P-256 and Ed25519 (X25519 and secp256k1 are not in NIST's tables)
+func nistSmallCurve(alg string) bool {
+	switch alg {
+	case "ECDSA P-224", "ECDSA P-256", "ECDH P-224", "ECDH P-256", "Ed25519":
+		return true
+	}
+	return false
+}
+
 type keyGrade struct {
 	id, alg, desc, fix string
 	level              model.Level
@@ -254,6 +266,9 @@ func gradeKey(alg string, bits int, what string) (keyGrade, bool) {
 			"Replace it with an ECDSA P-384 or RSA 3072+ key now, and plan ML-DSA-87.", model.LevelHigh, bits}, true
 	case strings.HasPrefix(alg, "ECDSA"), alg == "Ed25519", alg == "X25519", alg == "Ed448", alg == "X448":
 		desc, fix := fmt.Sprintf("%s has an %s key: quantum-vulnerable", w, alg), "Plan ML-DSA-87 (signatures) or ML-KEM-1024 (key exchange) once your software supports it; keep keys easy to rotate."
+		if nistSmallCurve(alg) {
+			desc += nistSmallCurveNote
+		}
 		if belowCNSA1(alg, bits) {
 			desc += belowCNSA1Note
 			fix += " Where CNSA applies, P-384 is the interim until then."

@@ -33,7 +33,7 @@ finding:
   primitive: signature
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-DSA-87 (NIST IR 8547 accepts ML-DSA-65)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-DSA-87 (NIST accepts ML-DSA-65)."
   fix: "Use MlDsaInstance.ML_DSA_87 for National Security Systems."
 ---
 id: java-tink-mldsa-87
@@ -68,4 +68,4 @@ finding:
   level: medium
   confidence: high
   cnsa2: "Post-quantum (FIPS 205), but not a CNSA 2.0 algorithm: CNSA 2.0 signs with ML-DSA-87, and with LMS/XMSS for firmware."
-  fix: "Use ML-DSA-87 where CNSA 2.0 applies; SLH-DSA is fine under NIST IR 8547 and the EU profile."
+  fix: "Use ML-DSA-87 where CNSA 2.0 applies; SLH-DSA is fine under the NIST and EU profiles."

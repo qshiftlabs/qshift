@@ -13,7 +13,7 @@ finding:
   primitive: kem
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST IR 8547 accepts ML-KEM-768)."
+  cnsa2: "Post-quantum, but CNSA 2.0 allows only ML-KEM-1024 (NIST accepts ML-KEM-768)."
   fix: "Use hpke.MLKEM1024() or hpke.MLKEM1024P384() for National Security Systems."
 ---
 id: go-hpke-mlkem-1024
