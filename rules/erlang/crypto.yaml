@@ -6,7 +6,7 @@ match:
     - '\bcrypto[:.]hash\(\s*:?(md4|md5|sha)\s*,[^)]*(?i:pass|pwd|secret)'
     - '\berlang[:.]md5\([^)]*(?i:pass|pwd|secret)'
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD4/MD5/SHA-1
   primitive: hash
   level: high
   confidence: medium

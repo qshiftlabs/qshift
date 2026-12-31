@@ -36,7 +36,7 @@ match:
   patterns:
     - '\bCC_(MD2|MD4|MD5|SHA1)\s*\('
 finding:
-  algorithm: MD4/MD5/SHA-1
+  algorithm: MD2/MD4/MD5/SHA-1
   primitive: hash
   level: high
   confidence: high

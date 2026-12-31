@@ -31,7 +31,7 @@ match:
   patterns:
     - '\bBCRYPT_(MD2|MD4|MD5|SHA1|DES|DESX|3DES|3DES_112|RC2|RC4)_ALGORITHM\b'
 finding:
-  algorithm: MD4/MD5/SHA-1/DES/3DES/RC2/RC4
+  algorithm: MD2/MD4/MD5/SHA-1/DES/3DES/RC2/RC4
   primitive: hash-or-cipher
   level: high
   confidence: high
@@ -111,7 +111,7 @@ match:
   patterns:
     - '\bCALG_(MD2|MD4|MD5|SHA|SHA1|DES|3DES|3DES_112|RC2|RC4)\b'
 finding:
-  algorithm: MD5/SHA-1/DES/3DES/RC2/RC4
+  algorithm: MD2/MD4/MD5/SHA-1/DES/3DES/RC2/RC4
   primitive: hash-or-cipher
   level: high
   confidence: high

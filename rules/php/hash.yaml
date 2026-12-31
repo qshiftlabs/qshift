@@ -6,7 +6,7 @@ match:
     - '(?i)(^|[^\w>:$\\])(md5|sha1)\s*\(\s*\$\w*(pass|pwd|secret)'
     - '(?i)\bhash\s*\(\s*[''"](md4|md5|sha1)[''"]\s*,\s*\$\w*(pass|pwd|secret)'
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD4/MD5/SHA-1
   primitive: hash
   level: high
   confidence: medium
@@ -25,7 +25,7 @@ match:
     - '(?i)(md5|sha1)\s*\(\s*\$\w*(pass|pwd|secret)'
     - '(?i)\bhash\s*\(\s*[''"](md4|md5|sha1)[''"]\s*,\s*\$\w*(pass|pwd|secret)'
 finding:
-  algorithm: MD4/MD5/SHA-1
+  algorithm: MD2/MD4/MD5/SHA-1
   primitive: hash
   level: high
   confidence: medium

@@ -46,7 +46,7 @@ match:
     - '\b(HashFunction|MessageAuthenticationCode|BlockCipher|StreamCipher|Cipher_Mode)::create(_or_throw)?\s*\(\s*"(MD5|MD4|SHA-1|SHA1|SHA-160|DES|TripleDES|3DES|RC4|HMAC\(SHA-1\)|HMAC\(SHA-160\)|HMAC\(MD5\))'
     - '"(EMSA[0-9]|EMSA-PKCS1-v1_5|EMSA_PKCS1|PSSR|EMSA4|EMSA1)\((MD5|SHA-1|SHA-160)\)"'
 finding:
-  algorithm: MD5/SHA-1/DES/3DES/RC4
+  algorithm: MD4/MD5/SHA-1/DES/3DES/RC4
   primitive: hash-or-cipher
   level: high
   confidence: high

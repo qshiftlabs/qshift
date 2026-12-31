@@ -82,7 +82,7 @@ match:
     # a project's own helper around MessageDigest, e.g. newMessageDigest("MD5")
     - '\b\w+Digest\s*\(\s*"(MD2|MD5|SHA-?1|SHA)"'
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD2/MD5/SHA-1
   primitive: hash
   level: high
   confidence: high
@@ -121,7 +121,7 @@ match:
     - '\bDigestUtils\.(md2|md5|sha1|sha)(Hex)?\s*\('
     - '\bDigestUtils\.get(Md2|Md5|Sha1|Sha)Digest\s*\('
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD2/MD5/SHA-1
   primitive: hash
   level: high
   confidence: high
@@ -434,7 +434,7 @@ match:
   patterns:
     - '^\s*((public|protected|private|static|final)\s+)*String\s+[A-Z][A-Z0-9_]*(DIGEST|HASH|ALG)[A-Z0-9_]*\s*=\s*"(?i:md5|md2|sha-?1)"\s*;'
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD2/MD5/SHA-1
   primitive: hash
   level: high
   confidence: medium
@@ -739,7 +739,7 @@ match:
     - '\b(ContentSignerBuilder|SignatureAlgorithmIdentifierFinder)\b.*"(?i:sha-?1|md5|md2)(?i:with)\w+'
     - '\b(Jca|Bc\w*)ContentSignerBuilder\s*\(\s*"(?i:sha-?1|md5|md2)(?i:with)\w+'
 finding:
-  algorithm: SHA-1/MD5 signature
+  algorithm: SHA-1/MD5/MD2 signature
   primitive: signature
   level: high
   confidence: high

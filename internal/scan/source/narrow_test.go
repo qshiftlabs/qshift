@@ -70,6 +70,7 @@ func TestNarrowAlgorithm(t *testing.T) {
 		{"DES/3DES/RC4/RC2/Blowfish", `BlockCipher c = new DESEngine();`, "DES"},
 		{"DES/3DES/RC4/RC2/Blowfish", `BlockCipher c = new DESedeEngine();`, "3DES"},
 		{"MD2/MD4/MD5/SHA-1", `Digest d = new MD2Digest();`, "MD2"},
+		{"MD2/MD5/SHA-1", `MessageDigest md = MessageDigest.getInstance("MD2");`, "MD2"},
 		{"DES/3DES/RC2/RC4/Blowfish", `EVP_bf_cbc()`, "DES/3DES/RC2/RC4/Blowfish"},
 		{"DES/3DES/RC2/RC4/Blowfish", `EVP_CIPHER_fetch(NULL, "Blowfish-CBC", NULL)`, "Blowfish"},
 		{"RSA/ECDSA/EdDSA (JWT)", `JWT::encode($payload, $key, 'EdDSA');`, "EdDSA"},

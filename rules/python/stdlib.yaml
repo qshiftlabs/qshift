@@ -216,7 +216,7 @@ match:
   patterns:
     - '^[A-Z][A-Z0-9_]*(DIGEST|HASH|ALG)[A-Z0-9_]*\s*(:\s*\w+\s*)?=\s*[''"](?i:md5|md4|sha-?1)[''"]\s*(#.*)?$'
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD4/MD5/SHA-1
   primitive: hash
   level: high
   confidence: medium

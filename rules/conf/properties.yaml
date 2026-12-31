@@ -19,7 +19,7 @@ match:
   patterns:
     - '(?i)^\s*[\w.\-]*(alg|algorithm|digest|hash)[\w.\-]*\s*[=:]\s*(MD2|MD4|MD5|SHA1|SHA-1|SHA)\s*$'
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD2/MD4/MD5/SHA-1
   primitive: hash
   level: high
   confidence: medium

@@ -4,6 +4,7 @@ package certs
 import (
 	"bytes"
 	"crypto"
+	"crypto/dsa"
 	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -13,6 +14,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -78,7 +80,7 @@ func Describe(c *x509.Certificate) Info {
 		NotAfter:    c.NotAfter,
 		KeyAlg:      alg,
 		KeyBits:     bits,
-		SigAlg:      c.SignatureAlgorithm.String(),
+		SigAlg:      SignatureName(c),
 		SelfSigned:  selfSigned(c),
 		IsCA:        c.IsCA,
 		Fingerprint: hex.EncodeToString(sum[:]),
@@ -115,6 +117,38 @@ func selfSigned(c *x509.Certificate) bool {
 	return false
 }
 
+// oldSigAlgs names signature algorithms Go does not parse, by OID
+var oldSigAlgs = map[string]string{
+	"1.2.840.113549.1.1.2": "MD2-RSA",
+	"1.2.840.113549.1.1.3": "MD4-RSA",
+	"1.3.14.3.2.29":        "SHA1-RSA",
+	"1.3.14.3.2.27":        "DSA-SHA1",
+}
+
+// SignatureName names the signature algorithm of a certificate, also one Go does not know (MD2 or MD4 with RSA):
+// then by its OID, never as Go's "0"
+func SignatureName(c *x509.Certificate) string {
+	if c.SignatureAlgorithm != x509.UnknownSignatureAlgorithm {
+		return c.SignatureAlgorithm.String()
+	}
+	var outer struct {
+		TBS    asn1.RawValue
+		SigAlg struct {
+			Algorithm  asn1.ObjectIdentifier
+			Parameters asn1.RawValue `asn1:"optional"`
+		}
+		Sig asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(c.Raw, &outer); err != nil || len(outer.SigAlg.Algorithm) == 0 {
+		return "unknown signature algorithm"
+	}
+	oid := outer.SigAlg.Algorithm.String()
+	if n, ok := oldSigAlgs[oid]; ok {
+		return n
+	}
+	return "signature algorithm " + oid
+}
+
 func name(cn, full string) string {
 	if cn != "" {
 		return cn
@@ -135,6 +169,8 @@ func KeyAlgorithm(pub any) (string, int) {
 		return "X25519", 256
 	case *mldsa.PublicKey:
 		return k.Parameters().String(), 0
+	case *dsa.PublicKey:
+		return "DSA", k.P.BitLen()
 	default:
 		return fmt.Sprintf("%T", pub), 0
 	}
@@ -159,7 +195,7 @@ func Findings(c *x509.Certificate, loc model.Location, what string, now time.Tim
 
 	//nobody checks the signature of a self-signed certificate: it is trusted as it is, or not at all
 	sig := strings.ToUpper(in.SigAlg)
-	weakSig := strings.Contains(sig, "MD5") || strings.Contains(sig, "SHA1") || strings.Contains(sig, "MD2")
+	weakSig := strings.Contains(sig, "MD5") || strings.Contains(sig, "SHA1") || strings.Contains(sig, "MD2") || strings.Contains(sig, "MD4")
 	switch {
 	case weakSig && !in.SelfSigned:
 		add("cert-sig-weak-hash", model.LevelHigh, in.SigAlg, fmt.Sprintf("%s is signed with %s, which can be forged today", capital(what), in.SigAlg), "Reissue the certificate with SHA-256 or stronger.", 0)

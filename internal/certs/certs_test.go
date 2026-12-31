@@ -1,6 +1,7 @@
 package certs
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -224,5 +225,40 @@ func TestBelowCNSA1(t *testing.T) {
 	//RSA under 2048 is weak today: that is the note, not CNSA 1.0
 	if g, _ := gradeKey("RSA", 1024, "certificate"); strings.Contains(g.desc, "CNSA 1.0") || g.level != model.LevelHigh {
 		t.Errorf("RSA-1024: %s", g.desc)
+	}
+}
+
+func TestOldSignatureAndDSANames(t *testing.T) {
+	now := time.Now()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := makeCert(t, key, x509.SHA256WithRSA, now.Add(365*24*time.Hour))
+	//sha256WithRSAEncryption swapped for md2WithRSAEncryption, Go cannot make MD2 signatures
+	sha256RSA := []byte{0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b}
+	md2RSA := []byte{0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x02}
+	md2, err := x509.ParseCertificate(bytes.ReplaceAll(c.Raw, sha256RSA, md2RSA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Describe(md2).SigAlg; got != "MD2-RSA" {
+		t.Errorf("MD2 signature named %q, want MD2-RSA", got)
+	}
+	found := false
+	for _, f := range Findings(md2, model.Location{}, "certificate", now) {
+		if strings.HasPrefix(f.RuleID, "cert-sig-weak-hash") && f.Algorithm == "MD2-RSA" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("MD2 signed certificate should get a weak signature finding")
+	}
+	d := readCert(t, "testdata/dsa-cert.pem")
+	if in := Describe(d); in.KeyAlg != "DSA" || in.KeyBits != 2048 {
+		t.Errorf("DSA certificate key named %q %d, want DSA 2048", in.KeyAlg, in.KeyBits)
+	}
+	if got := findingIDs(Findings(d, model.Location{}, "certificate", now)); !slices.Contains(got, "cert-key-dsa") {
+		t.Errorf("DSA certificate should get cert-key-dsa, got %v", got)
 	}
 }

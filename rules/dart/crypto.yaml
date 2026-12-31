@@ -39,7 +39,7 @@ match:
     - '\b(md5|sha1)\.convert\([^)]*(?i:pass|pwd|secret)'
     - '\b(Sha1|MD5Digest|SHA1Digest)\(\s*\)[^;]*(?i:pass|pwd|secret)'
 finding:
-  algorithm: MD5/SHA-1
+  algorithm: MD2/MD4/MD5/SHA-1
   primitive: hash
   level: high
   confidence: high

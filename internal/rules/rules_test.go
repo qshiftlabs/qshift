@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -163,6 +164,22 @@ func TestCalls(t *testing.T) {
 	for name, body := range bad {
 		if _, err := Load(fstest.MapFS{"r.yaml": {Data: []byte(body)}}); err == nil {
 			t.Errorf("%s: expected an error", name)
+		}
+	}
+}
+
+// a rule whose patterns match MD2 or MD4 must name it in its algorithm group, or findings and the CBOM cannot name it
+func TestWeakHashNamesInGroup(t *testing.T) {
+	rs, err := Load(rulefiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rs {
+		pats := strings.Join(append(append([]string{}, r.Match.Patterns...), r.Match.Calls...), " ")
+		for _, n := range []string{"MD2", "MD4"} {
+			if regexp.MustCompile("(?i)"+n).MatchString(pats) && !strings.Contains(strings.ToUpper(r.Finding.Algorithm), n) {
+				t.Errorf("rule %s matches %s but its algorithm %q does not name it", r.ID, n, r.Finding.Algorithm)
+			}
 		}
 	}
 }

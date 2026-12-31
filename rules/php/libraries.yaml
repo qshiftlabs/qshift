@@ -43,7 +43,7 @@ match:
     - '\bnew\s+(\\?phpseclib\d?\\Crypt\\)?(DES|TripleDES|RC4|RC2|Blowfish)\s*\('
     - '\bnew\s+(\\?phpseclib\d?\\Crypt\\)?Hash\s*\(\s*[''"](md2|md5|sha1)[''"]'
 finding:
-  algorithm: DES/3DES/RC4/RC2/Blowfish/MD5/SHA-1
+  algorithm: DES/3DES/RC4/RC2/Blowfish/MD2/MD5/SHA-1
   primitive: cipher-or-hash
   level: high
   confidence: high
