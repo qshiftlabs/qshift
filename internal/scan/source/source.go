@@ -153,7 +153,9 @@ func isShellFile(rel, name string) bool {
 var (
 	confNames = map[string]bool{"sshd_config": true, "ssh_config": true, "caddyfile": true, "main.cf": true, "master.cf": true,
 		"java.security": true, "web.config": true, "app.config": true, "machine.config": true}
-	confExts = map[string]bool{".conf": true, ".cnf": true, ".cfg": true, ".vhost": true, ".properties": true, ".ovpn": true}
+	confExts = map[string]bool{".conf": true, ".cnf": true, ".cfg": true, ".vhost": true, ".properties": true, ".ovpn": true,
+		//MikroTik exports and scripts, F5 single configuration files: read only when hasTLSSettings knows them
+		".rsc": true, ".scf": true}
 	confDirs = map[string]bool{"sites-available": true, "sites-enabled": true, "conf.d": true, "conf-available": true, "conf-enabled": true,
 		"sshd_config.d": true, "ssh_config.d": true, "snippets": true}
 	//templates of config files (Ansible, Chef, Helm): nginx.conf.j2
@@ -235,7 +237,11 @@ var (
 	proxyYAML = regexp.MustCompile(`(?m)^\s*(-\s*)?["']?(curvePreferences|ecdh_curves|ecdhCurves|tls_(minimum|maximum)_protocol_version|(min|max)Version["']?:\s*["']?VersionTLS1)`)
 	//AWS CloudFormation and SAM templates
 	cfnTemplate = regexp.MustCompile(`(?m)(?:^\s*|[{,]\s*)["']?Type["']?\s*:\s*["']?AWS::\w`)
+	//Google Cloud KMS and Certificate Authority Service keys, Azure Key Vault keys: request bodies and templates
+	gcpKey   = regexp.MustCompile(`algorithm["']?\s*:\s*["']?(RSA_(SIGN|DECRYPT|PSS|PKCS1)_|EC_(SIGN_|P\d)|KEM_(XWING|ECDH)|ML_KEM_|PQ_SIGN_)`)
+	azureKey = regexp.MustCompile(`(kty|keyType|defaultValue)["']?\s*:\s*["']?(RSA|EC)(-HSM)?\b`)
 	//Traefik TLS options in TOML
+	routerOS    = regexp.MustCompile(`(?m)^\s*(:\w+|/(ip|ipv6|interface|system|certificate|routing|tool|ppp|user|queue|file|import|log|snmp|radius)\b)`)
 	traefikTOML = regexp.MustCompile(`(?m)^\s*(curvePreferences\s*=|(min|max)Version\s*=\s*"VersionTLS1)`)
 )
 
@@ -244,11 +250,15 @@ func hasTLSSettings(rel, lang string, content []byte) bool {
 	name := strings.ToLower(path.Base(rel))
 	switch {
 	case lang == K8sLanguage:
-		return IsManifest(content) || springConfig.MatchString(path.Base(rel)) || proxyYAML.Match(content) || isCFN(content)
+		return IsManifest(content) || springConfig.MatchString(path.Base(rel)) || proxyYAML.Match(content) || isCFN(content) || isCloudKey(content)
 	case lang == ConfLanguage && strings.HasSuffix(name, ".toml"):
 		return traefikTOML.Match(content)
 	case lang == ConfLanguage && strings.HasSuffix(name, "info.plist"):
 		return bytes.Contains(content, []byte("MinimumTLSVersion"))
+	case lang == ConfLanguage && strings.HasSuffix(name, ".rsc"):
+		return routerOS.Match(content)
+	case lang == ConfLanguage && strings.HasSuffix(name, ".scf"):
+		return bytes.Contains(content, []byte("ltm ")) || bytes.Contains(content, []byte("net ipsec"))
 	}
 	return true
 }
@@ -258,7 +268,23 @@ func isCFN(content []byte) bool {
 	return bytes.Contains(content, []byte("AWS::")) && cfnTemplate.Match(content)
 }
 
-// maybeTemplate reports a file that can be a CloudFormation template by its lower-case name; only the content tells
+// cloudKeyMarks are words of a file that asks Azure for a key; kty alone is also in every JSON Web Key
+var cloudKeyMarks = [][]byte{[]byte("Microsoft.KeyVault/"), []byte("key_props"), []byte("keyProperties"), []byte("key_size"), []byte("key_ops")}
+
+// isCloudKey reports a Google Cloud or Azure request body or template that makes a key
+func isCloudKey(content []byte) bool {
+	if bytes.Contains(content, []byte("algorithm")) && gcpKey.Match(content) {
+		return true
+	}
+	for _, m := range cloudKeyMarks {
+		if bytes.Contains(content, m) {
+			return azureKey.Match(content)
+		}
+	}
+	return false
+}
+
+// maybeTemplate reports a file that can be a CloudFormation template or a cloud key request by its lower-case name; only the content tells
 func maybeTemplate(name string) bool {
 	return (strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".template")) && name != "package-lock.json" && name != "npm-shrinkwrap.json"
 }
@@ -575,7 +601,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 	}
 	//most .json files are no templates: only the ones that are count as scanned or get a warning
 	walk.Read(templates, maxFileBytes, nil, func(f walk.File, content []byte) {
-		if isCFN(Decode(content)) {
+		if content = Decode(content); isCFN(content) || isCloudKey(content) {
 			byContent[f.Rel] = K8sLanguage
 			wanted = append(wanted, f)
 		}
@@ -599,6 +625,8 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 				shown = langNames[ConfLanguage]
 				if isCFN(content) {
 					shown = "CloudFormation"
+				} else if isCloudKey(content) {
+					shown = "Cloud key request"
 				}
 			}
 			opts.OnFile(shown)
@@ -703,6 +731,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	var out []model.Finding
 	//function of each line, read on the first match
 	var names []string
+	routerFile := lang == ConfLanguage && strings.HasSuffix(strings.ToLower(rel), ".rsc")
 	for i, line := range lines {
 		if comments[i] {
 			continue
@@ -711,6 +740,9 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		joined := ""
 		if t := strings.TrimRight(line, " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
 			joined = t + strings.TrimSpace(lines[i+1])
+		}
+		if routerFile {
+			joined = wrappedValue(lines, i)
 		}
 		//a shell or PowerShell command continued with \ or a backtick is matched as one line
 		command := ""
@@ -779,6 +811,9 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Snippet = Snippet(line)
 				f.Description += via
 			}
+			if routerFile || lang == ConfLanguage && strings.Contains(text, "preshared-key") {
+				f.Snippet = Snippet(hideSecrets(lines, i, text))
+			}
 			switch {
 			case command != "":
 				f.KeySize = r.KeySize(command)
@@ -820,6 +855,39 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		}
 	}
 	return out
+}
+
+// wrappedValue is line i of a RouterOS export joined with the next ones when it breaks inside a value
+// (hash-algorithm=\ or enc-algorithms=aes-256-cbc,\), or "" when it does not
+func wrappedValue(lines []string, i int) string {
+	t := strings.TrimRight(lines[i], " \t\r")
+	if !strings.HasSuffix(t, `=\`) && !strings.HasSuffix(t, `,\`) {
+		return ""
+	}
+	for j := i + 1; j < len(lines) && j < i+maxContinued && (strings.HasSuffix(t, `=\`) || strings.HasSuffix(t, `,\`)); j++ {
+		t = t[:len(t)-1] + strings.TrimSpace(lines[j])
+	}
+	return t
+}
+
+// f5Secret is the preshared key of a tmsh command written on one line
+var f5Secret = regexp.MustCompile(`\b(preshared-key(?:-encrypted)?\s+)("[^"]*"?|\S+)`)
+
+// routerSecret is a password or key on a RouterOS line, which also holds the algorithms: it must not reach a report
+var routerSecret = regexp.MustCompile(`(?i)\b([\w-]*(?:secret|password|passphrase|preshared-key|private-key|pre-shared-key))=(\\?"(?:[^"\\]|\\.)*"?|[^\s"]+)`)
+
+// hideSecrets is the text of line i without the values of secrets, also one that began on the line before
+func hideSecrets(lines []string, i int, text string) string {
+	if i > 0 {
+		prev := strings.TrimRight(lines[i-1], " \t\r")
+		if m := routerSecret.FindStringIndex(prev); strings.HasSuffix(prev, `\`) && m != nil && m[1] >= len(prev)-1 {
+			rest := strings.TrimSpace(text)
+			if sp := strings.IndexAny(rest, " \t"); sp >= 0 {
+				text = "***" + rest[sp:]
+			}
+		}
+	}
+	return f5Secret.ReplaceAllString(routerSecret.ReplaceAllString(text, "$1=***"), "$1***")
 }
 
 // maxContinued bounds how many continued lines make one shell command

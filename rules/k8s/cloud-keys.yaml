@@ -1,0 +1,169 @@
+# Keys made in Google Cloud and Azure with a JSON or YAML request body, an ARM template or a Config Connector resource
+id: json-gcp-kms-rsa
+language: k8s
+description: Google Cloud KMS key with an RSA algorithm in a JSON or YAML request
+match:
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?RSA_(SIGN|DECRYPT)_'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Cloud KMS offers PQ_SIGN_ML_DSA_87 for signing and ML_KEM_1024 for key encapsulation (CNSA 2.0): make new keys with them where the other side supports them."
+  key_size_capture: 'RSA_\w*?_(\d{4})(?:_|\b)'
+examples:
+  file: key.yaml
+  finds:
+    - "{\n  \"purpose\": \"ASYMMETRIC_SIGN\",\n  \"versionTemplate\": {\n    \"algorithm\": \"RSA_SIGN_PSS_3072_SHA256\"\n  }\n}\n"
+    - "{\"purpose\": \"ASYMMETRIC_DECRYPT\", \"versionTemplate\": {\"algorithm\": \"RSA_DECRYPT_OAEP_2048_SHA256\"}}"
+  skips:
+    - "{\n  \"purpose\": \"ASYMMETRIC_SIGN\",\n  \"versionTemplate\": {\n    \"algorithm\": \"GOOGLE_SYMMETRIC_ENCRYPTION\"\n  }\n}\n"
+---
+id: json-gcp-kms-ecc
+language: k8s
+description: Google Cloud KMS key with an elliptic-curve algorithm in a JSON or YAML request
+match:
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(EC_SIGN_|KEM_ECDH_)'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Cloud KMS offers PQ_SIGN_ML_DSA_87 for signing and ML_KEM_1024 for key encapsulation (CNSA 2.0): make new keys with them where the other side supports them."
+examples:
+  file: key.yaml
+  finds:
+    - "{\n  \"purpose\": \"ASYMMETRIC_SIGN\",\n  \"versionTemplate\": {\n    \"algorithm\": \"EC_SIGN_P256_SHA256\"\n  }\n}\n"
+    - "apiVersion: kms.cnrm.cloud.google.com/v1beta1\nkind: KMSCryptoKey\nspec:\n  versionTemplate:\n    algorithm: EC_SIGN_P384_SHA384\n"
+  skips:
+    - "{\n  \"purpose\": \"ASYMMETRIC_SIGN\",\n  \"versionTemplate\": {\n    \"algorithm\": \"HMAC_SHA256\"\n  }\n}\n"
+---
+id: json-gcp-kms-pq-below-cnsa2
+language: k8s
+description: Google Cloud KMS key with ML-DSA-44/65, SLH-DSA, ML-KEM-768 or X-Wing in a JSON or YAML request
+match:
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_(44|65)|PQ_SIGN_(HASH_)?SLH_DSA_|ML_KEM_768|KEM_XWING)'
+finding:
+  algorithm: ML-DSA-44/65, SLH-DSA, ML-KEM-768 or X-Wing
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87 for signatures and ML-KEM-1024 for key establishment."
+  fix: "Use PQ_SIGN_ML_DSA_87 or ML_KEM_1024 when CNSA 2.0 applies to you."
+examples:
+  file: key.yaml
+  finds:
+    - "{\n  \"purpose\": \"ASYMMETRIC_SIGN\",\n  \"versionTemplate\": {\n    \"algorithm\": \"PQ_SIGN_ML_DSA_65\"\n  }\n}\n"
+    - "{\n  \"purpose\": \"ASYMMETRIC_SIGN\",\n  \"versionTemplate\": {\n    \"algorithm\": \"ML_KEM_768\"\n  }\n}\n"
+---
+id: json-gcp-kms-pq-cnsa2
+language: k8s
+description: Google Cloud KMS key with ML-DSA-87 or ML-KEM-1024 in a JSON or YAML request
+match:
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_87|ML_KEM_1024)'
+finding:
+  algorithm: ML-KEM-1024 or ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm."
+  fix: "None needed."
+examples:
+  file: key.yaml
+  finds:
+    - "{\n  \"purpose\": \"ASYMMETRIC_SIGN\",\n  \"versionTemplate\": {\n    \"algorithm\": \"PQ_SIGN_ML_DSA_87\"\n  }\n}\n"
+---
+id: json-gcp-cas-classic
+language: k8s
+description: Google Certificate Authority Service CA with an RSA or elliptic-curve key
+match:
+  requires_import:
+    - 'keySpec'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(RSA_(PSS|PKCS1)_\d{4}_SHA|EC_P\d{3}_SHA)'
+finding:
+  algorithm: RSA/ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Certificates with RSA or ECDSA keys are quantum-vulnerable signatures."
+  fix: "The service makes only RSA and ECDSA CAs by algorithm name today: use EC_P384_SHA384, keep leaf lifetimes short and renewal automatic, and plan an ML-DSA CA."
+  key_size_capture: 'RSA_(?:PSS|PKCS1)_(\d{4})'
+examples:
+  file: ca.yaml
+  finds:
+    - "{\"type\": \"SELF_SIGNED\", \"keySpec\": {\"algorithm\": \"RSA_PKCS1_4096_SHA256\"}}"
+    - "keySpec:\n  algorithm: EC_P384_SHA384\n"
+  skips:
+    - "{\"keySpec\": {\"cloudKmsKeyVersion\": \"projects/p\"}}"
+---
+id: json-azure-key-rsa
+language: k8s
+description: Azure Key Vault key or certificate of type RSA in a JSON request or ARM template
+match:
+  requires_import:
+    - 'Microsoft.KeyVault/vaults/keys'
+    - 'Microsoft.KeyVault/managedHSMs/keys'
+    - 'key_props'
+    - 'keyProperties'
+    - 'key_size'
+    - 'key_ops'
+  not_in_file:
+    - '"n":'
+    - '"x":'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?(kty|keyType|defaultValue)["'']?\s*:\s*["'']?RSA(-HSM)?\b'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Key Vault makes only RSA and EC keys today: set a rotation policy so the key can change without code changes, keep the key type a parameter, and plan ML-DSA once Key Vault offers it."
+  key_size_capture: 'key_?[sS]ize["'']?\s*:\s*["'']?(\d{4})'
+examples:
+  file: key.yaml
+  finds:
+    - "{\n  \"kty\": \"RSA\",\n  \"key_size\": 2048,\n  \"key_ops\": [\"sign\"]\n}\n"
+    - "{\"resources\": [{\"type\": \"Microsoft.KeyVault/vaults/keys\", \"properties\": {\"kty\": \"RSA-HSM\", \"keySize\": 3072}}]}"
+    - "{\"keyProperties\": {\"exportable\": true, \"keySize\": 2048, \"keyType\": \"RSA\"}}"
+  skips:
+    - "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"abc\", \"e\": \"AQAB\"}]}"
+    - "{\"kty\": \"oct-HSM\", \"key_size\": 256}"
+---
+id: json-azure-key-ec
+language: k8s
+description: Azure Key Vault key or certificate of type EC in a JSON request or ARM template
+match:
+  requires_import:
+    - 'Microsoft.KeyVault/vaults/keys'
+    - 'Microsoft.KeyVault/managedHSMs/keys'
+    - 'key_props'
+    - 'keyProperties'
+    - 'key_size'
+    - 'key_ops'
+  not_in_file:
+    - '"n":'
+    - '"x":'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?(kty|keyType|defaultValue)["'']?\s*:\s*["'']?EC(-HSM)?\b'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Key Vault makes only RSA and EC keys today: set a rotation policy so the key can change without code changes, keep the key type a parameter, and plan ML-DSA once Key Vault offers it."
+examples:
+  file: key.yaml
+  finds:
+    - "{\"kty\": \"EC\", \"crv\": \"P-256\", \"key_ops\": [\"sign\", \"verify\"]}"
+    - "{\"resources\": [{\"type\": \"Microsoft.KeyVault/vaults/keys\", \"properties\": {\"kty\": \"EC-HSM\", \"curveName\": \"P-384\"}}]}"
+  skips:
+    - "{\"keys\": [{\"kty\": \"EC\", \"crv\": \"P-256\", \"x\": \"a\", \"y\": \"b\", \"use\": \"sig\"}]}"

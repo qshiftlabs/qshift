@@ -1,0 +1,217 @@
+# Juniper Junos: show configuration (braces) and show configuration | display set, saved as .conf or .cfg
+id: conf-junos-ike-weak
+language: conf
+description: DES, 3DES or MD5 in the VPN settings of a Juniper router or firewall
+match:
+  requires_import:
+    - 'security ike'
+    - 'security ipsec'
+    - 'ipsec-vpn'
+    - 'ike {'
+    - 'ipsec {'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*)?encryption-algorithm\s+(des-cbc|3des-cbc)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*)?authentication-algorithm\s+(md5|hmac-md5-96)(;|\s|$)'
+finding:
+  algorithm: DES/3DES/MD5
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (RFC 8221 and RFC 8247 retire them). CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use encryption-algorithm aes-256-gcm with IKEv2, and dh-group group20."
+examples:
+  file: juniper.conf
+  finds:
+    - "set security ike proposal P encryption-algorithm 3des-cbc\n"
+    - "set security ipsec proposal P authentication-algorithm hmac-md5-96\n"
+    - "security {\n    ike {\n        proposal P {\n            dh-group group14;\n            authentication-algorithm sha-256;\n            encryption-algorithm 3des-cbc;\n        }\n    }\n}\n"
+  skips:
+    - "set security ike proposal P encryption-algorithm aes-256-gcm\n"
+    - "delete security ike proposal P encryption-algorithm 3des-cbc\n"
+    - "#set security ike proposal P encryption-algorithm 3des-cbc\n"
+---
+id: conf-junos-dh-weak
+language: conf
+description: Diffie-Hellman group 1, 2 or 5 in the VPN settings of a Juniper router or firewall
+match:
+  requires_import:
+    - 'security ike'
+    - 'security ipsec'
+    - 'ipsec-vpn'
+    - 'ike {'
+    - 'ipsec {'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*)?(dh-group|keys)\s+group(1|2|5)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*)?proposal-set\s+(basic|compatible|standard)(;|\s|$)'
+finding:
+  algorithm: MODP-768/1024/1536
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today: groups of 1536 bits and less are too small, and quantum-vulnerable. The proposal sets basic, compatible and standard use group 1 or 2."
+  fix: "Use dh-group group20 and perfect-forward-secrecy keys group20 now, and add a post-quantum preshared key (ppk-profile) between peers you control."
+examples:
+  file: juniper.conf
+  finds:
+    - "set security ike proposal P dh-group group2\n"
+    - "set security ipsec policy P perfect-forward-secrecy keys group5\n"
+    - "set security ike policy P proposal-set standard\n"
+    - "security {\n    ike {\n        proposal P {\n            dh-group group2;\n            authentication-algorithm sha-256;\n            encryption-algorithm aes-256-cbc;\n        }\n    }\n}\n"
+  skips:
+    - "set security ike proposal P dh-group group20\n"
+    - "set security ike proposal P dh-group group14\n"
+---
+id: conf-junos-ike-no-pq
+language: conf
+description: Classic key exchange only in the VPN settings of a Juniper router or firewall (no post-quantum preshared key)
+match:
+  requires_import:
+    - 'security ike'
+    - 'security ipsec'
+    - 'ipsec-vpn'
+    - 'ike {'
+    - 'ipsec {'
+  not_in_file:
+    - 'ppk-profile'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*)?(dh-group|keys)\s+group(1[4-9]|2[0-9]|3[12])(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*)?proposal-set\s+(suiteb-gcm-(128|256)|prime-(128|256))(;|\s|$)'
+finding:
+  algorithm: classic IKE key exchange
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: recorded IPsec traffic can be decrypted later. CNSA 2.0 wants ML-KEM-1024."
+  fix: "Add a post-quantum preshared key (RFC 8784) between peers you control: a security key-manager profile, and ppk-profile on the IKEv2 gateway. The IKE proposal of Junos 26.2 takes no ML-KEM yet: watch the release notes for it."
+examples:
+  file: juniper.conf
+  finds:
+    - "set security ike proposal P dh-group group20\n"
+    - "set security ike policy P proposal-set suiteb-gcm-256\n"
+    - "security {\n    ike {\n        proposal P {\n            dh-group group19;\n            authentication-algorithm sha-256;\n            encryption-algorithm aes-256-cbc;\n        }\n    }\n}\n"
+  skips:
+    - "set security ike proposal P dh-group group20\nset security ike gateway G ppk-profile K\n"
+---
+id: conf-junos-ike-sha1
+language: conf
+description: SHA-1 integrity in the VPN settings of a Juniper router or firewall
+match:
+  requires_import:
+    - 'security ike'
+    - 'security ipsec'
+    - 'ipsec-vpn'
+    - 'ike {'
+    - 'ipsec {'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*)?authentication-algorithm\s+(sha1|hmac-sha1-96)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*)?prf-algorithm\s+prf-hmac-sha1(;|\s|$)'
+finding:
+  algorithm: HMAC-SHA-1 (IPsec)
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Still allowed by RFC 8221, but below CNSA 2.0, which wants SHA-384."
+  fix: "Use sha-384 in the IKE proposal and hmac-sha-384 in the IPsec proposal, or aes-256-gcm, which needs no separate integrity algorithm."
+examples:
+  file: juniper.conf
+  finds:
+    - "set security ipsec proposal P authentication-algorithm hmac-sha1-96\n"
+    - "security {\n    ike {\n        proposal P {\n            dh-group group14;\n            authentication-algorithm sha1;\n            encryption-algorithm aes-256-cbc;\n        }\n    }\n}\n"
+  skips:
+    - "set security ike proposal P authentication-algorithm sha-384\n"
+---
+id: conf-junos-ssh-kex-weak
+language: conf
+description: SSH key exchange with SHA-1 or a 1024-bit group on a Juniper device
+match:
+  requires_import:
+    - 'ssh'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*ssh\s+)?key-exchange\s+(\[\s*)?([\w@.-]+\s+)*(dh-group1-sha1|dh-group14-sha1|group-exchange-sha1)(;|\s|$)'
+finding:
+  algorithm: SHA-1 Diffie-Hellman
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Remove the SHA-1 methods from system services ssh key-exchange."
+examples:
+  file: juniper.conf
+  finds:
+    - "set system services ssh key-exchange dh-group1-sha1\n"
+    - "ssh {\n    key-exchange [ curve25519-sha256 group-exchange-sha1 ];\n}\n"
+  skips:
+    - "set system services ssh key-exchange curve25519-sha256\n"
+---
+id: conf-junos-ssh-kex-no-pq
+language: conf
+description: SSH key exchange list with classic methods only on a Juniper device
+match:
+  requires_import:
+    - 'ssh'
+  not_in_file:
+    - 'mlkem768x25519'
+    - 'sntrup761x25519'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*ssh\s+)?key-exchange\s+(\[\s*)?([\w@.-]+\s+)*(curve25519-sha256|ecdh-sha2-nistp(256|384|521)|group-exchange-sha2|dh-group(16|18)-sha512)(;|\s|$)'
+finding:
+  algorithm: classic key exchange only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Sessions recorded today can be decrypted later. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Add mlkem768x25519-sha256, or sntrup761x25519-sha512 (Junos 26.2R1, Junos OS Evolved 25.4R1) where your release has only that, and put it first."
+examples:
+  file: juniper.conf
+  finds:
+    - "set system services ssh key-exchange curve25519-sha256\n"
+    - "ssh {\n    key-exchange [ ecdh-sha2-nistp384 group-exchange-sha2 ];\n}\n"
+  skips:
+    - "set system services ssh key-exchange sntrup761x25519-sha512\nset system services ssh key-exchange curve25519-sha256\n"
+---
+id: conf-junos-ssh-kex-pq
+language: conf
+description: Post-quantum hybrid SSH key exchange on a Juniper device (not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - 'ssh'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*ssh\s+)?key-exchange\s+(\[\s*)?([\w@.-]+\s+)*(mlkem768x25519-sha256|sntrup761x25519-sha512)(;|\s|$)'
+finding:
+  algorithm: mlkem768x25519 or sntrup761x25519
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "Fine against recorded traffic. For National Security Systems use an ML-KEM-1024 method once your release has one."
+examples:
+  file: juniper.conf
+  finds:
+    - "set system services ssh key-exchange mlkem768x25519-sha256\n"
+---
+id: conf-junos-ssh-weak
+language: conf
+description: SSH version 1, or a 3DES, RC4, Blowfish, CAST or MD5 setting for SSH on a Juniper device
+match:
+  requires_import:
+    - 'ssh {'
+    - 'services ssh'
+  patterns:
+    - '^\s*(set\s+(\S+\s+)*ssh\s+)?ciphers\s+(\[\s*)?([\w@.-]+\s+)*"?(3des-cbc|arcfour(128|256)?|blowfish-cbc|cast128-cbc)"?(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*ssh\s+)?macs\s+(\[\s*)?([\w@.-]+\s+)*"?hmac-md5'
+    - '^\s*(set\s+(\S+\s+)*ssh\s+)?protocol-version\s+(\[\s*)?([\w@.-]+\s+)*v1(;|\s|$)'
+finding:
+  algorithm: DES/3DES/RC4/MD5
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256 and SHA-384 or stronger."
+  fix: "Use aes256-gcm@openssh.com and hmac-sha2-512-etm@openssh.com, and remove protocol-version v1."
+examples:
+  file: juniper.conf
+  finds:
+    - "set system services ssh ciphers 3des-cbc\n"
+    - "set system services ssh macs hmac-md5\n"
+    - "set system services ssh protocol-version v1\n"
+  skips:
+    - "set system services ssh ciphers aes256-ctr\nset system services ssh protocol-version v2\n"

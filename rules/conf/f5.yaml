@@ -1,0 +1,251 @@
+# F5 BIG-IP: bigip.conf, .scf files and saved tmsh commands
+id: conf-f5-dh-groups-no-pq
+language: conf
+description: Cipher rule without a post-quantum group on an F5 BIG-IP
+match:
+  requires_import:
+    - 'ltm cipher rule'
+  patterns:
+    - '(^|[\s{])dh-groups\s+"?[\w:+!-]+'
+  not_patterns:
+    - 'MLKEM|KYBER'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key exchange: traffic recorded today can be decrypted once a large quantum computer exists. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024. DEFAULT has no ML-KEM group."
+  fix: "Name an ML-KEM group in dh-groups: X25519:X25519MLKEM768:DEFAULT (BIG-IP 17.5.1+), or P384MLKEM1024 for CNSA 2.0 (21.1+). Attach the rule through a cipher group, with TLS 1.3 on in the profile."
+examples:
+  file: bigip.conf
+  finds:
+    - "ltm cipher rule /Common/r {\n    cipher DEFAULT\n    dh-groups \"P256:X25519\"\n}\n"
+    - "create ltm cipher rule r cipher DEFAULT dh-groups DEFAULT signature-algorithms DEFAULT\n"
+  skips:
+    - "ltm cipher rule /Common/r {\n    dh-groups \"X25519:X25519MLKEM768:DEFAULT\"\n}\n"
+---
+id: conf-f5-dh-groups-mlkem768
+language: conf
+description: Cipher rule with a post-quantum hybrid group on an F5 BIG-IP (X25519MLKEM768 or P256MLKEM768)
+match:
+  requires_import:
+    - 'ltm cipher rule'
+  patterns:
+    - '(^|[\s{])dh-groups\s+"?[\w:+-]*(X25519|P256)MLKEM768'
+  not_patterns:
+    - 'P384MLKEM1024'
+finding:
+  algorithm: X25519MLKEM768
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "Fine against recorded traffic when TLS 1.3 is on in the profile. For CNSA 2.0 add P384MLKEM1024 (BIG-IP 21.1+)."
+examples:
+  file: bigip.conf
+  finds:
+    - "ltm cipher rule /Common/r {\n    dh-groups \"X25519:X25519MLKEM768:DEFAULT\"\n}\n"
+  skips:
+    - "ltm cipher rule /Common/r {\n    dh-groups \"P384MLKEM1024:P384\"\n}\n"
+---
+id: conf-f5-dh-groups-mlkem1024
+language: conf
+description: Cipher rule with P384MLKEM1024 on an F5 BIG-IP
+match:
+  requires_import:
+    - 'ltm cipher rule'
+  patterns:
+    - '(^|[\s{])dh-groups\s+"?[\w:+-]*P384MLKEM1024'
+finding:
+  algorithm: SecP384r1MLKEM1024
+  primitive: key-agreement
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key exchange for clients that offer it."
+  fix: "None needed, as long as TLS 1.3 is on in the profile."
+examples:
+  file: bigip.conf
+  finds:
+    - "ltm cipher rule /Common/r {\n    dh-groups \"P384MLKEM1024:P384\"\n}\n"
+---
+id: conf-f5-kyber-draft
+language: conf
+description: Cipher rule with the draft group X25519KYBER768 on an F5 BIG-IP
+match:
+  requires_import:
+    - 'ltm cipher rule'
+  patterns:
+    - '(^|[\s{])dh-groups\s+"?[\w:+-]*X25519KYBER768'
+  not_patterns:
+    - 'MLKEM'
+finding:
+  algorithm: X25519Kyber768Draft00
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "A draft from before FIPS 203. Browsers dropped it, so clients fall back to a classic exchange."
+  fix: "Use X25519MLKEM768 (BIG-IP 17.5.1+) in its place."
+examples:
+  file: bigip.conf
+  finds:
+    - "ltm cipher rule /Common/r {\n    dh-groups \"X25519KYBER768:DEFAULT\"\n}\n"
+---
+id: conf-f5-cipher-string-no-pq
+language: conf
+description: SSL profile with a cipher string and no cipher group on an F5 BIG-IP, so without post-quantum key exchange
+match:
+  requires_import:
+    - 'ltm profile client-ssl'
+    - 'ltm profile server-ssl'
+  patterns:
+    - '^\s*ciphers\s+"?[^\s"{}]'
+  not_patterns:
+    - 'ciphers\s+"?none\b'
+finding:
+  algorithm: classic ECDHE groups only
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: traffic recorded today can be decrypted once a large quantum computer exists. CNSA 2.0 wants MLKEM1024 or SecP384r1MLKEM1024."
+  fix: "A cipher string cannot name ML-KEM groups: make a cipher rule with dh-groups X25519:X25519MLKEM768:DEFAULT (BIG-IP 17.5.1+), put it in a cipher group, and set cipher-group in the profile with ciphers none."
+examples:
+  file: bigip.conf
+  finds:
+    - "ltm profile client-ssl /Common/p {\n    cipher-group none\n    ciphers DEFAULT:!3DES\n}\n"
+  skips:
+    - "ltm profile client-ssl /Common/p {\n    cipher-group /Common/pqc\n    ciphers none\n}\n"
+---
+id: conf-f5-weak-cipher
+language: conf
+description: RC4, DES, 3DES, NULL, export or MD5 cipher suites enabled in an SSL profile or cipher rule on an F5 BIG-IP
+match:
+  requires_import:
+    - 'ltm profile client-ssl'
+    - 'ltm profile server-ssl'
+    - 'ltm cipher rule'
+  patterns:
+    - '^\s*ciphers?\s+"?([^\s"]*:)?\+?([A-Za-z0-9][A-Za-z0-9_+-]*?)?(RC4|DES|NULL|EXP|MD5)'
+finding:
+  algorithm: DES/3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Remove the weak suites from the cipher string, or exclude them with !RC4:!3DES:!DES:!MD5:!EXPORT."
+examples:
+  file: bigip.conf
+  finds:
+    - "ltm profile client-ssl /Common/p {\n    ciphers ECDHE+AES-GCM:RSA+3DES\n}\n"
+    - "ltm profile client-ssl /Common/p {\n    ciphers !SSLv2:DES-CBC3-SHA\n}\n"
+  skips:
+    - "ltm profile client-ssl /Common/p {\n    ciphers DEFAULT:!3DES:!RC4:-MD5\n}\n"
+---
+id: conf-f5-tls13-off
+language: conf
+description: TLS 1.3 switched off in an SSL profile on an F5 BIG-IP
+match:
+  requires_import:
+    - 'ltm profile client-ssl'
+    - 'ltm profile server-ssl'
+  patterns:
+    - '(^|[\s{])options\s+\{[^}]*\bno-tlsv1\.3\b'
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so recorded traffic can be decrypted later."
+  fix: "Take no-tlsv1.3 out of the options of the profile (the default of BIG-IP has it in), then add an ML-KEM group through a cipher group."
+examples:
+  file: bigip.conf
+  finds:
+    - "ltm profile client-ssl /Common/p {\n    options { dont-insert-empty-fragments no-tlsv1.3 }\n}\n"
+  skips:
+    - "ltm profile client-ssl /Common/p {\n    options { dont-insert-empty-fragments }\n}\n"
+---
+id: conf-f5-ike-weak
+language: conf
+description: DES, 3DES, Blowfish, CAST or MD5 in the VPN settings of an F5 BIG-IP
+match:
+  requires_import:
+    - 'net ipsec'
+  patterns:
+    - '(^|[\s{])(phase1-encrypt-algorithm|ike-phase2-encrypt-algorithm)\s+(des|3des|blowfish|cast128)(\s|$)'
+    - '(^|[\s{])(phase1-hash-algorithm|ike-phase2-auth-algorithm)\s+md5(\s|$)'
+finding:
+  algorithm: DES/3DES/MD5
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (RFC 8221 and RFC 8247 retire them). CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use aes-gcm256 in both phases and prf sha384."
+examples:
+  file: bigip.conf
+  finds:
+    - "net ipsec ike-peer /Common/p {\n    phase1-encrypt-algorithm 3des\n}\n"
+  skips:
+    - "net ipsec ike-peer /Common/p {\n    phase1-encrypt-algorithm aes256\n}\n"
+---
+id: conf-f5-ike-sha1
+language: conf
+description: SHA-1 integrity in the VPN settings of an F5 BIG-IP
+match:
+  requires_import:
+    - 'net ipsec'
+  patterns:
+    - '(^|[\s{])(phase1-hash-algorithm|ike-phase2-auth-algorithm|prf)\s+sha1(\s|$)'
+finding:
+  algorithm: HMAC-SHA-1 (IPsec)
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Still allowed by RFC 8221, but below CNSA 2.0, which wants SHA-384."
+  fix: "Use sha384, or aes-gcm256, which needs no separate integrity algorithm."
+examples:
+  file: bigip.conf
+  finds:
+    - "net ipsec ike-peer /Common/p {\n    phase1-hash-algorithm sha1\n}\n"
+  skips:
+    - "net ipsec ike-peer /Common/p {\n    phase1-hash-algorithm sha384\n}\n"
+---
+id: conf-f5-dh-weak
+language: conf
+description: Diffie-Hellman group of 1536 bits or less in the VPN settings of an F5 BIG-IP
+match:
+  requires_import:
+    - 'net ipsec'
+  patterns:
+    - '(^|[\s{])(phase1|ike-phase2)-perfect-forward-secrecy\s+modp(768|1024|1536)(\s|$)'
+finding:
+  algorithm: MODP-768/1024/1536
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today: groups of 1536 bits and less are too small, and quantum-vulnerable."
+  fix: "Use ecp384 (IKEv2) or modp4096 now. BIG-IP 21.1 has no ML-KEM for IPsec."
+examples:
+  file: bigip.conf
+  finds:
+    - "net ipsec ike-peer /Common/p {\n    phase1-perfect-forward-secrecy modp1024\n}\n"
+  skips:
+    - "net ipsec ike-peer /Common/p {\n    phase1-perfect-forward-secrecy modp2048\n}\n"
+---
+id: conf-f5-ike-no-pq
+language: conf
+description: Classic key exchange only in the VPN settings of an F5 BIG-IP
+match:
+  requires_import:
+    - 'net ipsec'
+  patterns:
+    - '(^|[\s{])(phase1|ike-phase2)-perfect-forward-secrecy\s+(modp([2-9]|\d{5})\d*|ecp\d+)(\s|$)'
+finding:
+  algorithm: classic IKE key exchange
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: recorded IPsec traffic can be decrypted later. CNSA 2.0 wants ML-KEM-1024."
+  fix: "BIG-IP 21.1 has no ML-KEM and no post-quantum preshared key for IPsec. Send data that must stay secret for years through a tunnel or TLS connection that has ML-KEM, and watch the release notes."
+examples:
+  file: bigip.conf
+  finds:
+    - "net ipsec ike-peer /Common/p {\n    phase1-perfect-forward-secrecy ecp384\n}\n"

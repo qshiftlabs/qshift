@@ -717,6 +717,57 @@ func TestCloudFormationJSON(t *testing.T) {
 	}
 }
 
+// device exports and cloud key requests are told apart from other .rsc, .scf and .json files by their content
+func TestDeviceAndCloudKeyFiles(t *testing.T) {
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"router.rsc":     "# by RouterOS 7.20\n/ip ipsec peer\nadd address=10.0.0.1 enc-algorithms=aes-256-cbc,\\\n    3des secret=\"my key\" hash-algorithm=\\\n    md5\n",
+		"windows.rsc":    "\x00\x01dh-group=modp1024",
+		"other.rsc":      "dh-group=modp1024",
+		"unit.scf":       "ltm cipher rule /Common/r {\n    dh-groups DEFAULT\n}\n",
+		"desktop.scf":    "[Shell]\nCommand=2\n",
+		"kms.json":       "{\n  \"versionTemplate\": {\n    \"algorithm\": \"RSA_DECRYPT_OAEP_2048_SHA256\"\n  }\n}\n",
+		"arm.json":       "{\n  \"type\": \"Microsoft.KeyVault/vaults/keys\",\n  \"properties\": {\n    \"kty\": \"RSA\",\n    \"keySize\": 2048\n  }\n}\n",
+		"discovery.json": "{\"algorithm\": {\"enum\": [\"RSA_SIGN_PSS_2048_SHA256\"]}}",
+		"public.json":    "{\"kty\": \"RSA\", \"note\": \"not an Azure request\"}",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, files, err := Scan(dir, builtinSet(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range fs {
+		got = append(got, fmt.Sprintf("%s:%d %s %d", f.Location.Path, f.Location.Line, f.RuleID, f.KeySize))
+		if strings.Contains(f.Snippet, "my key") {
+			t.Errorf("secret in the snippet %q", f.Snippet)
+		}
+	}
+	want := []string{"arm.json:4 json-azure-key-rsa 2048", "kms.json:3 json-gcp-kms-rsa 2048", "router.rsc:3 conf-mikrotik-ike-weak 0",
+		"router.rsc:4 conf-mikrotik-ike-weak 0", "unit.scf:2 conf-f5-dh-groups-no-pq 0"}
+	slices.Sort(got)
+	if !slices.Equal(got, want) || files != 4 {
+		t.Errorf("findings %v, files %d", got, files)
+	}
+}
+
+func TestHideSecrets(t *testing.T) {
+	for _, c := range []struct{ prev, line, want string }{
+		{"", `add enc-algorithm=3des secret=1234567 name=a`, `add enc-algorithm=3des secret=*** name=a`},
+		{"", `add ppk-secret="a b\"c" dh-group=ecp384`, `add ppk-secret=*** dh-group=ecp384`},
+		{"", `create net ipsec ike-peer p preshared-key abc phase1-encrypt-algorithm 3des`, `create net ipsec ike-peer p preshared-key *** phase1-encrypt-algorithm 3des`},
+		{`add secret=abc\`, `    def dh-group=ecp384`, `*** dh-group=ecp384`},
+		{`add secret=abc name=\`, `    def dh-group=ecp384`, `    def dh-group=ecp384`},
+	} {
+		if got := hideSecrets([]string{c.prev, c.line}, 1, c.line); got != c.want {
+			t.Errorf("%q after %q: got %q", c.line, c.prev, got)
+		}
+	}
+}
+
 // the examples of a rule are scanned without the check which files are read at all: a rule for files that are never read must fail here
 func TestRuleExamplesAreReadByAScan(t *testing.T) {
 	for _, r := range builtinSet(t).All() {

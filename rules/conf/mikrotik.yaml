@@ -1,0 +1,140 @@
+# MikroTik RouterOS: /export files and scripts (.rsc)
+id: conf-mikrotik-ike-weak
+language: conf
+description: DES, 3DES, Blowfish or MD5 in the VPN settings of a MikroTik router
+match:
+  requires_import:
+    - 'ip ipsec'
+  patterns:
+    - '\benc-algorithms?=\"?([\w-]+,)*(des|3des|blowfish)\b'
+    - '\b(hash-algorithm|auth-algorithms)=\"?([\w-]+,)*md5\b'
+finding:
+  algorithm: DES/3DES/MD5
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (RFC 8221 and RFC 8247 retire them). CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use enc-algorithm=aes-256 with hash-algorithm=sha384 in the profile, and enc-algorithms=aes-256-gcm in the proposal."
+examples:
+  file: router.rsc
+  finds:
+    - "/ip ipsec profile\nadd dh-group=ecp384 enc-algorithm=aes-256,3des name=p\n"
+    - "/ip ipsec proposal\nadd auth-algorithms=md5 name=p\n"
+  skips:
+    - "/ip ipsec profile\nadd dh-group=ecp384 enc-algorithm=aes-256,aes-128 name=3des\n"
+---
+id: conf-mikrotik-dh-weak
+language: conf
+description: Diffie-Hellman group of 1536 bits or less in the VPN settings of a MikroTik router
+match:
+  requires_import:
+    - 'ip ipsec'
+  patterns:
+    - '\b(dh-group|pfs-group)=\"?([\w-]+,)*modp(768|1024|1536)\b'
+finding:
+  algorithm: MODP-768/1024/1536
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today: groups of 1536 bits and less are too small, and quantum-vulnerable."
+  fix: "Use dh-group=ecp384 and pfs-group=ecp384 now, and a post-quantum preshared key between peers you control (RouterOS 7.21+)."
+examples:
+  file: router.rsc
+  finds:
+    - "/ip ipsec profile\nadd dh-group=modp2048,modp1024 name=p\n"
+    - "/ip ipsec proposal\nset [ find default=yes ] pfs-group=modp1024\n"
+  skips:
+    - "/ip ipsec profile\nadd dh-group=modp2048 name=p\n"
+---
+id: conf-mikrotik-ike-no-pq
+language: conf
+description: Classic key exchange only in the VPN settings of a MikroTik router (no post-quantum preshared key)
+match:
+  requires_import:
+    - 'ip ipsec'
+  not_in_file:
+    - 'ppk=psk'
+    - 'ppk=qkd'
+  patterns:
+    - '\b(dh-group|pfs-group)=\"?([\w-]+,)*(modp(2048|3072|4096|6144|8192)|ecp(256|384|521)|x25519)\b'
+finding:
+  algorithm: classic IKE key exchange
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: recorded IPsec traffic can be decrypted later. CNSA 2.0 wants ML-KEM-1024."
+  fix: "RouterOS 7.26 has no ML-KEM for IPsec. Between peers you control use a post-quantum preshared key (RFC 8784, RouterOS 7.21+, IKEv2): ppk-secret on the peer and ppk=psk in the profile."
+examples:
+  file: router.rsc
+  finds:
+    - "/ip ipsec profile\nadd dh-group=ecp384 enc-algorithm=aes-256 name=p\n"
+  skips:
+    - "/ip ipsec profile\nadd dh-group=ecp384 enc-algorithm=aes-256 name=p ppk=psk\n"
+---
+id: conf-mikrotik-ike-sha1
+language: conf
+description: SHA-1 integrity in the VPN settings of a MikroTik router
+match:
+  requires_import:
+    - 'ip ipsec'
+  patterns:
+    - '\b(hash-algorithm|auth-algorithms|prf-algorithm)=\"?([\w-]+,)*sha1\b'
+finding:
+  algorithm: HMAC-SHA-1 (IPsec)
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Still allowed by RFC 8221, but below CNSA 2.0, which wants SHA-384."
+  fix: "Use hash-algorithm=sha384 in the profile, and enc-algorithms=aes-256-gcm with auth-algorithms=\"\" in the proposal."
+examples:
+  file: router.rsc
+  finds:
+    - "/ip ipsec proposal\nadd auth-algorithms=sha256,sha1 name=p\n"
+  skips:
+    - "/ip ipsec proposal\nadd auth-algorithms=sha512 name=p\n"
+---
+id: conf-mikrotik-ssh-weak
+language: conf
+description: 3DES for SSH on a MikroTik router
+match:
+  requires_import:
+    - 'ip ssh'
+  patterns:
+    - '(^|\s)ciphers=\"?([\w-]+,)*3des-cbc\b'
+finding:
+  algorithm: 3DES
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Use ciphers=aes-gcm,aes-ctr and strong-crypto=yes in /ip ssh."
+examples:
+  file: router.rsc
+  finds:
+    - "/ip ssh\nset ciphers=aes-ctr,3des-cbc\n"
+  skips:
+    - "/ip ssh\nset ciphers=aes-gcm,aes-ctr\n"
+---
+id: conf-mikrotik-cert-classic
+language: conf
+description: Certificate with an RSA or elliptic-curve key made on a MikroTik router
+match:
+  requires_import:
+    - '/certificate'
+  patterns:
+    - '(^|\s)key-size="?(1024|1536|2048|4096|8192|prime256v1|secp\d+r1)\b'
+finding:
+  algorithm: RSA/ECDSA certificate
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Certificates with RSA or ECDSA keys are quantum-vulnerable signatures."
+  fix: "RouterOS 7.26 makes only RSA and elliptic-curve keys: use secp384r1 or 4096 now, keep the lifetime short, and plan ML-DSA certificates once RouterOS and the clients take them."
+  key_size_capture: 'key-size="?(\d{4})\b'
+examples:
+  file: router.rsc
+  finds:
+    - "/certificate\nadd common-name=ca key-size=4096 name=ca\n"
+    - "/certificate add name=c common-name=c key-size=prime256v1\n"
+  skips:
+    - "/ip ssh\nset host-key-size=4096\n"
