@@ -1,0 +1,77 @@
+id: js-bls12-381
+language: javascript
+description: BLS signatures on BLS12-381 (noble, ChainSafe, bls-eth-wasm)
+match:
+  requires_import:
+    - '@noble/curves/bls12-381'
+    - '@noble/bls12-381'
+    - 'bls12_381'
+    - '@chainsafe/bls'
+    - '@chainsafe/blst'
+    - 'bls-eth-wasm'
+  patterns:
+    - '\bbls12_381\.(sign|verify|getPublicKey|aggregateSignatures|aggregatePublicKeys|verifyBatch|pairing|(long|short)Signatures\.\w+)\s*\('
+    - '\bbls\.(sign|verify|verifyMultiple|aggregateSignatures|aggregatePublicKeys|verifyAggregate|getPublicKey|SecretKey|PublicKey|Signature)\b'
+    - '\bSecretKey\.(fromKeygen|deriveMasterEip2333|fromBytes)\s*\('
+  not_patterns:
+    - '^\s*(import|export)\b'
+finding:
+  algorithm: BLS12-381
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable pairing-based signature. A large quantum computer could take the private key from a public key."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "import { bls12_381 } from '@noble/curves/bls12-381.js';\nconst s = bls12_381.sign(m, k);"
+    - "import bls from '@chainsafe/bls';\nconst ok = bls.verify(p, m, s);"
+  skips:
+    - "import { bls12_381 } from '@noble/curves/bls12-381.js';"
+    - "import { bls } from './report';\nbls.sign(m);"
+---
+id: js-bn254-pairing
+language: javascript
+description: Pairing curve BN254 (alt_bn128) or BLS12-381 with ffjavascript, noble or mcl
+match:
+  requires_import:
+    - 'ffjavascript'
+    - '@noble/curves/bn254'
+    - 'mcl-wasm'
+  patterns:
+    - '\bbuild(Bn128|Bls12381)\s*\('
+    - '\bbn254\.(pairing|G1|G2|fields)\b'
+    - '\bmcl\.(init|pairing)\s*\('
+  not_patterns:
+    - '^\s*(import|export)\b'
+finding:
+  algorithm: BN254/BLS12-381
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "const { buildBn128 } = require('ffjavascript');\nconst c = await buildBn128();"
+---
+id: js-snarkjs-proof
+language: javascript
+description: Groth16, PLONK or FFLONK proof on a pairing curve with snarkjs
+match:
+  requires_import:
+    - 'snarkjs'
+  patterns:
+    - '\b(groth16|plonk|fflonk)\.(fullProve|prove|verify|setup)\s*\('
+finding:
+  algorithm: Groth16/PLONK/FFLONK
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable proof: it rests on a pairing curve (BN254 or BLS12-381), so a large quantum computer could make false proofs."
+  fix: "Plan a hash-based proof system (STARK, FRI) where false proofs would matter; nothing recorded today is opened by this."
+examples:
+  finds:
+    - "const snarkjs = require('snarkjs');\nconst r = await snarkjs.groth16.fullProve(i, w, z);"
+  skips:
+    - "const r = await groth16.verify(k, p, q);"

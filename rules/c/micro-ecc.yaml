@@ -1,0 +1,22 @@
+id: c-micro-ecc
+language: c
+description: ECDSA or ECDH with micro-ecc
+match:
+  requires_import:
+    - 'uECC'
+  patterns:
+    - '\buECC_(make_key|shared_secret|sign|sign_deterministic|verify)\s*\('
+  not_patterns:
+    - '^\s*(extern\s+)?(static\s+)?int\s+uECC_\w+\s*\('
+finding:
+  algorithm: ECDSA/ECDH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "micro-ecc has no post-quantum algorithms: plan mlkem-native and mldsa-native, or wolfSSL, for small devices."
+examples:
+  finds:
+    - "#include \"uECC.h\"\nr = uECC_make_key(pub, priv, uECC_secp256r1());"
+  skips:
+    - "#include \"uECC.h\"\nint uECC_sign(const uint8_t *k);"

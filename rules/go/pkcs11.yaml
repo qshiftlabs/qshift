@@ -1,0 +1,39 @@
+id: go-pkcs11-rsa
+language: go
+description: "RSA through PKCS #11 (HSM) with miekg/pkcs11"
+match:
+  requires_import:
+    - 'miekg/pkcs11'
+  patterns:
+    - '\bpkcs11\.NewMechanism\s*\(\s*pkcs11\.CKM_(SHA\w*_)?RSA_'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Ask the HSM vendor for PKCS #11 3.2 firmware: it defines CKM_ML_DSA (CKP_ML_DSA_87) and CKM_ML_KEM (CKP_ML_KEM_1024)."
+examples:
+  finds:
+    - "import \"github.com/miekg/pkcs11\"\nm := []*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_RSA_PKCS_OAEP, p)}"
+  skips:
+    - "import \"github.com/miekg/pkcs11\"\nm := []*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_AES_GCM, p)}"
+---
+id: go-pkcs11-ec
+language: go
+description: "Elliptic curves or DSA through PKCS #11 (HSM) with miekg/pkcs11"
+match:
+  requires_import:
+    - 'miekg/pkcs11'
+  patterns:
+    - '\bpkcs11\.NewMechanism\s*\(\s*pkcs11\.CKM_(EC_|ECDSA|ECDH|EDDSA|DSA|DH_)'
+finding:
+  algorithm: ECDSA/ECDH/EdDSA/EC/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Ask the HSM vendor for PKCS #11 3.2 firmware: it defines CKM_ML_DSA (CKP_ML_DSA_87) and CKM_ML_KEM (CKP_ML_KEM_1024)."
+examples:
+  finds:
+    - "import \"github.com/miekg/pkcs11\"\nm := []*pkcs11.Mechanism{pkcs11.NewMechanism(pkcs11.CKM_ECDSA, nil)}"

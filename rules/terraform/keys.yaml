@@ -41,7 +41,7 @@ finding:
   level: critical
   confidence: high
   cnsa2: "RSA keys are quantum-vulnerable: a large quantum computer could take the private key from the public key."
-  fix: "For signing, AWS KMS offers ML_DSA_87 (CNSA 2.0) as a key spec: make a new key with it where the verifying side supports ML-DSA. For encryption, keep RSA_3072 or more until KMS offers ML-KEM keys."
+  fix: "For signing, AWS KMS offers ML_DSA_87 (CNSA 2.0) as a key spec: make a new key with it where the verifying side supports ML-DSA. For key establishment it offers ML_KEM_1024."
   key_size_capture: 'RSA_(\d{4})'
 ---
 id: tf-aws-kms-ecc
@@ -61,18 +61,18 @@ finding:
 ---
 id: tf-aws-kms-mldsa-below-cnsa2
 language: terraform
-description: AWS KMS key with ML-DSA-44 or ML-DSA-65 (CNSA 2.0 asks for ML-DSA-87)
+description: AWS KMS key with ML-DSA-44/65 or ML-KEM-512/768 (CNSA 2.0 asks for ML-DSA-87 and ML-KEM-1024)
 match:
   requires_import: ["aws_kms"]
   patterns:
-    - '\b(customer_master_key_spec|key_spec)\s*=\s*"ML_DSA_(44|65)"'
+    - '\b(customer_master_key_spec|key_spec)\s*=\s*"ML_(DSA_(44|65)|KEM_(512|768))"'
 finding:
-  algorithm: ML-DSA-44/65
-  primitive: signature
+  algorithm: ML-KEM-512/768 or ML-DSA-44/65
+  primitive: kem-or-signature
   level: medium
   confidence: high
-  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87."
-  fix: "Use the key spec ML_DSA_87 when CNSA 2.0 applies to you."
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87 for signatures and ML-KEM-1024 for key establishment."
+  fix: "Use the key spec ML_DSA_87 or ML_KEM_1024 when CNSA 2.0 applies to you."
 ---
 id: tf-aws-acm-classic-key
 language: terraform

@@ -5,7 +5,7 @@ match:
   requires_import:
     - "java.security"
   patterns:
-    - '\bKeyPairGenerator\.getInstance\s*\(\s*"(RSA|RSASSA-PSS|DSA|EC|DH|DiffieHellman|Ed25519|Ed448|EdDSA|X25519|X448|XDH)"'
+    - '\bKeyPairGenerator\.getInstance\s*\(\s*"(RSA|RSASSA-PSS|DSA|EC|ECDSA|ECDH|ECDHC|ECMQV|DH|DiffieHellman|Ed25519|Ed448|EdDSA|X25519|X448|XDH)"'
     #Android names them by constant
     - '\bKeyPairGenerator\.getInstance\s*\(\s*(KeyProperties\.)?KEY_ALGORITHM_(RSA|EC|XDH)\b'
 finding:
@@ -25,7 +25,7 @@ match:
     - "java.security"
   patterns:
     - '\bSignature\.getInstance\s*\(\s*"[A-Za-z0-9]*with(RSA|ECDSA|DSA|PLAIN-ECDSA)[A-Za-z0-9/.-]*"'
-    - '\bSignature\.getInstance\s*\(\s*"(Ed25519|Ed448|EdDSA|RSASSA-PSS)"'
+    - '\bSignature\.getInstance\s*\(\s*"(Ed25519|Ed448|EdDSA|RSASSA-PSS|RawDSA|DSS|DSA|NONEwithRSA)"'
 finding:
   algorithm: RSA/ECDSA/DSA/EdDSA
   primitive: signature
@@ -41,7 +41,7 @@ match:
   requires_import:
     - "javax.crypto"
   patterns:
-    - '\bKeyAgreement\.getInstance\s*\(\s*"(ECDH|DH|DiffieHellman|X25519|X448|XDH)"'
+    - '\bKeyAgreement\.getInstance\s*\(\s*"(ECDH|ECDHC|ECCDH|ECMQV|DH|DiffieHellman|X25519|X448|XDH)"'
 finding:
   algorithm: ECDH/DH/XDH
   primitive: key-agreement
@@ -614,12 +614,13 @@ examples:
 ---
 id: java-ml-kem-default-size
 language: java
-description: ML-KEM key pair without a parameter set in the name
+description: ML-KEM key pair or KEM without a parameter set in the name
 match:
   requires_import:
     - "java.security"
+    - "javax.crypto"
   patterns:
-    - '\bKeyPairGenerator\.getInstance\s*\(\s*"ML-KEM"'
+    - '\b(KeyPairGenerator|KEM|KeyFactory)\.getInstance\s*\(\s*"ML-KEM"'
 finding:
   algorithm: ML-KEM
   primitive: kem
@@ -639,12 +640,12 @@ examples:
 ---
 id: java-ml-dsa-default-size
 language: java
-description: ML-DSA key pair without a parameter set in the name
+description: ML-DSA key pair or signature without a parameter set in the name
 match:
   requires_import:
     - "java.security"
   patterns:
-    - '\bKeyPairGenerator\.getInstance\s*\(\s*"ML-DSA"'
+    - '\b(KeyPairGenerator|Signature|KeyFactory)\.getInstance\s*\(\s*"ML-DSA"'
 finding:
   algorithm: ML-DSA
   primitive: signature

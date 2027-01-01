@@ -80,7 +80,7 @@ language: shell
 description: RSA, ECDSA or Ed25519 SSH key made with ssh-keygen
 match:
   patterns:
-    - '\bssh-keygen\b.*\s-t\s*["'']?(rsa|ecdsa|ed25519|ecdsa-sk|ed25519-sk)\b'
+    - '\bssh-keygen\b.*\s-t\s*["'']?(rsa|ecdsa(256|384|521)?|ed25519|ecdsa(256|384)?-sk|ed25519-sk)\b'
 finding:
   algorithm: RSA/ECDSA/Ed25519
   primitive: signature
@@ -138,3 +138,20 @@ finding:
   confidence: high
   cnsa2: "Weak today: level 0 lets in RSA and DH keys of any size and broken signature hashes."
   fix: "Drop @SECLEVEL=0 (keep the default level 1 or 2) and fix the peer that needed it."
+---
+id: shell-ssh-keygen-pq
+language: shell
+description: Hybrid post-quantum SSH key made with ssh-keygen (OpenSSH 10.6 and newer)
+match:
+  patterns:
+    - '\bssh-keygen\b.*\s-t\s*["'']?(ssh-)?mldsa(44-ed25519|87-p384)\b'
+finding:
+  algorithm: ML-DSA
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "Post-quantum together with a classic signature. CNSA 2.0 needs the ML-DSA-87 one (mldsa87-p384)."
+  fix: "None needed against quantum attacks. Where CNSA 2.0 applies use -t mldsa87-p384."
+examples:
+  finds:
+    - "ssh-keygen -t mldsa44-ed25519 -f id_pq"

@@ -24,9 +24,11 @@ match:
   requires_import:
     - "openssl/"
   patterns:
-    - '\b(EC_KEY_new_by_curve_name|EC_KEY_generate_key|ECDSA_do_sign|ECDSA_sign|ECDH_compute_key|EVP_EC_gen|EVP_PKEY_assign_EC_KEY|EVP_PKEY_set1_EC_KEY|EVP_PKEY_CTX_set_ec_paramgen_curve_nid)\s*\('
+    - '\b(EC_KEY_new_by_curve_name|EC_GROUP_new_by_curve_name|EC_KEY_generate_key|ECDSA_do_sign|ECDSA_sign|ECDH_compute_key|EVP_EC_gen|EVP_PKEY_assign_EC_KEY|EVP_PKEY_set1_EC_KEY|EVP_PKEY_CTX_set_ec_paramgen_curve_nid)\s*\('
     - '\bEVP_PKEY_EC\b'
     - '\b(EVP_PKEY_CTX_new_from_name|EVP_PKEY_Q_keygen)\s*\([^)]*"EC"'
+  not_patterns:
+    - '^\s*(const\s+)?EC_(GROUP|KEY)\s*\*\s*EC_\w+\s*\(\s*int\b'
 finding:
   algorithm: ECDSA/ECDH
   primitive: signature-or-key-agreement
@@ -314,3 +316,46 @@ finding:
   confidence: high
   cnsa2: "Weak today: level 0 lets in RSA and DH keys of any size and broken signature hashes."
   fix: "Leave the default (level 1 or 2) or set level 2 or higher, and fix the peer that needed level 0."
+---
+id: c-openssl-key-file
+language: c
+description: RSA or DSA private key read from PEM with OpenSSL
+match:
+  requires_import:
+    - 'openssl/'
+  patterns:
+    - '\bPEM_read(_bio)?_(RSA|DSA)PrivateKey\s*\('
+  not_patterns:
+    - '^\s*(extern\s+)?(RSA|DSA)\s*\*\s*PEM_read'
+finding:
+  algorithm: RSA/DSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Load keys with PEM_read_bio_PrivateKey, which takes any key type, so the key can become ML-DSA without a code change."
+examples:
+  finds:
+    - "#include <openssl/pem.h>\nr = PEM_read_bio_RSAPrivateKey(bio, NULL, NULL, NULL);"
+  skips:
+    - "#include <openssl/pem.h>\nk = PEM_read_bio_PrivateKey(bio, NULL, NULL, NULL);"
+---
+id: c-openssl-dh-dsa-params
+language: c
+description: DH or DSA parameters set on an OpenSSL key context
+match:
+  requires_import:
+    - 'openssl/'
+  patterns:
+    - '\bEVP_PKEY_CTX_set_(dh_nid|dhx_rfc5114|dh_paramgen_prime_len|dsa_paramgen_bits)\s*\('
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Use EVP_PKEY_Q_keygen with ML-KEM-1024 or ML-DSA-87 (OpenSSL 3.5+)."
+  key_size_capture: '(?:dh_paramgen_prime_len|dsa_paramgen_bits)\s*\([^,]+,\s*(\d+)'
+examples:
+  finds:
+    - "#include <openssl/evp.h>\nEVP_PKEY_CTX_set_dsa_paramgen_bits(ctx, 2048);"

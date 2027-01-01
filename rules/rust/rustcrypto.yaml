@@ -6,6 +6,11 @@ match:
     - "rsa::"
   patterns:
     - '\bRsa(Private|Public)Key::(new|new_with_exp|from_components|from_pkcs1_\w+|from_pkcs8_\w+|from_public_key_\w+)\s*\('
+    #signing and encryption with a key that is there already
+    - '\brsa::(pkcs1v15|pss)::(Blinded)?(Signing|Verifying)Key\b.*::new'
+    - '(\([^()]*\bPkcs1v15Encrypt\b|\bPkcs1v15Sign::new|\bOaep::new)'
+  not_patterns:
+    - '^\s*(pub\s+)?use\s'
 finding:
   algorithm: RSA
   primitive: signature-or-kem

@@ -14,7 +14,10 @@ match:
     - '\b(mbedtls_rsa_gen_key|mbedtls_rsa_pkcs1_sign|mbedtls_rsa_pkcs1_encrypt|mbedtls_rsa_rsassa_pss_sign)\s*\('
     - '\bMBEDTLS_PK_RSA\b'
     - '\bPSA_KEY_TYPE_RSA_KEY_PAIR\b'
+    - '\bPSA_ALG_RSA_(PSS|PSS_ANY_SALT|OAEP|PKCS1V15_SIGN)\s*\('
+    - '\bPSA_ALG_RSA_PKCS1V15_CRYPT\b'
   not_patterns:
+    - '[!=]=\s*PSA_ALG_RSA'
     #the library's own headers
     - '^\s*#\s*define\s+PSA_'
 finding:

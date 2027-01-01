@@ -1,0 +1,72 @@
+id: java-bls12-381
+language: java
+description: BLS signatures on BLS12-381 (Teku, jblst, Milagro, web3signer)
+match:
+  requires_import:
+    - 'tech.pegasys.teku.bls'
+    - 'supranational.blst'
+    - 'org.apache.milagro'
+    - 'org.miracl.core'
+  patterns:
+    - '\bBLSKeyPair\.random\s*\('
+    - '\bBLS\.(sign|verify|aggregate|fastAggregateVerify|aggregateVerify|batchVerify)\s*\('
+    - '\bBLSSignature\.\w*[aA]ggregate\w*\s*\('
+    - '\bBLS381\.(KeyPairGenerate|core_sign|core_verify|sign|verify)\s*\('
+    - '\bnew\s+(P1|P2)(_Affine)?\s*\(.*\)\.(sign_with|hash_to|core_verify)\b'
+  not_patterns:
+    - '^\s*import\s'
+finding:
+  algorithm: BLS12-381
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable pairing-based signature. A large quantum computer could take the private key from a public key."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "import tech.pegasys.teku.bls.BLS;\nvar s = BLS.sign(key, root);"
+  skips:
+    - "import com.acme.BLS;\nvar s = BLS.sign(key, root);"
+---
+id: java-jpbc-pairing
+language: java
+description: Pairing-based cryptography with jPBC (identity-based or attribute-based encryption, BLS)
+match:
+  requires_import:
+    - 'it.unisa.dia.gas'
+  patterns:
+    - '\bPairingFactory\.getPairing\s*\('
+    - '\bnew\s+Type(A|A1|D|E|F|G)CurveGenerator\s*\('
+finding:
+  algorithm: pairing (jPBC)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."
+  fix: "jPBC is no longer developed. Move identity-based or attribute-based encryption to ML-KEM-1024 key encapsulation with access control outside the cipher."
+examples:
+  finds:
+    - "import it.unisa.dia.gas.plaf.jpbc.pairing.PairingFactory;\nvar p = PairingFactory.getPairing(\"a.properties\");"
+---
+id: java-bn254-pairing
+language: java
+description: Pairing check on BN254 (alt_bn128) or BLS12-381 (Besu, Tuweni)
+match:
+  requires_import:
+    - 'altbn128'
+    - 'gnark'
+  patterns:
+    - '\bAltBn128Fq12Pairer\.(pair|finalize)\s*\('
+    - '\bLibGnark(EIP196|EIP2537)\.\w+\s*\('
+  not_patterns:
+    - '^\s*import\s'
+finding:
+  algorithm: BN254/BLS12-381
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "import org.hyperledger.besu.crypto.altbn128.AltBn128Fq12Pairer;\nvar e = AltBn128Fq12Pairer.pair(p, q);"

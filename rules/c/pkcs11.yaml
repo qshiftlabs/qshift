@@ -1,0 +1,222 @@
+id: c-pkcs11-rsa
+language: c
+description: "RSA through PKCS #11 (HSM, smart card)"
+match:
+  requires_import:
+    - 'CKM_'
+    - 'CKK_'
+  patterns:
+    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(SHA\w*_)?RSA_'
+    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(SHA\w*_)?RSA_'
+    - '(\.|->)mechanism\s*=\s*CKM_(SHA\w*_)?RSA_'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_RSA\b'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Ask the HSM vendor for PKCS #11 3.2 firmware: it defines CKM_ML_DSA (CKP_ML_DSA_87) and CKM_ML_KEM (CKP_ML_KEM_1024)."
+examples:
+  finds:
+    - "CK_MECHANISM m = {CKM_RSA_PKCS_KEY_PAIR_GEN, NULL_PTR, 0};"
+    - "CK_KEY_TYPE t = CKK_RSA;"
+  skips:
+    - "#define CKM_RSA_PKCS 0x00000001UL"
+    - "case CKM_RSA_PKCS: return 1;"
+    - "CK_MECHANISM m = {CKM_AES_GCM, &p, sizeof(p)};"
+---
+id: c-pkcs11-ec
+language: c
+description: "Elliptic curves through PKCS #11 (HSM, smart card)"
+match:
+  requires_import:
+    - 'CKM_'
+    - 'CKK_'
+  patterns:
+    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
+    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
+    - '(\.|->)mechanism\s*=\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(EC\b|ECDSA|EC_)'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: ECDSA/ECDH/EdDSA/EC
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Ask the HSM vendor for PKCS #11 3.2 firmware: it defines CKM_ML_DSA (CKP_ML_DSA_87) and CKM_ML_KEM (CKP_ML_KEM_1024)."
+examples:
+  finds:
+    - "CK_MECHANISM m = {CKM_ECDSA_SHA256, NULL_PTR, 0};"
+    - "mech.mechanism = CKM_EC_KEY_PAIR_GEN;"
+  skips:
+    - "{ CKM_ECDSA, \"ECDSA\" },"
+---
+id: c-pkcs11-dsa-dh
+language: c
+description: "DSA or Diffie-Hellman through PKCS #11 (HSM, smart card)"
+match:
+  requires_import:
+    - 'CKM_'
+    - 'CKK_'
+  patterns:
+    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(DSA|DH_|X9_42_DH)'
+    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(DSA|DH_|X9_42_DH)'
+    - '(\.|->)mechanism\s*=\s*CKM_(DSA|DH_|X9_42_DH)'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(DSA|DH_|X9_42_DH)'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(DSA|DH|X9_42_DH)\b'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: DSA/DH
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Ask the HSM vendor for PKCS #11 3.2 firmware: it defines CKM_ML_DSA (CKP_ML_DSA_87) and CKM_ML_KEM (CKP_ML_KEM_1024)."
+examples:
+  finds:
+    - "CK_MECHANISM m = {CKM_DH_PKCS_DERIVE, NULL_PTR, 0};"
+---
+id: c-pkcs11-pq-below-cnsa2
+language: c
+description: "ML-KEM-512/768 or ML-DSA-44/65 through PKCS #11 3.2"
+match:
+  requires_import:
+    - 'CKP_'
+  patterns:
+    - '(^|[^!=<>])=\s*CKP_ML_(KEM_(512|768)|DSA_(44|65))\b'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: ML-KEM-512/768 or ML-DSA-44/65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87 for signatures and ML-KEM-1024 for key establishment."
+  fix: "Use CKP_ML_DSA_87 and CKP_ML_KEM_1024 for National Security Systems."
+examples:
+  finds:
+    - "CK_ML_KEM_PARAMETER_SET_TYPE p = CKP_ML_KEM_768;"
+  skips:
+    - "#define CKP_ML_KEM_768 0x00000002UL"
+    - "if (set != CKP_ML_DSA_44) {"
+---
+id: c-pkcs11-pq-cnsa2
+language: c
+description: "ML-KEM-1024 or ML-DSA-87 through PKCS #11 3.2"
+match:
+  requires_import:
+    - 'CKP_'
+  patterns:
+    - '(^|[^!=<>])=\s*CKP_ML_(KEM_1024|DSA_87)\b'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: ML-KEM-1024 or ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm."
+  fix: "None needed."
+examples:
+  finds:
+    - "CK_ML_DSA_PARAMETER_SET_TYPE p = CKP_ML_DSA_87;"
+---
+id: c-pkcs11-ml-kem
+language: c
+description: "ML-KEM through PKCS #11 3.2, parameter set not on the line"
+match:
+  requires_import:
+    - 'CKM_'
+    - 'CKK_'
+  patterns:
+    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_ML_KEM'
+    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_ML_KEM'
+    - '(\.|->)mechanism\s*=\s*CKM_ML_KEM'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_ML_KEM'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: ML-KEM
+  primitive: kem
+  level: info
+  confidence: high
+  cnsa2: "CNSA 2.0 needs the parameter set CKP_ML_KEM_1024."
+  fix: "Check that CKA_PARAMETER_SET is CKP_ML_KEM_1024 where CNSA 2.0 applies."
+examples:
+  finds:
+    - "CK_MECHANISM m = {CKM_ML_KEM_KEY_PAIR_GEN, NULL_PTR, 0};"
+---
+id: c-pkcs11-ml-dsa
+language: c
+description: "ML-DSA through PKCS #11 3.2, parameter set not on the line"
+match:
+  requires_import:
+    - 'CKM_'
+    - 'CKK_'
+  patterns:
+    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(HASH_)?ML_DSA'
+    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(HASH_)?ML_DSA'
+    - '(\.|->)mechanism\s*=\s*CKM_(HASH_)?ML_DSA'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(HASH_)?ML_DSA'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: ML-DSA
+  primitive: signature
+  level: info
+  confidence: high
+  cnsa2: "CNSA 2.0 needs the parameter set CKP_ML_DSA_87."
+  fix: "Check that CKA_PARAMETER_SET is CKP_ML_DSA_87 where CNSA 2.0 applies."
+examples:
+  finds:
+    - "CK_MECHANISM m = {CKM_ML_DSA, NULL_PTR, 0};"
+---
+id: c-pkcs11-slh-dsa
+language: c
+description: "SLH-DSA through PKCS #11 3.2"
+match:
+  requires_import:
+    - 'CKM_'
+    - 'CKK_'
+    - 'CKP_'
+  patterns:
+    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(HASH_)?SLH_DSA'
+    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(HASH_)?SLH_DSA'
+    - '(\.|->)mechanism\s*=\s*CKM_(HASH_)?SLH_DSA'
+    - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(HASH_)?SLH_DSA'
+    - '(^|[^!=<>])=\s*CKP_SLH_DSA_'
+  not_patterns:
+    - '^\s*#\s*define\b'
+    - '\bcase\b'
+    - '{{shown}}'
+finding:
+  algorithm: SLH-DSA
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not a CNSA 2.0 algorithm: CNSA 2.0 signatures are ML-DSA-87, or LMS and XMSS for firmware."
+  fix: "Fine against quantum attacks. For National Security Systems use ML-DSA-87."
+examples:
+  finds:
+    - "CK_MECHANISM m = {CKM_SLH_DSA, NULL_PTR, 0};"

@@ -1,0 +1,109 @@
+id: java-bc-srp
+language: java
+description: SRP-6a password-authenticated key exchange with BouncyCastle
+match:
+  requires_import:
+    - 'org.bouncycastle'
+  patterns:
+    - '\bnew\s+(?:org\.bouncycastle\.[\w.]+\.)?(SRP6Client|SRP6Server|SRP6VerifierGenerator)\s*\('
+finding:
+  algorithm: SRP
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: a recorded login can be attacked once discrete logarithms fall. CNSA 2.0 has no password-authenticated key exchange."
+  fix: "No standard post-quantum replacement exists yet. Run it inside a TLS 1.3 connection with X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0), so recorded logins stay protected, and keep the protocol exchangeable."
+examples:
+  finds:
+    - "import org.bouncycastle.crypto.agreement.srp.SRP6Client;\nvar c = new SRP6Client();"
+  skips:
+    - "import com.acme.SRP6Client;\nvar c = new SRP6Client();"
+---
+id: java-bc-jpake
+language: java
+description: J-PAKE password-authenticated key exchange with BouncyCastle
+match:
+  requires_import:
+    - 'org.bouncycastle'
+  patterns:
+    - '\bnew\s+(?:org\.bouncycastle\.[\w.]+\.)?(EC)?JPAKEParticipant\s*\('
+finding:
+  algorithm: J-PAKE
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: a recorded login can be attacked once discrete logarithms fall. CNSA 2.0 has no password-authenticated key exchange."
+  fix: "No standard post-quantum replacement exists yet. Run it inside a TLS 1.3 connection with X25519MLKEM768 (SecP384r1MLKEM1024 for CNSA 2.0), so recorded logins stay protected, and keep the protocol exchangeable."
+examples:
+  finds:
+    - "import org.bouncycastle.crypto.agreement.jpake.JPAKEParticipant;\nvar p = new JPAKEParticipant(id, pw);"
+---
+id: java-elgamal
+language: java
+description: ElGamal encryption (BouncyCastle classes or JCA names)
+match:
+  requires_import:
+    - 'org.bouncycastle'
+    - 'java.security'
+    - 'javax.crypto'
+  patterns:
+    - '\bnew\s+(?:org\.bouncycastle\.[\w.]+\.)?(ElGamalKeyPairGenerator|ElGamalParametersGenerator|ElGamalEngine|ECElGamalEncryptor|ECElGamalDecryptor)\s*\('
+    - '\b(KeyPairGenerator|Cipher|KeyFactory)\.getInstance\s*\(\s*"(?i:elgamal)\b'
+finding:
+  algorithm: ElGamal
+  primitive: kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable encryption: recorded data can be opened later. Replace with ML-KEM-1024."
+  fix: "BouncyCastle 1.79+ or JDK 24+ have ML-DSA-87 and ML-KEM-1024."
+  key_size_capture: '\.initialize\s*\(\s*(\d+)'
+examples:
+  finds:
+    - "import org.bouncycastle.crypto.generators.ElGamalKeyPairGenerator;\nvar g = new ElGamalKeyPairGenerator();"
+    - "import javax.crypto.Cipher;\nvar c = Cipher.getInstance(\"ElGamal/None/PKCS1Padding\", \"BC\");"
+---
+id: java-dh-dsa-params
+language: java
+description: DH or DSA parameters made with AlgorithmParameterGenerator or BouncyCastle
+match:
+  requires_import:
+    - 'java.security'
+    - 'org.bouncycastle'
+  patterns:
+    - '\bAlgorithmParameterGenerator\.getInstance\s*\(\s*"(DH|DiffieHellman|DSA)"'
+    - '\bnew\s+(?:org\.bouncycastle\.[\w.]+\.)?(DHParametersGenerator|DSAParametersGenerator)\s*\('
+finding:
+  algorithm: DH/DSA
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "BouncyCastle 1.79+ or JDK 24+ have ML-DSA-87 and ML-KEM-1024."
+  key_size_capture: '\.init\s*\(\s*(\d+)'
+examples:
+  finds:
+    - "import java.security.AlgorithmParameterGenerator;\nvar g = AlgorithmParameterGenerator.getInstance(\"DH\");\ng.init(1024);"
+  skips:
+    - "import java.security.AlgorithmParameters;\nvar p = AlgorithmParameters.getInstance(\"GCM\");"
+---
+id: java-bc-named-curve
+language: java
+description: Elliptic curve picked by name with BouncyCastle
+match:
+  requires_import:
+    - 'org.bouncycastle'
+  patterns:
+    - '\b(ECNamedCurveTable|CustomNamedCurves|X962NamedCurves|SECNamedCurves|NISTNamedCurves|TeleTrusTNamedCurves|ANSSINamedCurves|GMNamedCurves)\.(getByName|getParameterSpec)\s*\('
+    - '\bECUtil\.getNamedCurveByName\s*\('
+finding:
+  algorithm: EC
+  primitive: signature-or-key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "BouncyCastle 1.79+ or JDK 24+ have ML-DSA-87 and ML-KEM-1024."
+examples:
+  finds:
+    - "import org.bouncycastle.asn1.x9.ECNamedCurveTable;\nvar p = ECNamedCurveTable.getByName(\"P-256\");"
+  skips:
+    - "import org.bouncycastle.asn1.x9.ECNamedCurveTable;\nvar n = ECNamedCurveTable.getNames();"

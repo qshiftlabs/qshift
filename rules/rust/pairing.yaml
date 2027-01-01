@@ -1,0 +1,27 @@
+id: rust-pairing-proof
+language: rust
+description: Groth16 proof or pairing on BN254 or BLS12-381 (arkworks, bellman)
+match:
+  requires_import:
+    - 'ark_groth16'
+    - 'ark_bn254'
+    - 'ark_bls12_381'
+    - 'bellman'
+    - 'bellperson'
+    - 'bls12_381'
+  patterns:
+    - '\bGroth16::(<[^>]*>::)?(prove|verify|verify_proof|generate_random_parameters_with_reduction|circuit_specific_setup|create_random_proof_with_reduction)\w*\s*\('
+    - '\b(Bn254|Bls12_381|Bls12)::(multi_)?(pairing|miller_loop)\s*\('
+  not_patterns:
+    - '^\s*(pub\s+)?use\s'
+finding:
+  algorithm: Groth16/BN254/BLS12-381
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "use ark_groth16::Groth16;\nlet p = Groth16::<Bn254>::prove(&pk, c, rng)?;"
+    - "use ark_bn254::Bn254;\nlet e = Bn254::pairing(a, b);"

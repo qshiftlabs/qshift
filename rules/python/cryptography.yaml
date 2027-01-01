@@ -200,3 +200,66 @@ finding:
   confidence: medium
   cnsa2: "Post-quantum; the parameter set is chosen at runtime, so check it is ML-KEM-1024 or ML-DSA-87 for CNSA 2.0."
   fix: "Name the class directly (mlkem.MLKEM1024PrivateKey) so the size is visible in the code."
+---
+id: py-cryptography-ecdsa-use
+language: python
+description: ECDSA signature or verification with an existing key with the cryptography package
+match:
+  requires_import:
+    - 'cryptography.hazmat.primitives.asymmetric'
+  patterns:
+    - '\bec\.ECDSA\s*\('
+finding:
+  algorithm: ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "cryptography>=48 (built with OpenSSL 3.5+) provides ML-DSA and ML-KEM; plan the move and keep the classic algorithm only where the peer cannot change yet."
+examples:
+  finds:
+    - "from cryptography.hazmat.primitives.asymmetric import ec, dsa\ns = key.sign(data, ec.ECDSA(hashes.SHA256()))"
+    - "from cryptography.hazmat.primitives.asymmetric.ec import ECDSA\ns = key.sign(data, ECDSA(h))"
+  skips:
+    - "from cryptography.hazmat.primitives.asymmetric import ec, dsa\nk = Ed25519PrivateKey.generate()"
+---
+id: py-cryptography-ecdh-use
+language: python
+description: ECDH key agreement with an existing key with the cryptography package
+match:
+  requires_import:
+    - 'cryptography.hazmat.primitives.asymmetric'
+  patterns:
+    - '\bec\.ECDH\s*\('
+finding:
+  algorithm: ECDH
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "cryptography>=48 (built with OpenSSL 3.5+) provides ML-DSA and ML-KEM; plan the move and keep the classic algorithm only where the peer cannot change yet."
+examples:
+  finds:
+    - "from cryptography.hazmat.primitives.asymmetric import ec, dsa\nz = key.exchange(ec.ECDH(), peer)"
+  skips:
+    - "from cryptography.hazmat.primitives.asymmetric import ec, dsa\nz = key.exchange(peer)"
+---
+id: py-cryptography-dsa-params
+language: python
+description: DSA parameters made with the cryptography package
+match:
+  requires_import:
+    - 'cryptography.hazmat.primitives.asymmetric'
+  patterns:
+    - '\bdsa\.(generate_parameters|DSAParameterNumbers)\s*\('
+finding:
+  algorithm: DSA
+  primitive: signature
+  level: high
+  confidence: high
+  cnsa2: "DSA is quantum-vulnerable and no longer approved for new signatures (FIPS 186-5). CNSA 2.0 signatures: ML-DSA-87."
+  fix: "cryptography>=48 (built with OpenSSL 3.5+) provides ML-DSA and ML-KEM; plan the move and keep the classic algorithm only where the peer cannot change yet."
+  key_size_capture: 'key_size\s*=\s*(\d+)'
+examples:
+  finds:
+    - "from cryptography.hazmat.primitives.asymmetric import ec, dsa\np = dsa.generate_parameters(key_size=2048)"

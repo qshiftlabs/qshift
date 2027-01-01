@@ -1,0 +1,41 @@
+id: go-gnark-pairing
+language: go
+description: Pairing on BN254 or BLS12-381 with gnark-crypto, go-ethereum bn256 or kilic
+match:
+  requires_import:
+    - 'gnark-crypto/ecc/'
+    - 'crypto/bn256'
+    - 'kilic/bls12-381'
+  patterns:
+    - '\b(bn254|bls12381|bls12377|bn256|cloudflare)\.(Pair|PairingCheck|PairingCheckFixedQ|MillerLoop|Generators)\s*\('
+finding:
+  algorithm: BN254/BLS12-381
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "import \"github.com/consensys/gnark-crypto/ecc/bn254\"\nok, err := bn254.PairingCheck(p, q)"
+  skips:
+    - "import \"example.com/bn254\"\nok, err := bn254.PairingCheck(p, q)"
+---
+id: go-gnark-proof
+language: go
+description: Groth16 or PLONK proof with gnark
+match:
+  requires_import:
+    - 'consensys/gnark/backend'
+  patterns:
+    - '\b(groth16|plonk)\.(Setup|Prove|Verify)\s*\('
+finding:
+  algorithm: Groth16/PLONK
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable proof: it rests on a pairing curve, so a large quantum computer could make false proofs."
+  fix: "Plan a hash-based proof system (STARK, FRI) where false proofs would matter; nothing recorded today is opened by this."
+examples:
+  finds:
+    - "import \"github.com/consensys/gnark/backend/groth16\"\np, err := groth16.Prove(cs, pk, w)"

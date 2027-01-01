@@ -1,0 +1,69 @@
+id: py-bls12-381
+language: python
+description: BLS signatures on BLS12-381 (py_ecc, blspy, chia_rs, milagro, blst)
+match:
+  requires_import:
+    - 'py_ecc'
+    - 'blspy'
+    - 'chia_rs'
+    - 'milagro_bls_binding'
+  patterns:
+    - '\b(bls|bls_pop|bls_basic|G2Basic|G2ProofOfPossession|G2MessageAugmentation)\.(SkToPk|Sign|Verify|Aggregate|AggregateVerify|FastAggregateVerify|KeyGen|PopProve)\s*\('
+    - '\b(AugSchemeMPL|PopSchemeMPL|BasicSchemeMPL)\.(key_gen|sign|verify|aggregate|aggregate_verify|derive_child_sk)\s*\('
+  not_patterns:
+    - '^\s*(from|import)\s'
+finding:
+  algorithm: BLS12-381
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable pairing-based signature. A large quantum computer could take the private key from a public key."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "from py_ecc.bls import G2ProofOfPossession as bls\ns = bls.Sign(sk, m)"
+    - "from chia_rs import AugSchemeMPL\ns = AugSchemeMPL.sign(sk, m)"
+  skips:
+    - "import bls_report\nbls.Sign(sk, m)"
+---
+id: py-pairing
+language: python
+description: Pairing on BN254 or BLS12-381 (py_ecc, py_arkworks)
+match:
+  requires_import:
+    - 'py_ecc'
+    - 'py_arkworks'
+  patterns:
+    - '\b(bn128|optimized_bn128|bls12_381|optimized_bls12_381)\.(pairing|multiply)\s*\('
+    - '\b(GT|G1Point)\.(multi_)?pairing(_check)?\s*\('
+  not_patterns:
+    - '^\s*(from|import)\s'
+finding:
+  algorithm: BN254/BLS12-381
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "from py_ecc import bn128\nr = bn128.pairing(bn128.G2, bn128.G1)"
+---
+id: py-charm-pairing
+language: python
+description: Pairing group of the Charm library (identity-based or attribute-based encryption, signatures)
+match:
+  requires_import:
+    - 'charm.toolbox'
+  patterns:
+    - '\bPairingGroup\s*\(\s*["''](SS|MNT|BN|BLS)\w+'
+finding:
+  algorithm: pairing (elliptic curve)
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. Data encrypted with it and recorded today can be opened later."
+  fix: "Move identity-based or attribute-based encryption to ML-KEM-1024 key encapsulation with access control outside the cipher."
+examples:
+  finds:
+    - "from charm.toolbox.pairinggroup import PairingGroup\ng = PairingGroup('SS512')"
