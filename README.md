@@ -300,7 +300,7 @@ Kubernetes manifests (`*.yaml` and `*.yml` with `apiVersion` and `kind`, Helm te
 | `k8s-spring-tls-old` | Spring Boot `enabled-protocols` with TLS 1.0 or 1.1 in `application.yml` / `bootstrap.yml` (these two Spring files are read without `apiVersion` and `kind`) |
 | `k8s-encryption-aescbc` | `EncryptionConfiguration` with the `aescbc` provider for stored Secrets, which the Kubernetes docs advise against (info) |
 
-AWS CloudFormation and SAM templates in YAML (a `Type: AWS::...` line) are read too; templates in JSON are not:
+AWS CloudFormation and SAM templates (`.yaml`, `.yml`, `.json` and `.template` files with a `Type` that starts with `AWS::`) are read too:
 
 | Rule | Finds |
 |---|---|

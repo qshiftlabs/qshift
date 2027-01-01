@@ -234,7 +234,7 @@ var (
 	//Traefik, Envoy and Istio TLS settings in a YAML file that is no Kubernetes manifest
 	proxyYAML = regexp.MustCompile(`(?m)^\s*(-\s*)?["']?(curvePreferences|ecdh_curves|ecdhCurves|tls_(minimum|maximum)_protocol_version|(min|max)Version["']?:\s*["']?VersionTLS1)`)
 	//AWS CloudFormation and SAM templates
-	cfnTemplate = regexp.MustCompile(`(?m)^\s*["']?Type["']?\s*:\s*["']?AWS::\w`)
+	cfnTemplate = regexp.MustCompile(`(?m)(?:^\s*|[{,]\s*)["']?Type["']?\s*:\s*["']?AWS::\w`)
 	//Traefik TLS options in TOML
 	traefikTOML = regexp.MustCompile(`(?m)^\s*(curvePreferences\s*=|(min|max)Version\s*=\s*"VersionTLS1)`)
 )
@@ -244,13 +244,23 @@ func hasTLSSettings(rel, lang string, content []byte) bool {
 	name := strings.ToLower(path.Base(rel))
 	switch {
 	case lang == K8sLanguage:
-		return IsManifest(content) || springConfig.MatchString(path.Base(rel)) || proxyYAML.Match(content) || cfnTemplate.Match(content)
+		return IsManifest(content) || springConfig.MatchString(path.Base(rel)) || proxyYAML.Match(content) || isCFN(content)
 	case lang == ConfLanguage && strings.HasSuffix(name, ".toml"):
 		return traefikTOML.Match(content)
 	case lang == ConfLanguage && strings.HasSuffix(name, "info.plist"):
 		return bytes.Contains(content, []byte("MinimumTLSVersion"))
 	}
 	return true
+}
+
+// isCFN reports an AWS CloudFormation or SAM template; the plain text is looked for first, it is far cheaper than the pattern
+func isCFN(content []byte) bool {
+	return bytes.Contains(content, []byte("AWS::")) && cfnTemplate.Match(content)
+}
+
+// maybeTemplate reports a file that can be a CloudFormation template by its lower-case name; only the content tells
+func maybeTemplate(name string) bool {
+	return (strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".template")) && name != "package-lock.json" && name != "npm-shrinkwrap.json"
 }
 
 // dotnetConfig reports a .NET config file: Web.Release.config, MyApp.exe.config, MyLib.dll.config
@@ -540,28 +550,43 @@ func Scan(root string, set *rules.Set, opts Options) ([]model.Finding, int, erro
 // ScanFiles scans the source and config files among files, a list from walk.List, and returns findings
 // plus the number of files scanned. opts.IgnoreDirs and opts.Exclude are left to the list.
 func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding, int) {
-	var wanted []walk.File
-	scripts := map[string]string{}
+	var wanted, templates []walk.File
+	byContent := map[string]string{}
 	for _, f := range list {
 		name := f.Entry.Name()
 		lang := LanguageOf(f.Rel)
 		if lang == "" && path.Ext(name) == "" && f.Entry.Type().IsRegular() {
 			if lang = scriptLanguage(f.Path); lang != "" {
-				scripts[f.Rel] = lang
+				byContent[f.Rel] = lang
 			}
+		}
+		maybe := lang == "" && maybeTemplate(strings.ToLower(name))
+		if maybe {
+			lang = K8sLanguage
 		}
 		if lang == "" || hasIgnoredSuffix(name) || (!opts.NoDefaultIgnores && !opts.Tests && IsTestSource(f.Rel)) || len(set.ForLanguage(lang)) == 0 {
 			continue
 		}
+		if maybe {
+			templates = append(templates, f)
+			continue
+		}
 		wanted = append(wanted, f)
 	}
+	//most .json files are no templates: only the ones that are count as scanned or get a warning
+	walk.Read(templates, maxFileBytes, nil, func(f walk.File, content []byte) {
+		if isCFN(Decode(content)) {
+			byContent[f.Rel] = K8sLanguage
+			wanted = append(wanted, f)
+		}
+	})
 	var findings []model.Finding
 	var testMods []string
 	files := 0
 	walk.Read(wanted, maxFileBytes, opts.OnSkip, func(f walk.File, content []byte) {
 		lang := LanguageOf(f.Rel)
 		if lang == "" {
-			lang = scripts[f.Rel]
+			lang = byContent[f.Rel]
 		}
 		content = Decode(content)
 		if bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 || !hasTLSSettings(f.Rel, lang, content) {
@@ -572,7 +597,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			shown := DisplayLanguage(f.Rel, lang)
 			if lang == K8sLanguage && !IsManifest(content) {
 				shown = langNames[ConfLanguage]
-				if cfnTemplate.Match(content) {
+				if isCFN(content) {
 					shown = "CloudFormation"
 				}
 			}

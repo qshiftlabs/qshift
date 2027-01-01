@@ -5,7 +5,7 @@ match:
   requires_import:
     - 'AWS::KMS'
   patterns:
-    - '^\s*["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?RSA_\d+'
+    - '(^\s*|[{,]\s*)["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?RSA_\d+'
 finding:
   algorithm: RSA
   primitive: signature-or-kem
@@ -17,6 +17,7 @@ finding:
 examples:
   finds:
     - "Resources:\n  K:\n    Type: AWS::KMS::Key\n    Properties:\n      KeySpec: RSA_2048"
+    - "{\"Resources\": {\"K\": {\"Type\": \"AWS::KMS::Key\", \"Properties\": {\"KeySpec\": \"RSA_3072\"}}}}"
   skips:
     - "Resources:\n  K:\n    Type: AWS::KMS::Key\n    Properties:\n      KeySpec: SYMMETRIC_DEFAULT"
     - "Resources:\n  K:\n    Type: AWS::KMS::Key\n    Properties:\n      # KeySpec: RSA_2048"
@@ -28,7 +29,7 @@ match:
   requires_import:
     - 'AWS::KMS'
   patterns:
-    - '^\s*["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?(ECC_|SM2)'
+    - '(^\s*|[{,]\s*)["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?(ECC_|SM2)'
 finding:
   algorithm: ECC
   primitive: signature-or-key-agree
@@ -49,7 +50,7 @@ match:
   requires_import:
     - 'AWS::KMS'
   patterns:
-    - '^\s*["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?(ML_DSA_(44|65)|ML_KEM_(512|768))\b'
+    - '(^\s*|[{,]\s*)["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?(ML_DSA_(44|65)|ML_KEM_(512|768))\b'
 finding:
   algorithm: ML-KEM-512/768 or ML-DSA-44/65
   primitive: kem-or-signature
@@ -68,7 +69,7 @@ match:
   requires_import:
     - 'AWS::KMS'
   patterns:
-    - '^\s*["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?(ML_DSA_87|ML_KEM_1024)\b'
+    - '(^\s*|[{,]\s*)["'']?(KeySpec|CustomerMasterKeySpec)["'']?\s*:\s*["'']?(ML_DSA_87|ML_KEM_1024)\b'
 finding:
   algorithm: ML-KEM-1024 or ML-DSA-87
   primitive: kem-or-signature
@@ -88,7 +89,7 @@ match:
     - 'AWS::CertificateManager'
     - 'AWS::ACMPCA'
   patterns:
-    - '^\s*["'']?KeyAlgorithm["'']?\s*:\s*["'']?(RSA_\d+|EC_\w+|SM2\b)'
+    - '(^\s*|[{,]\s*)["'']?KeyAlgorithm["'']?\s*:\s*["'']?(RSA_\d+|EC_\w+|SM2\b)'
 finding:
   algorithm: RSA/ECDSA
   primitive: signature
@@ -108,7 +109,7 @@ match:
   requires_import:
     - 'AWS::ElasticLoadBalancing'
   patterns:
-    - '^\s*["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-'
+    - '(^\s*|[{,]\s*)["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-'
   not_patterns:
     - '-PQ-'
 finding:
@@ -131,7 +132,7 @@ match:
   requires_import:
     - 'AWS::ElasticLoadBalancing'
   patterns:
-    - '^\s*["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-[\w-]*-PQ-'
+    - '(^\s*|[{,]\s*)["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-[\w-]*-PQ-'
   not_patterns:
     - '-CNSA2-'
 finding:
@@ -152,7 +153,7 @@ match:
   requires_import:
     - 'AWS::ACMPCA'
   patterns:
-    - '^\s*["'']?KeyAlgorithm["'']?\s*:\s*["'']?ML_DSA_(44|65)\b'
+    - '(^\s*|[{,]\s*)["'']?KeyAlgorithm["'']?\s*:\s*["'']?ML_DSA_(44|65)\b'
 finding:
   algorithm: ML-DSA-44/65
   primitive: signature
@@ -171,7 +172,7 @@ match:
   requires_import:
     - 'AWS::ACMPCA'
   patterns:
-    - '^\s*["'']?KeyAlgorithm["'']?\s*:\s*["'']?ML_DSA_87\b'
+    - '(^\s*|[{,]\s*)["'']?KeyAlgorithm["'']?\s*:\s*["'']?ML_DSA_87\b'
 finding:
   algorithm: ML-DSA-87
   primitive: signature
@@ -190,7 +191,7 @@ match:
   requires_import:
     - 'AWS::ElasticLoadBalancing'
   patterns:
-    - '^\s*["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-[\w-]*-CNSA2-[\w-]*PQ-'
+    - '(^\s*|[{,]\s*)["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-[\w-]*-CNSA2-[\w-]*PQ-'
 finding:
   algorithm: ML-KEM-1024
   primitive: key-agreement

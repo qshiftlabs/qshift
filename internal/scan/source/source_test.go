@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -674,6 +675,45 @@ func TestRuleCases(t *testing.T) {
 		if c.level != "" && len(fs) > 0 && fs[0].Level != c.level {
 			t.Errorf("%s: level %s, want %s", c.name, fs[0].Level, c.level)
 		}
+	}
+}
+
+// CloudFormation templates in .json and .template files are found by their content, other JSON leaves no trace
+func TestCloudFormationJSON(t *testing.T) {
+	dir := t.TempDir()
+	tmpl := "{\n  \"Resources\": {\n    \"K\": {\n      \"Type\": \"AWS::KMS::Key\",\n      \"Properties\": {\n        \"KeySpec\": \"RSA_2048\"\n      }\n    }\n  }\n}\n"
+	for name, body := range map[string]string{
+		"stack.json":          tmpl,
+		"old.template":        tmpl,
+		"yaml.template":       "Resources:\n  K:\n    Type: AWS::KMS::Key\n    Properties:\n      KeySpec: ECC_NIST_P256\n",
+		"test/stack.json":     tmpl,
+		"settings.json":       "{\"KeySpec\": \"RSA_2048\"}",
+		"page.template":       "KeySpec: RSA_2048",
+		"package-lock.json":   tmpl,
+		"data/big.json":       "{\"a\": \"" + strings.Repeat("x", maxFileBytes) + "\"}",
+		"data/utf16-bom.json": "\xff\xfe{\x00}\x00",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var shown, skipped []string
+	fs, files, err := Scan(dir, builtinSet(t), Options{OnFile: func(l string) { shown = append(shown, l) }, OnSkip: func(rel string, _ error) { skipped = append(skipped, rel) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range fs {
+		got = append(got, fmt.Sprintf("%s:%d %s %d", f.Location.Path, f.Location.Line, f.RuleID, f.KeySize))
+	}
+	want := []string{"old.template:6 cfn-kms-rsa 2048", "stack.json:6 cfn-kms-rsa 2048", "yaml.template:5 cfn-kms-ecc 0"}
+	slices.Sort(got)
+	if !slices.Equal(got, want) || files != 3 || len(skipped) > 0 || !slices.Equal(shown, []string{"CloudFormation", "CloudFormation", "CloudFormation"}) {
+		t.Errorf("findings %v, files %d, shown %v, skipped %v", got, files, shown, skipped)
 	}
 }
 
