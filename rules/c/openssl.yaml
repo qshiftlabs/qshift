@@ -350,6 +350,7 @@ match:
     - '\bEVP_PKEY_CTX_set_(dh_nid|dhx_rfc5114|dh_paramgen_prime_len|dsa_paramgen_bits)\s*\('
   not_patterns:
     - '\bEVP_PKEY_CTX_\w+\s*\(\s*EVP_PKEY_CTX\s*\*'
+    - '\bint\s+EVP_PKEY_CTX_'
 finding:
   algorithm: DH/DSA
   primitive: signature-or-key-agreement

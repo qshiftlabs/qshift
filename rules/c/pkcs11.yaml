@@ -103,6 +103,8 @@ match:
   patterns:
     - '(^|[^!=<>])=\s*CKP_ML_(KEM_(512|768)|DSA_(44|65))\b'
   not_patterns:
+    #an enum that gives the sets other names
+    - '^\s*\w+\s*=\s*CKP_\w+\s*,'
     - '^\s*#\s*define\b'
     - '\bcase\b'
     - '{{shown}}'
@@ -129,6 +131,8 @@ match:
   patterns:
     - '(^|[^!=<>])=\s*CKP_ML_(KEM_1024|DSA_87)\b'
   not_patterns:
+    #an enum that gives the sets other names
+    - '^\s*\w+\s*=\s*CKP_\w+\s*,'
     - '^\s*#\s*define\b'
     - '\bcase\b'
     - '{{shown}}'
@@ -215,6 +219,8 @@ match:
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(HASH_)?SLH_DSA'
     - '(^|[^!=<>])=\s*CKP_SLH_DSA_'
   not_patterns:
+    #an enum that gives the sets other names
+    - '^\s*\w+\s*=\s*CKP_\w+\s*,'
     - '^\s*#\s*define\b'
     - '\bcase\b'
     - '{{shown}}'
