@@ -233,6 +233,8 @@ func LanguageOf(rel string) string {
 var (
 	//Traefik, Envoy and Istio TLS settings in a YAML file that is no Kubernetes manifest
 	proxyYAML = regexp.MustCompile(`(?m)^\s*(-\s*)?["']?(curvePreferences|ecdh_curves|ecdhCurves|tls_(minimum|maximum)_protocol_version|(min|max)Version["']?:\s*["']?VersionTLS1)`)
+	//AWS CloudFormation and SAM templates
+	cfnTemplate = regexp.MustCompile(`(?m)^\s*["']?Type["']?\s*:\s*["']?AWS::\w`)
 	//Traefik TLS options in TOML
 	traefikTOML = regexp.MustCompile(`(?m)^\s*(curvePreferences\s*=|(min|max)Version\s*=\s*"VersionTLS1)`)
 )
@@ -242,7 +244,7 @@ func hasTLSSettings(rel, lang string, content []byte) bool {
 	name := strings.ToLower(path.Base(rel))
 	switch {
 	case lang == K8sLanguage:
-		return IsManifest(content) || springConfig.MatchString(path.Base(rel)) || proxyYAML.Match(content)
+		return IsManifest(content) || springConfig.MatchString(path.Base(rel)) || proxyYAML.Match(content) || cfnTemplate.Match(content)
 	case lang == ConfLanguage && strings.HasSuffix(name, ".toml"):
 		return traefikTOML.Match(content)
 	case lang == ConfLanguage && strings.HasSuffix(name, "info.plist"):
@@ -570,6 +572,9 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			shown := DisplayLanguage(f.Rel, lang)
 			if lang == K8sLanguage && !IsManifest(content) {
 				shown = langNames[ConfLanguage]
+				if cfnTemplate.Match(content) {
+					shown = "CloudFormation"
+				}
 			}
 			opts.OnFile(shown)
 		}

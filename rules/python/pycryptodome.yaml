@@ -118,7 +118,7 @@ finding:
   level: high
   confidence: high
   cnsa2: "DSA is quantum-vulnerable and no longer approved for new signatures (FIPS 186-5). CNSA 2.0 signatures: ML-DSA-87."
-  fix: "PyCryptodome has no post-quantum algorithms; plan ML-DSA with cryptography>=48 or liboqs-python."
+  fix: "pycryptodome 4.1+ has ML-DSA; plan the move."
   key_size_capture: 'DSA\.generate\s*\(\s*(\d+)'
 examples:
   finds:
@@ -142,7 +142,7 @@ finding:
   level: critical
   confidence: high
   cnsa2: "Quantum-vulnerable. CNSA 2.0 replacements: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
-  fix: "PyCryptodome has no post-quantum algorithms; plan ML-DSA with cryptography>=48 or liboqs-python."
+  fix: "pycryptodome 4.1+ has ML-DSA; plan the move."
 examples:
   finds:
     - "from Crypto.Signature import eddsa\ns = eddsa.new(key, 'rfc8032')"

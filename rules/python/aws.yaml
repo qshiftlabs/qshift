@@ -7,8 +7,8 @@ match:
     - 'botocore'
     - 'aioboto'
   patterns:
-    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)\s*=\s*["'']RSA_\d+'
-    - '\b(SigningAlgorithm|EncryptionAlgorithm|SourceEncryptionAlgorithm|DestinationEncryptionAlgorithm)\s*=\s*["'']RSA'
+    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)["'']?\s*[=:]\s*["'']RSA_\d+'
+    - '\b(SigningAlgorithm|EncryptionAlgorithm|SourceEncryptionAlgorithm|DestinationEncryptionAlgorithm)["'']?\s*[=:]\s*["'']RSA'
 finding:
   algorithm: RSA
   primitive: signature-or-kem
@@ -21,6 +21,7 @@ examples:
   finds:
     - "import boto3\nkms = boto3.client('kms')\nk = kms.create_key(KeySpec='RSA_3072', KeyUsage='SIGN_VERIFY')"
     - "import boto3\nkms = boto3.client('kms')\ns = kms.sign(KeyId=k, Message=m, SigningAlgorithm='RSASSA_PSS_SHA_256')"
+    - "import boto3\nargs = {'KeySpec': 'RSA_2048'}"
   skips:
     - "import boto3\nkms = boto3.client('kms')\nk = kms.create_key(KeySpec='SYMMETRIC_DEFAULT')"
     - "KeySpec='RSA_3072'"
@@ -34,9 +35,9 @@ match:
     - 'botocore'
     - 'aioboto'
   patterns:
-    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)\s*=\s*["''](ECC_|SM2)'
-    - '\bSigningAlgorithm\s*=\s*["''](ECDSA|ED25519)'
-    - '\bKeyAgreementAlgorithm\s*=\s*["'']ECDH'
+    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)["'']?\s*[=:]\s*["''](ECC_|SM2)'
+    - '\bSigningAlgorithm["'']?\s*[=:]\s*["''](ECDSA|ED25519)'
+    - '\bKeyAgreementAlgorithm["'']?\s*[=:]\s*["'']ECDH'
 finding:
   algorithm: ECDSA/ECDH/EdDSA
   primitive: signature-or-key-agreement
@@ -60,7 +61,7 @@ match:
     - 'botocore'
     - 'aioboto'
   patterns:
-    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)\s*=\s*["''](ML_DSA_(44|65)|ML_KEM_(512|768))\b'
+    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)["'']?\s*[=:]\s*["''](ML_DSA_(44|65)|ML_KEM_(512|768))\b'
 finding:
   algorithm: ML-KEM-512/768 or ML-DSA-44/65
   primitive: kem-or-signature
@@ -81,7 +82,7 @@ match:
     - 'botocore'
     - 'aioboto'
   patterns:
-    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)\s*=\s*["''](ML_DSA_87|ML_KEM_1024)\b'
+    - '\b(KeySpec|CustomerMasterKeySpec|KeyPairSpec)["'']?\s*[=:]\s*["''](ML_DSA_87|ML_KEM_1024)\b'
 finding:
   algorithm: ML-KEM-1024 or ML-DSA-87
   primitive: kem-or-signature
@@ -102,7 +103,7 @@ match:
     - 'botocore'
     - 'aioboto'
   patterns:
-    - '\bKeyAlgorithm\s*=\s*["''](RSA_\d+|EC_\w+)'
+    - '\bKeyAlgorithm["'']?\s*[=:]\s*["''](RSA_\d+|EC_\w+)'
 finding:
   algorithm: RSA/ECDSA
   primitive: signature

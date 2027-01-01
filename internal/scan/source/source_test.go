@@ -677,6 +677,24 @@ func TestRuleCases(t *testing.T) {
 	}
 }
 
+// the examples of a rule are scanned without the check which files are read at all: a rule for files that are never read must fail here
+func TestRuleExamplesAreReadByAScan(t *testing.T) {
+	for _, r := range builtinSet(t).All() {
+		if r.Examples == nil {
+			continue
+		}
+		name := r.Examples.File
+		if name == "" {
+			name = exampleFile[r.Language]
+		}
+		for _, code := range r.Examples.Finds {
+			if lang := LanguageOf(name); lang != r.Language || !hasTLSSettings(name, lang, []byte(code)) {
+				t.Errorf("rule %s: a scan does not read %s (language %q) with\n%s", r.ID, name, lang, code)
+			}
+		}
+	}
+}
+
 // every built-in rule needs a hit in the corpus, a positive rule case or an example it finds (TestBuiltinRuleExamples)
 func TestEveryRuleHasACase(t *testing.T) {
 	set := builtinSet(t)
@@ -721,6 +739,15 @@ var ruleCases = []ruleCase{
 	{"properties disabled algorithms", "security.properties", "conf", "jdk.tls.disabledAlgorithms=RC4\nblocked.hash.algorithm=MD5\n", nil, ""},
 	{"c own curve function and psa compare", "a.c", "c", "#include <openssl/ec.h>\n#include <psa/crypto.h>\nEC_GROUP *EC_GROUP_new_by_curve_name(int nid)\nif (alg == PSA_ALG_RSA_PKCS1V15_CRYPT) {\n", nil, ""},
 	{"rust rsa with a key that is there", "a.rs", "rust", "use rsa::{\n    Pkcs1v15Encrypt, PrivateKey,\n};\nlet e = key.encrypt(&mut rng, rsa::Pkcs1v15Encrypt, data)?;\n", []string{"rust-rsa"}, model.LevelCritical},
+	{"py same name from two modules, one per function", "a.py", "python", "def a():\n    from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key\n    return generate_private_key(65537, 2048)\ndef b():\n    from cryptography.hazmat.primitives.asymmetric.ec import generate_private_key\n    return generate_private_key(SECP256R1())\n", []string{"py-cryptography-rsa-keygen", "py-cryptography-ec-keygen"}, ""},
+	{"py import in a docstring", "a.py", "python", "\"\"\"Example:\n    from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key\n\"\"\"\nfrom mylib import generate_private_key\nk = generate_private_key()\n", nil, ""},
+	{"py later import takes the name over", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key\nfrom mylib import generate_private_key\nk = generate_private_key()\n", nil, ""},
+	{"py own functions with imported names", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric.ec import ECDSA\ndef ECDSA(x):\n    return x\ny = ECDSA(1)\n", nil, ""},
+	{"py method named like an import", "a.py", "python", "from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key\nclass K:\n    def generate_private_key(self):\n        return generate_private_key(65537, 3072)\n", []string{"py-cryptography-rsa-keygen"}, model.LevelCritical},
+	{"py import behind try on one line", "a.py", "python", "try: import hashlib as hm\nexcept ImportError: hm = None\nx = hm.md5(b'')\n", []string{"py-hashlib-md5"}, ""},
+	{"py import in try holds after it", "a.py", "python", "try:\n    import hashlib as hm\nexcept ImportError:\n    pass\nx = hm.md5(b'')\n", []string{"py-hashlib-md5"}, ""},
+	{"mbedtls rsa compared", "a.c", "c", "#include <psa/crypto.h>\nswitch (alg) {\ncase PSA_ALG_RSA_PKCS1V15_CRYPT:\ncase PSA_ALG_RSA_OAEP(PSA_ALG_SHA_256):\n}\nif (PSA_ALG_RSA_PKCS1V15_CRYPT == alg) {\n", nil, ""},
+	{"gcloud and vault key names with numbers", "a.sh", "shell", "gcloud kms keys create app-1024 --default-algorithm=rsa-sign-pss-4096-sha512\nvault write -f transit/keys/rsa-1024-old type=rsa-4096\n", []string{"shell-gcloud-kms-classic", "shell-vault-transit-classic"}, model.LevelCritical},
 	{"js type casts are no aliases", "a.ts", "javascript", "import { createHash } from 'crypto';\nconst x = value as Digest;\nconst d = Digest('md5');\n", nil, ""},
 	{"js slh-dsa", "a.js", "javascript", "import { generateKeyPairSync } from 'node:crypto';\nconst k = generateKeyPairSync('slh-dsa-sha2-128s');\n", []string{"js-node-slh-dsa"}, model.LevelMedium},
 	{"js own publicEncrypt method", "a.js", "javascript", "const crypto = require('crypto');\nclass V {\n  publicEncrypt(data) {\n    return this.vault.publicEncrypt(data);\n  }\n}\n", nil, ""},

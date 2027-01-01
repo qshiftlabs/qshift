@@ -15,9 +15,12 @@ match:
     - '\bMBEDTLS_PK_RSA\b'
     - '\bPSA_KEY_TYPE_RSA_KEY_PAIR\b'
     - '\bPSA_ALG_RSA_(PSS|PSS_ANY_SALT|OAEP|PKCS1V15_SIGN)\s*\('
-    - '\bPSA_ALG_RSA_PKCS1V15_CRYPT\b'
+    - '\bPSA_ALG_RSA_PKCS1V15_(CRYPT|SIGN_RAW)\b'
   not_patterns:
+    #a comparison tells nothing about what is used
     - '[!=]=\s*PSA_ALG_RSA'
+    - '\bPSA_ALG_RSA_\w+(\s*\([^()]*\))?\s*[!=]='
+    - '\bcase\s+PSA_ALG_RSA'
     #the library's own headers
     - '^\s*#\s*define\s+PSA_'
 finding:

@@ -5,7 +5,7 @@ match:
   requires_import:
     - 'uECC'
   patterns:
-    - '\buECC_(make_key|shared_secret|sign|sign_deterministic|verify)\s*\('
+    - '\buECC_(make_key|compute_public_key|shared_secret|sign|sign_deterministic|verify)\s*\('
   not_patterns:
     - '^\s*(extern\s+)?(static\s+)?int\s+uECC_\w+\s*\('
 finding:

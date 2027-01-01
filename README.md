@@ -300,6 +300,14 @@ Kubernetes manifests (`*.yaml` and `*.yml` with `apiVersion` and `kind`, Helm te
 | `k8s-spring-tls-old` | Spring Boot `enabled-protocols` with TLS 1.0 or 1.1 in `application.yml` / `bootstrap.yml` (these two Spring files are read without `apiVersion` and `kind`) |
 | `k8s-encryption-aescbc` | `EncryptionConfiguration` with the `aescbc` provider for stored Secrets, which the Kubernetes docs advise against (info) |
 
+AWS CloudFormation and SAM templates in YAML (a `Type: AWS::...` line) are read too; templates in JSON are not:
+
+| Rule | Finds |
+|---|---|
+| `cfn-kms-*` | `KeySpec` of an AWS KMS key: RSA, elliptic curves (critical), ML-DSA-44/65 or ML-KEM-512/768 (medium), ML-DSA-87 or ML-KEM-1024 (ok) |
+| `cfn-acm-classic-key`, `cfn-acmpca-pq-*` | `KeyAlgorithm` of an ACM certificate or a private CA |
+| `cfn-elb-policy-*` | `SslPolicy` of a load balancer without post-quantum key exchange (critical), with it (medium), or one of the CNSA2 policies (ok) |
+
 Shell scripts (`.sh`, `.bash`, `.zsh`, scripts with a `sh` or `bash` shebang), Dockerfiles, Makefiles and CI workflows (`.github/workflows/*.yml`, `.gitlab-ci.yml`) are read for the commands that make keys, in `rules/shell/`:
 
 | Rule | Finds |

@@ -82,20 +82,20 @@ examples:
 ---
 id: cfn-acm-classic-key
 language: k8s
-description: CloudFormation ACM certificate with an RSA or elliptic-curve key
+description: CloudFormation ACM or AWS Private CA certificate with an RSA or elliptic-curve key
 match:
   requires_import:
     - 'AWS::CertificateManager'
     - 'AWS::ACMPCA'
   patterns:
-    - '^\s*["'']?KeyAlgorithm["'']?\s*:\s*["'']?(RSA_\d+|EC_\w+)'
+    - '^\s*["'']?KeyAlgorithm["'']?\s*:\s*["'']?(RSA_\d+|EC_\w+|SM2\b)'
 finding:
   algorithm: RSA/ECDSA
   primitive: signature
   level: critical
   confidence: high
   cnsa2: "Certificates with RSA or ECDSA keys are quantum-vulnerable signatures."
-  fix: "Keep renewal automatic, so moving to ML-DSA once ACM issues it is a normal renewal."
+  fix: "A private CA (AWS::ACMPCA) takes KeyAlgorithm ML_DSA_87 today, for clients that can check it. Public ACM certificates are RSA or ECDSA only: keep renewal automatic, so moving later is a normal renewal."
   key_size_capture: 'RSA_(\d{4})'
 examples:
   finds:
@@ -132,6 +132,8 @@ match:
     - 'AWS::ElasticLoadBalancing'
   patterns:
     - '^\s*["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-[\w-]*-PQ-'
+  not_patterns:
+    - '-CNSA2-'
 finding:
   algorithm: X25519MLKEM768
   primitive: key-agreement
@@ -142,3 +144,60 @@ finding:
 examples:
   finds:
     - "Type: AWS::ElasticLoadBalancingV2::Listener\nProperties:\n  SslPolicy: ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
+---
+id: cfn-acmpca-pq-below-cnsa2
+language: k8s
+description: CloudFormation AWS Private CA with an ML-DSA-44 or ML-DSA-65 key
+match:
+  requires_import:
+    - 'AWS::ACMPCA'
+  patterns:
+    - '^\s*["'']?KeyAlgorithm["'']?\s*:\s*["'']?ML_DSA_(44|65)\b'
+finding:
+  algorithm: ML-DSA-44/65
+  primitive: signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87."
+  fix: "Use KeyAlgorithm ML_DSA_87 when CNSA 2.0 applies to you."
+examples:
+  finds:
+    - "Type: AWS::ACMPCA::CertificateAuthority\nProperties:\n  KeyAlgorithm: ML_DSA_65"
+---
+id: cfn-acmpca-pq-cnsa2
+language: k8s
+description: CloudFormation AWS Private CA with an ML-DSA-87 key
+match:
+  requires_import:
+    - 'AWS::ACMPCA'
+  patterns:
+    - '^\s*["'']?KeyAlgorithm["'']?\s*:\s*["'']?ML_DSA_87\b'
+finding:
+  algorithm: ML-DSA-87
+  primitive: signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm."
+  fix: "None needed."
+examples:
+  finds:
+    - "Type: AWS::ACMPCA::CertificateAuthority\nProperties:\n  KeyAlgorithm: ML_DSA_87"
+---
+id: cfn-elb-policy-cnsa2
+language: k8s
+description: CloudFormation load balancer listener with a CNSA 2.0 transition policy (ML-KEM-1024)
+match:
+  requires_import:
+    - 'AWS::ElasticLoadBalancing'
+  patterns:
+    - '^\s*["'']?SslPolicy["'']?\s*:\s*["'']?ELBSecurityPolicy-[\w-]*-CNSA2-[\w-]*PQ-'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: key-agreement
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key exchange for clients that offer it. These policies keep secp384r1 as a fallback for clients that do not."
+  fix: "None needed now. Watch the key exchange in the connection logs to see which clients still use the fallback."
+examples:
+  finds:
+    - "Type: AWS::ElasticLoadBalancingV2::Listener\nProperties:\n  SslPolicy: ELBSecurityPolicy-TLS13-1-3-CNSA2-INTEROP1-FIPS-PQ-2026-07"

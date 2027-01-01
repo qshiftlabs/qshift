@@ -3,6 +3,7 @@ package source
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -24,8 +25,10 @@ var (
 	//a property of an object or dict literal: legacyPinBlock: "des-ede3-cbc", or "legacy": "md5",
 	propDef = regexp.MustCompile(`^\s*(["']?)([A-Za-z_]\w*)(["']?)\s*:\s*(["'])([A-Za-z0-9/_.\-]{2,40})["']\s*,?\s*(?:(?://|#).*)?$`)
 	//Python: from x import rsa as kp, import hashlib as hl
-	pyImport = regexp.MustCompile(`^\s*(?:from\s+([\w.]+)\s+)?import\s+(.*)$`)
+	pyImport = regexp.MustCompile(`^\s*(?:(?:try|else|finally|(?:except|if|with)\b[^:]*)\s*:\s*)?(?:from\s+([\w.]+)\s+)?import\s+(.*)$`)
 	pyName   = regexp.MustCompile(`^\s*([\w.]+)(?:\s+as\s+(\w+))?\s*$`)
+	//the name after def or class is a new name, not a use of an imported one
+	pyDefName = regexp.MustCompile(`^(\s*)(?:async\s+)?(?:def|class)\s+(\w+)`)
 	//modules of the cryptography package whose functions and classes rules name with the module before them (rsa.generate_private_key)
 	pycaModule = regexp.MustCompile(`^cryptography\.hazmat\.[\w.]*\b(rsa|ec|dsa|dh|hashes|algorithms|padding)$`)
 	//Go import with a name: fp "crypto/sha1", import . "crypto/md5"
@@ -83,6 +86,13 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 	}
 	aliases := map[string]string{}
 	var dotPkgs []string
+	var py pyScopes
+	if lang == "python" {
+		py = pythonScopes(lines, comments)
+		for name := range py {
+			aliases[name] = ""
+		}
+	}
 	for i, line := range lines {
 		if comments[i] {
 			continue
@@ -105,7 +115,7 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				continue
 			}
 		}
-		if lang == "python" && strings.Contains(line, "import") && pythonImports(lines[i:], aliases) {
+		if lang == "python" && strings.Contains(line, "import") && pyImport.MatchString(line) && !strings.Contains(line, ";") {
 			continue
 		}
 		if a, isImport := renamedImports(lang, line); isImport {
@@ -234,9 +244,17 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 			})
 		}
 		if aliasUse != nil {
-			s = aliasUse.ReplaceAllStringFunc(s, func(x string) string {
+			head := ""
+			if lang == "python" {
+				head = pyDefName.FindString(s)
+			}
+			s = head + aliasUse.ReplaceAllStringFunc(s[len(head):], func(x string) string {
 				m := aliasUse.FindStringSubmatch(x)
-				return m[1] + aliases[m[2]] + m[3]
+				target := aliases[m[2]]
+				if lang == "python" {
+					target = py.at(m[2], i)
+				}
+				return m[1] + target + m[3]
 			})
 		}
 		if dotPkg != "" {
@@ -256,16 +274,129 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 // pyImportLines is the most lines one Python import list is read over
 const pyImportLines = 100
 
-// pythonImports reads the Python imports that start on the first line and puts the names they give (alias to original)
-// into aliases; a list in parentheses or after a backslash goes on over the next lines. It says whether the line is an
-// import and nothing else.
-func pythonImports(lines []string, aliases map[string]string) bool {
-	only := true
+// pyBinding is what a Python name stands for on the lines from (included) to to (not included)
+type pyBinding struct {
+	from, to int
+	local    bool
+	target   string
+}
+
+// pyScopes are the names a Python file imports or defines, with where each meaning holds
+type pyScopes map[string][]pyBinding
+
+// at is what name stands for on line i: the last import before it in the same function, then the last one of the
+// file, then a later one of the file (a function above the import)
+func (p pyScopes) at(name string, i int) string {
+	best, rank := name, 0
+	for _, b := range p[name] {
+		r := 1
+		switch {
+		case b.local && (i < b.from || i >= b.to):
+			continue
+		case b.local:
+			r = 3
+		case i >= b.from:
+			r = 2
+		}
+		if r > rank || r == rank && r > 1 {
+			best, rank = b.target, r
+		}
+	}
+	return best
+}
+
+// pythonScopes reads the imports of a Python file; an import inside a function holds in that function only, and
+// a def or class at the top of the file takes its name over. Text in triple quotes is no code.
+func pythonScopes(lines []string, comments []bool) pyScopes {
+	p := pyScopes{}
+	text := pyTextLines(lines)
+	skip := func(i int) bool { return comments[i] || text[i] || strings.TrimSpace(lines[i]) == "" }
+	for i, line := range lines {
+		if skip(i) {
+			continue
+		}
+		if m := pyDefName.FindStringSubmatch(line); m != nil && m[1] == "" {
+			p[m[2]] = append(p[m[2]], pyBinding{from: i, target: m[2]})
+			continue
+		}
+		if !strings.Contains(line, "import") {
+			continue
+		}
+		b := pyBinding{from: i, to: len(lines)}
+		scoped := false
+		pythonImports(lines[i:], func(name, target string) {
+			if !scoped {
+				scoped = true
+				depth := pyIndent(line)
+				for j := i - 1; j >= 0 && depth > 0; j-- {
+					if skip(j) || pyIndent(lines[j]) >= depth {
+						continue
+					}
+					depth = pyIndent(lines[j])
+					if d := pyDefName.FindString(lines[j]); d != "" && !strings.Contains(d, "class ") {
+						b.local = true
+						for b.to = i + 1; b.to < len(lines) && (skip(b.to) || pyIndent(lines[b.to]) > depth); b.to++ {
+						}
+						break
+					}
+				}
+			}
+			b.target = target
+			p[name] = append(p[name], b)
+		})
+	}
+	//only names that stand for something else somewhere
+	for name, bs := range p {
+		if !slices.ContainsFunc(bs, func(b pyBinding) bool { return b.target != name }) {
+			delete(p, name)
+		}
+	}
+	return p
+}
+
+func pyIndent(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
+
+// pyTextLines marks the lines that start inside a triple-quoted string (a docstring with example code)
+func pyTextLines(lines []string) []bool {
+	out := make([]bool, len(lines))
+	quote := ""
+	for i, line := range lines {
+		out[i] = quote != ""
+		for k := 0; k < len(line); k++ {
+			c := line[k]
+			switch {
+			case c == '\\' && quote != "":
+				k++
+			case quote != "":
+				if strings.HasPrefix(line[k:], quote) {
+					k += len(quote) - 1
+					quote = ""
+				}
+			case c == '#':
+				k = len(line)
+			case c == '"' || c == '\'':
+				quote = string(c)
+				if three := strings.Repeat(quote, 3); strings.HasPrefix(line[k:], three) {
+					quote = three
+					k += 2
+				}
+			}
+		}
+		//a string in single quotes ends with its line
+		if len(quote) == 1 {
+			quote = ""
+		}
+	}
+	return out
+}
+
+// pythonImports reads the Python imports that start on the first line and hands over the names they give with the
+// original; a list in parentheses or after a backslash goes on over the next lines.
+func pythonImports(lines []string, bind func(name, target string)) {
 	parts := strings.Split(lines[0], ";")
 	for i, stmt := range parts {
 		m := pyImport.FindStringSubmatch(stmt)
 		if m == nil {
-			only = only && strings.TrimSpace(stmt) == ""
 			continue
 		}
 		list := pyUncomment(m[2])
@@ -293,12 +424,11 @@ func pythonImports(lines []string, aliases map[string]string) bool {
 			if name == "" {
 				name = a[1]
 			}
-			if target := module + a[1]; target != name {
-				aliases[name] = target
+			if !strings.Contains(name, ".") {
+				bind(name, module+a[1])
 			}
 		}
 	}
-	return only
 }
 
 // pyUncomment cuts a comment off a line of an import list, which has no strings

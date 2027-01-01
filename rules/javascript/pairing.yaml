@@ -11,8 +11,9 @@ match:
     - 'bls-eth-wasm'
   patterns:
     - '\bbls12_381\.(sign|verify|getPublicKey|aggregateSignatures|aggregatePublicKeys|verifyBatch|pairing|(long|short)Signatures\.\w+)\s*\('
-    - '\bbls\.(sign|verify|verifyMultiple|aggregateSignatures|aggregatePublicKeys|verifyAggregate|getPublicKey|SecretKey|PublicKey|Signature)\b'
-    - '\bSecretKey\.(fromKeygen|deriveMasterEip2333|fromBytes)\s*\('
+    - '\bbls\.(sign|verify|verifyMultiple|aggregateSignatures|aggregatePublicKeys|verifyAggregate|getPublicKey)\s*\('
+    - '\bbls\.(SecretKey|PublicKey|Signature)\.\w+\s*\('
+    - '\bSecretKey\.(fromKeygen|deriveMasterEip2333)\s*\('
   not_patterns:
     - '^\s*(import|export)\b'
 finding:
@@ -29,6 +30,7 @@ examples:
   skips:
     - "import { bls12_381 } from '@noble/curves/bls12-381.js';"
     - "import { bls } from './report';\nbls.sign(m);"
+    - "import bls from '@chainsafe/bls';\nfunction check(pk: bls.PublicKey, s: bls.Signature) {}"
 ---
 id: js-bn254-pairing
 language: javascript
@@ -75,3 +77,25 @@ examples:
     - "const snarkjs = require('snarkjs');\nconst r = await snarkjs.groth16.fullProve(i, w, z);"
   skips:
     - "const r = await groth16.verify(k, p, q);"
+---
+id: js-blst-secret-key
+language: javascript
+description: BLS12-381 secret key read from bytes with a ChainSafe library
+match:
+  requires_import:
+    - '@chainsafe/bls'
+    - '@chainsafe/blst'
+  patterns:
+    - '\bSecretKey\.(fromBytes|fromHex)\s*\('
+finding:
+  algorithm: BLS12-381
+  primitive: signature
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable pairing-based signature. A large quantum computer could take the private key from a public key."
+  fix: "Set by the protocol: follow its post-quantum plans (hash-based or lattice signatures, hash-based proofs). ML-DSA-87 for signatures outside the protocol."
+examples:
+  finds:
+    - "import { SecretKey } from '@chainsafe/blst';\nconst k = SecretKey.fromBytes(b);"
+  skips:
+    - "import { SecretKey } from './symmetric';\nconst k = SecretKey.fromBytes(b);"

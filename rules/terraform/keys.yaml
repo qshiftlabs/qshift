@@ -87,7 +87,7 @@ finding:
   level: critical
   confidence: high
   cnsa2: "Certificates with RSA or ECDSA keys are quantum-vulnerable signatures."
-  fix: "ACM issues only RSA and ECDSA certificates today: use EC_secp384r1 or RSA_3072 and keep renewal automatic, so moving to ML-DSA later is a normal renewal."
+  fix: "Public ACM certificates are RSA or ECDSA only: use EC_secp384r1 or RSA_3072. A private CA (aws_acmpca_certificate_authority) takes ML_DSA_87, for clients that can check it. Keep renewal automatic, so moving to ML-DSA later is a normal renewal."
 ---
 id: tf-gcp-kms-rsa
 language: terraform

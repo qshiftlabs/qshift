@@ -6,9 +6,10 @@ match:
     - 'CKM_'
     - 'CKK_'
   patterns:
-    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(SHA\w*_)?RSA_'
-    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(SHA\w*_)?RSA_'
-    - '(\.|->)mechanism\s*=\s*CKM_(SHA\w*_)?RSA_'
+    - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(SHA\w*_|MD5_|RIPEMD\d+_)?RSA_'
+    - '\bCK_MECHANISM_TYPE\s+\w+(\[\w*\])?\s*=\s*\{?\s*CKM_(SHA\w*_|MD5_|RIPEMD\d+_)?RSA_'
+    - '^\s*\{?\s*CKM_(SHA\w*_|MD5_|RIPEMD\d+_)?RSA_\w*\s*,\s*(NULL(_PTR)?|nullptr|&\w+)\s*,\s*(0|sizeof)'
+    - '(\.|->)mechanism\s*=\s*CKM_(SHA\w*_|MD5_|RIPEMD\d+_)?RSA_'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_RSA\b'
   not_patterns:
     - '^\s*#\s*define\b'
@@ -25,6 +26,8 @@ examples:
   finds:
     - "CK_MECHANISM m = {CKM_RSA_PKCS_KEY_PAIR_GEN, NULL_PTR, 0};"
     - "CK_KEY_TYPE t = CKK_RSA;"
+    - "CK_MECHANISM m = {\n    CKM_RSA_PKCS_KEY_PAIR_GEN, NULL_PTR, 0\n};"
+    - "CK_MECHANISM_TYPE allowed[] = {CKM_MD5_RSA_PKCS};"
   skips:
     - "#define CKM_RSA_PKCS 0x00000001UL"
     - "case CKM_RSA_PKCS: return 1;"
@@ -39,7 +42,8 @@ match:
     - 'CKK_'
   patterns:
     - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
-    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
+    - '\bCK_MECHANISM_TYPE\s+\w+(\[\w*\])?\s*=\s*\{?\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
+    - '^\s*\{?\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)\w*\s*,\s*(NULL(_PTR)?|nullptr|&\w+)\s*,\s*(0|sizeof)'
     - '(\.|->)mechanism\s*=\s*CKM_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(EC_|ECDSA|ECDH|ECMQV|EDDSA|XEDDSA)'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(EC\b|ECDSA|EC_)'
@@ -70,7 +74,8 @@ match:
     - 'CKK_'
   patterns:
     - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(DSA|DH_|X9_42_DH)'
-    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(DSA|DH_|X9_42_DH)'
+    - '\bCK_MECHANISM_TYPE\s+\w+(\[\w*\])?\s*=\s*\{?\s*CKM_(DSA|DH_|X9_42_DH)'
+    - '^\s*\{?\s*CKM_(DSA|DH_|X9_42_DH)\w*\s*,\s*(NULL(_PTR)?|nullptr|&\w+)\s*,\s*(0|sizeof)'
     - '(\.|->)mechanism\s*=\s*CKM_(DSA|DH_|X9_42_DH)'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(DSA|DH_|X9_42_DH)'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(DSA|DH|X9_42_DH)\b'
@@ -147,7 +152,8 @@ match:
     - 'CKK_'
   patterns:
     - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_ML_KEM'
-    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_ML_KEM'
+    - '\bCK_MECHANISM_TYPE\s+\w+(\[\w*\])?\s*=\s*\{?\s*CKM_ML_KEM'
+    - '^\s*\{?\s*CKM_ML_KEM\w*\s*,\s*(NULL(_PTR)?|nullptr|&\w+)\s*,\s*(0|sizeof)'
     - '(\.|->)mechanism\s*=\s*CKM_ML_KEM'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_ML_KEM'
   not_patterns:
@@ -174,7 +180,8 @@ match:
     - 'CKK_'
   patterns:
     - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(HASH_)?ML_DSA'
-    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(HASH_)?ML_DSA'
+    - '\bCK_MECHANISM_TYPE\s+\w+(\[\w*\])?\s*=\s*\{?\s*CKM_(HASH_)?ML_DSA'
+    - '^\s*\{?\s*CKM_(HASH_)?ML_DSA\w*\s*,\s*(NULL(_PTR)?|nullptr|&\w+)\s*,\s*(0|sizeof)'
     - '(\.|->)mechanism\s*=\s*CKM_(HASH_)?ML_DSA'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(HASH_)?ML_DSA'
   not_patterns:
@@ -202,7 +209,8 @@ match:
     - 'CKP_'
   patterns:
     - '\bCK_MECHANISM\b[^;=]*=\s*\{\s*CKM_(HASH_)?SLH_DSA'
-    - '\bCK_MECHANISM_TYPE\s+\w+\s*=\s*CKM_(HASH_)?SLH_DSA'
+    - '\bCK_MECHANISM_TYPE\s+\w+(\[\w*\])?\s*=\s*\{?\s*CKM_(HASH_)?SLH_DSA'
+    - '^\s*\{?\s*CKM_(HASH_)?SLH_DSA\w*\s*,\s*(NULL(_PTR)?|nullptr|&\w+)\s*,\s*(0|sizeof)'
     - '(\.|->)mechanism\s*=\s*CKM_(HASH_)?SLH_DSA'
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(HASH_)?SLH_DSA'
     - '(^|[^!=<>])=\s*CKP_SLH_DSA_'

@@ -626,8 +626,8 @@ finding:
   primitive: kem
   level: info
   confidence: high
-  cnsa2: "Post-quantum. Without initialize() the JDK makes ML-KEM-768 keys, which is below CNSA 2.0 (ML-KEM-1024)."
-  fix: "Name the parameter set: KeyPairGenerator.getInstance(\"ML-KEM-1024\")."
+  cnsa2: "Post-quantum, but the line does not say which size. Unless told otherwise the JDK key generator makes ML-KEM-768 keys, which is below CNSA 2.0 (ML-KEM-1024)."
+  fix: "Name the parameter set where the key is made, KeyPairGenerator.getInstance(\"ML-KEM-1024\"), and here too, so a key of another size is refused."
 examples:
   finds:
     - |
@@ -651,8 +651,8 @@ finding:
   primitive: signature
   level: info
   confidence: high
-  cnsa2: "Post-quantum. Without initialize() the JDK makes ML-DSA-65 keys, which is below CNSA 2.0 (ML-DSA-87)."
-  fix: "Name the parameter set: KeyPairGenerator.getInstance(\"ML-DSA-87\")."
+  cnsa2: "Post-quantum, but the line does not say which size. Unless told otherwise the JDK key generator makes ML-DSA-65 keys, which is below CNSA 2.0 (ML-DSA-87)."
+  fix: "Name the parameter set where the key is made, KeyPairGenerator.getInstance(\"ML-DSA-87\"), and here too, so a key of another size is refused."
 examples:
   finds:
     - |

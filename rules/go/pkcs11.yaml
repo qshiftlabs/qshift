@@ -5,7 +5,7 @@ match:
   requires_import:
     - 'miekg/pkcs11'
   patterns:
-    - '\bpkcs11\.NewMechanism\s*\(\s*pkcs11\.CKM_(SHA\w*_)?RSA_'
+    - '\bpkcs11\.NewMechanism\s*\(\s*pkcs11\.CKM_(SHA\w*_|MD5_|RIPEMD\d+_)?RSA_'
 finding:
   algorithm: RSA
   primitive: signature-or-kem
@@ -21,14 +21,14 @@ examples:
 ---
 id: go-pkcs11-ec
 language: go
-description: "Elliptic curves or DSA through PKCS #11 (HSM) with miekg/pkcs11"
+description: "Elliptic curves, DSA or DH through PKCS #11 (HSM) with miekg/pkcs11"
 match:
   requires_import:
     - 'miekg/pkcs11'
   patterns:
-    - '\bpkcs11\.NewMechanism\s*\(\s*pkcs11\.CKM_(EC_|ECDSA|ECDH|EDDSA|DSA|DH_)'
+    - '\bpkcs11\.NewMechanism\s*\(\s*pkcs11\.CKM_(EC_|ECDSA|ECDH|EDDSA|DSA|DH_|X9_42_DH_)'
 finding:
-  algorithm: ECDSA/ECDH/EdDSA/EC/DSA
+  algorithm: ECDSA/ECDH/EdDSA/EC/DSA/DH
   primitive: signature-or-key-agreement
   level: critical
   confidence: high
