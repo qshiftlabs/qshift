@@ -766,13 +766,75 @@ func TestHideSecrets(t *testing.T) {
 	for _, c := range []struct{ prev, line, want string }{
 		{"", `add enc-algorithm=3des secret=1234567 name=a`, `add enc-algorithm=3des secret=*** name=a`},
 		{"", `add ppk-secret="a b\"c" dh-group=ecp384`, `add ppk-secret=*** dh-group=ecp384`},
+		{"", `add secret=($a . "x y"); /ip ipsec profile add dh-group=modp1024`, `add secret=***; /ip ipsec profile add dh-group=modp1024`},
 		{"", `create net ipsec ike-peer p preshared-key abc phase1-encrypt-algorithm 3des`, `create net ipsec ike-peer p preshared-key *** phase1-encrypt-algorithm 3des`},
+		{"", `create ltm profile client-ssl q { passphrase abc options { no-tlsv1.3 } }`, `create ltm profile client-ssl q { passphrase *** options { no-tlsv1.3 } }`},
+		{"", `dh-group group2; pre-shared-key ascii-text "abc";`, `dh-group group2; pre-shared-key ascii-text ***;`},
+		{"", `<phash>abc</phash><member>group2</member><key>def</key>`, `<phash>***</phash><member>group2</member><key>***</key>`},
+		{"", `{"password":"a\"b","kty":"RSA","client_secret": "c"}`, `{"password":***,"kty":"RSA","client_secret": ***}`},
+		{"", `<machineKey validationKey="AB" decryptionKey='CD' validation="SHA1" />`, `<machineKey validationKey=*** decryptionKey=*** validation="SHA1" />`},
 		{`add secret=abc\`, `    def dh-group=ecp384`, `*** dh-group=ecp384`},
 		{`add secret=abc name=\`, `    def dh-group=ecp384`, `    def dh-group=ecp384`},
+		//settings about passwords and keys are no secrets
+		{"", `password_encryption = md5`, `password_encryption = md5`},
+		{"", `"KeySpec": "RSA_2048", "KeyUsage": "SIGN_VERIFY"`, `"KeySpec": "RSA_2048", "KeyUsage": "SIGN_VERIFY"`},
+		{"", `ssh-keygen -t rsa`, `ssh-keygen -t rsa`},
+		{"", `authentication-method pre-shared-keys;`, `authentication-method pre-shared-keys;`},
 	} {
-		if got := hideSecrets([]string{c.prev, c.line}, 1, c.line); got != c.want {
+		if got := hideSecrets([]string{c.prev, c.line}, 1, c.line, true); got != c.want {
 			t.Errorf("%q after %q: got %q", c.line, c.prev, got)
 		}
+	}
+}
+
+// one-line files: the snippet shows the match, not the start of the file, and no secrets
+func TestOneLineFiles(t *testing.T) {
+	set := builtinSet(t)
+	line := `<config><phash>abcSECRET</phash>` + strings.Repeat("<a>b</a>", 200) + `<ike-crypto-profiles><member>group2</member></ike-crypto-profiles><ike-crypto-profile>d</ike-crypto-profile><key>xSECRET</key></config>`
+	fs := ScanFile("fw.xml", ConfLanguage, []byte(line), set.ForLanguage(ConfLanguage))
+	if len(fs) != 1 || !strings.Contains(fs[0].Snippet, "group2") || strings.Contains(fs[0].Snippet, "SECRET") || len(fs[0].Snippet) > maxSnippetChars+3 {
+		t.Errorf("findings %+v", fs)
+	}
+}
+
+func TestXMLComments(t *testing.T) {
+	set := builtinSet(t)
+	wrap := func(s string) []byte {
+		return []byte("<ike-crypto-profiles>\n" + s + "\n</ike-crypto-profiles>\n<ike-crypto-profile>d</ike-crypto-profile>\n")
+	}
+	m := "<member>group2</member>"
+	for s, want := range map[string]int{
+		m:                              1,
+		"<!-- " + m + " -->":           0,
+		"<!--\n" + m + "\n-->":         0,
+		"<!-- a --> " + m:              1,
+		"<!-- a\nb --> " + m:           1,
+		m + " <!-- a":                  1,
+		"<!-- a --><!-- " + m + " -->": 0,
+		"<!-- qshift:ignore conf-panos-dh-weak old peer -->\n" + m: 0,
+	} {
+		n := 0
+		for _, f := range ScanFile("fw.xml", ConfLanguage, wrap(s), set.ForLanguage(ConfLanguage)) {
+			if !f.Suppressed {
+				n++
+			}
+		}
+		if n != want {
+			t.Errorf("%q: %d findings, want %d", s, n, want)
+		}
+	}
+}
+
+// saved device configurations can be larger than a source file
+func TestBigDeviceConfig(t *testing.T) {
+	dir := t.TempDir()
+	body := "<config>\n<ike-crypto-profiles>\n<member>group2</member>\n</ike-crypto-profiles>\n<ike-crypto-profile>d</ike-crypto-profile>\n" + strings.Repeat("<a>b</a>\n", 400000) + "</config>\n"
+	if err := os.WriteFile(filepath.Join(dir, "fw.xml"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fs, files, err := Scan(dir, builtinSet(t), Options{})
+	if err != nil || files != 1 || len(fs) != 1 {
+		t.Errorf("files %d, findings %d, %v", files, len(fs), err)
 	}
 }
 

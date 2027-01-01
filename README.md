@@ -280,7 +280,7 @@ Suppressed findings do not count. `--profile cnsa2` (default) follows NSA CNSA 2
 | `conf-fortios-*` | a saved Fortinet FortiGate configuration (`.conf`, `.cfg`): IPsec proposals and `dhgrp`, key exchange without `addke1` or `ppk`, ML-KEM-512/768 (medium), ML-KEM-1024 (ok) or a draft method in `addke1` to `addke7`, old TLS versions, `strong-crypto disable`, SSH version 1, SSH key exchange |
 | `conf-panos-*` | a Palo Alto Networks configuration, exported as XML or saved as `set` commands: the same checks for the IKE and IPsec crypto profiles, and TLS versions in SSL/TLS service and decryption profiles. In XML the crypto profiles are judged only when a gateway or tunnel names one |
 | `conf-f5-*` | F5 BIG-IP `bigip.conf` and `.scf` files: cipher rules whose `dh-groups` have no ML-KEM group (critical), X25519MLKEM768 (medium) or P384MLKEM1024 (ok), SSL profiles with a cipher string only or with `no-tlsv1.3`, weak suites, and IPsec settings |
-| `conf-mikrotik-*` | MikroTik RouterOS exports and scripts (`.rsc`): the same IPsec checks (`ppk=psk` counts as post-quantum), 3DES for SSH, certificates with an RSA or elliptic-curve `key-size`. Passwords and secrets on a reported line are masked |
+| `conf-mikrotik-*` | MikroTik RouterOS exports and scripts (`.rsc`): the same IPsec checks (`ppk=psk` counts as post-quantum), 3DES for SSH, certificates with an RSA or elliptic-curve `key-size`. |
 | `conf-groups-pq-below-cnsa2`, `conf-groups-pq-cnsa2` | X25519MLKEM768 (medium) or SecP384r1MLKEM1024 / MLKEM1024 (ok) in the list |
 | `conf-groups-pq-removed` | a group list that removes its ML-KEM group with `-`, such as OpenSSL 3.5+ `Groups = DEFAULT:-X25519MLKEM768`: classic groups only (critical); `c-openssl-groups-pq-removed` is the same in `SSL_CTX_set1_groups_list` calls |
 | `conf-ssh-*` | `KexAlgorithms` that replaces the defaults without ML-KEM or sntrup761, SHA-1 key exchange, weak ciphers, MD5 or SHA-1 MACs, `ssh-rsa` / `ssh-dss` signatures; lists starting with `+` or `^` add to the defaults and `-` lists remove, as in OpenSSH |
@@ -312,6 +312,8 @@ AWS CloudFormation and SAM templates (`.yaml`, `.yml`, `.json` and `.template` f
 | `cfn-kms-*` | `KeySpec` of an AWS KMS key: RSA, elliptic curves (critical), ML-DSA-44/65 or ML-KEM-512/768 (medium), ML-DSA-87 or ML-KEM-1024 (ok) |
 | `cfn-acm-classic-key`, `cfn-acmpca-pq-*` | `KeyAlgorithm` of an ACM certificate or a private CA |
 | `cfn-elb-policy-*` | `SslPolicy` of a load balancer without post-quantum key exchange (critical), with it (medium), or one of the CNSA2 policies (ok) |
+
+Values of passwords, secrets and preshared keys on a reported line of a config file are shown as `***`. Saved device configurations (`.conf`, `.cfg`, `.rsc`, `.scf`, `.xml`) are read up to 16 MB, other files up to 2 MB.
 
 JSON and YAML files that ask Google Cloud, Azure or AWS for a key are read too: request bodies, ARM templates, Bicep files, certificate policies, and Config Connector and AWS controller resources. Other JSON files are not.
 

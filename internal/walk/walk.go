@@ -171,6 +171,11 @@ func Files(root string, o Options, fn func(path, rel string, d fs.DirEntry) erro
 // Read reads files several at a time and calls fn with each content, one call at a time and in the
 // order of files. A file that cannot be read or is larger than limit bytes is reported to onSkip.
 func Read(files []File, limit int64, onSkip func(rel string, err error), fn func(f File, content []byte)) {
+	ReadLimits(files, func(File) int64 { return limit }, onSkip, fn)
+}
+
+// ReadLimits is Read with a limit of its own for each file
+func ReadLimits(files []File, limit func(File) int64, onSkip func(rel string, err error), fn func(f File, content []byte)) {
 	type result struct {
 		content []byte
 		err     error
@@ -185,7 +190,7 @@ func Read(files []File, limit int64, onSkip func(rel string, err error), fn func
 		for i, f := range files {
 			sem <- struct{}{}
 			go func() {
-				content, err := readFile(f.Path, limit)
+				content, err := readFile(f.Path, limit(f))
 				results[i] <- result{content, err}
 			}()
 		}

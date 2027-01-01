@@ -391,6 +391,8 @@ var lineComment = map[string][]string{
 	//Elixir files take the erlang rules but comment with #; % starts a map there (%{...}), iex> lines are doc examples
 	elixirComments: {"#", "iex>", "...>"},
 	bicepComments:  {"//", "/*", "#"},
+	//commentLines knows the block form <!-- -->
+	xmlComments: {"<!--"},
 }
 
 // elixirComments is the comment key of Elixir files, which share the erlang rule language
@@ -399,10 +401,16 @@ const elixirComments = "elixir"
 // bicepComments is the comment key of Azure Bicep files, which take the cloud key rules among the k8s ones
 const bicepComments = "bicep"
 
-// commentKey is the lineComment key of a file: its rule language, except for Elixir and Bicep files
+// xmlComments is the comment key of config files in XML: PAN-OS, .NET and property lists
+const xmlComments = "xml"
+
+// commentKey is the lineComment key of a file: its rule language, except for Elixir, Bicep and XML files
 func commentKey(rel, lang string) string {
-	if strings.EqualFold(path.Ext(rel), ".bicep") {
+	switch ext := strings.ToLower(path.Ext(rel)); {
+	case ext == ".bicep":
 		return bicepComments
+	case lang == ConfLanguage && (ext == ".xml" || ext == ".config" || ext == ".plist"):
+		return xmlComments
 	}
 	if lang == "erlang" {
 		if ext := strings.ToLower(path.Ext(rel)); ext == ".ex" || ext == ".exs" {
@@ -558,9 +566,21 @@ func IsTestSource(rel string) bool {
 
 const (
 	maxFileBytes    = 2 << 20
+	maxConfigBytes  = 16 << 20
 	keySizeLookdown = 3
 	maxSnippetChars = 200
 )
+
+// bigConfigs are the endings of saved device configurations, which can be far larger than a source file
+var bigConfigs = map[string]bool{".conf": true, ".cfg": true, ".rsc": true, ".scf": true, ".xml": true}
+
+// sizeLimit is how large a file may be to be read
+func sizeLimit(f walk.File) int64 {
+	if bigConfigs[strings.ToLower(path.Ext(f.Rel))] {
+		return maxConfigBytes
+	}
+	return maxFileBytes
+}
 
 // marker starts a suppression comment
 const marker = "qshift:ignore"
@@ -637,7 +657,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 		wanted = append(wanted, f)
 	}
 	//most .json and .xml files are nothing the rules read: only the ones that are count as scanned or get a warning
-	walk.Read(templates, maxFileBytes, nil, func(f walk.File, content []byte) {
+	walk.ReadLimits(templates, sizeLimit, nil, func(f walk.File, content []byte) {
 		if lang := maybeByContent(strings.ToLower(f.Entry.Name())); knownContent(lang, Decode(content)) {
 			byContent[f.Rel] = lang
 			wanted = append(wanted, f)
@@ -646,7 +666,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 	var findings []model.Finding
 	var testMods []string
 	files := 0
-	walk.Read(wanted, maxFileBytes, opts.OnSkip, func(f walk.File, content []byte) {
+	walk.ReadLimits(wanted, sizeLimit, opts.OnSkip, func(f walk.File, content []byte) {
 		lang := LanguageOf(f.Rel)
 		if lang == "" {
 			lang = byContent[f.Rel]
@@ -848,8 +868,14 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Snippet = Snippet(line)
 				f.Description += via
 			}
-			if routerFile || lang == ConfLanguage && strings.Contains(text, "preshared-key") {
-				f.Snippet = Snippet(hideSecrets(lines, i, text))
+			if kind == model.KindConfig {
+				shown := hideSecrets(lines, i, text, routerFile)
+				at := col
+				if len(shown) != len(text) {
+					//the match moved with the values taken out
+					at = max(r.MatchLine(shown), 0)
+				}
+				f.Snippet = Snippet(around(rel, shown, at))
 			}
 			switch {
 			case command != "":
@@ -907,24 +933,53 @@ func wrappedValue(lines []string, i int) string {
 	return t
 }
 
-// f5Secret is the preshared key of a tmsh command written on one line
-var f5Secret = regexp.MustCompile(`\b(preshared-key(?:-encrypted)?\s+)("[^"]*"?|\S+)`)
+// Passwords and keys on a line of a config file, which can also hold the setting a finding is about: they must not
+// reach a report. The name stays, the value becomes ***.
+var (
+	//<phash>x</phash>, and the <key> of a PAN-OS preshared key
+	secretElement = regexp.MustCompile(`(?i)(<([\w-]*(?:secret|password|passwd|passphrase|phash|token|private-key|shared-key)|key)>)[^<]+`)
+	//secret=x, "password": "x", validationKey="x"
+	secretPair = regexp.MustCompile(`(?i)([\w.-]*(?:secret|password|passwd|passphrase|phash|api_?key|token|private[_-]?key|shared[_-]?key|validationkey|decryptionkey)\\?["']?\s*[:=]\s*)` + secretValue)
+	//passphrase x, preshared-key x, pre-shared-key ascii-text "x", pre-shared-key key x
+	secretWord = regexp.MustCompile(`(?i)((?:^|[\s{;])(?:pre-?shared-key(?:-encrypted)?|ppk-secret|psksecret|passphrase|encrypted-password|phash)\s+(?:(?:ascii-text|hexadecimal|key|ENC)\s+)?)` + secretValue)
+	//secretTail is a RouterOS line that breaks inside such a value
+	secretTail = regexp.MustCompile(`(?i)(?:secret|password|passphrase|key)=(?:"[^"]*|[^\s"]*)\\$`)
+)
 
-// routerSecret is a password or key on a RouterOS line, which also holds the algorithms: it must not reach a report
-var routerSecret = regexp.MustCompile(`(?i)\b([\w-]*(?:secret|password|passphrase|preshared-key|private-key|pre-shared-key))=(\\?"(?:[^"\\]|\\.)*"?|[^\s"]+)`)
+// secretValue is a value in quotes, in RouterOS brackets, or up to the next space
+const secretValue = `(?:\\?"(?:[^"\\]|\\.)*"?|'[^']*'?|\([^)]*\)?|[^\s"'(,;}]+)`
 
-// hideSecrets is the text of line i without the values of secrets, also one that began on the line before
-func hideSecrets(lines []string, i int, text string) string {
-	if i > 0 {
-		prev := strings.TrimRight(lines[i-1], " \t\r")
-		if m := routerSecret.FindStringIndex(prev); strings.HasSuffix(prev, `\`) && m != nil && m[1] >= len(prev)-1 {
-			rest := strings.TrimSpace(text)
-			if sp := strings.IndexAny(rest, " \t"); sp >= 0 {
-				text = "***" + rest[sp:]
-			}
+// hideSecrets is the text of line i without the values of secrets, in RouterOS files also of one that began on the line before
+func hideSecrets(lines []string, i int, text string, routerFile bool) string {
+	if routerFile && i > 0 && secretTail.MatchString(strings.TrimRight(lines[i-1], " \t\r")) {
+		rest := strings.TrimSpace(text)
+		if sp := strings.IndexAny(rest, " \t"); sp >= 0 {
+			text = "***" + rest[sp:]
 		}
 	}
-	return f5Secret.ReplaceAllString(routerSecret.ReplaceAllString(text, "$1=***"), "$1***")
+	text = secretElement.ReplaceAllString(text, "$1***")
+	text = secretPair.ReplaceAllString(text, "$1***")
+	return secretWord.ReplaceAllString(text, "$1***")
+}
+
+// longLineStart is how much of a one-line file is shown before the match
+const longLineStart = 40
+
+// around cuts a long line of a one-line JSON or XML file to the part that starts shortly before the match
+func around(rel, line string, col int) string {
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".json", ".xml", ".template":
+	default:
+		return line
+	}
+	if col <= maxSnippetChars/2 || len(line) <= maxSnippetChars {
+		return line
+	}
+	start := col - longLineStart
+	for start > 0 && !utf8.RuneStart(line[start]) {
+		start--
+	}
+	return "..." + line[start:]
 }
 
 // maxContinued bounds how many continued lines make one shell command
@@ -1017,7 +1072,7 @@ func commentLines(lang string, lines []string) []bool {
 	for _, p := range lineComment[lang] {
 		blocks = blocks || p == "/*"
 	}
-	inBlock, luaClose := false, ""
+	inBlock, luaClose, inXML := false, "", false
 	var pp ifStack
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
@@ -1029,6 +1084,8 @@ func commentLines(lang string, lines []string) []bool {
 			}
 		}
 		switch {
+		case lang == xmlComments:
+			out[i], inXML = xmlCommentLine(t, inXML)
 		case lang == "lua":
 			out[i], luaClose = luaCommentLine(t, luaClose)
 		case inBlock:
@@ -1125,6 +1182,30 @@ func constCond(expr string) int {
 		return 1
 	}
 	return 0
+}
+
+// xmlCommentLine reports whether a trimmed XML line holds nothing but comment, given whether a comment is open
+// before it, and whether one is open after it
+func xmlCommentLine(t string, open bool) (bool, bool) {
+	comment, code := open, false
+	for t != "" {
+		if open {
+			end := strings.Index(t, "-->")
+			if end < 0 {
+				return !code, true
+			}
+			t, open = strings.TrimSpace(t[end+len("-->"):]), false
+			continue
+		}
+		start := strings.Index(t, "<!--")
+		if start < 0 {
+			return false, false
+		}
+		comment, open = true, true
+		code = code || strings.TrimSpace(t[:start]) != ""
+		t = t[start+len("<!--"):]
+	}
+	return comment && !code, open
 }
 
 // luaOpen matches the start of a Lua block comment: --[[ or --[==[, closed by ]] or ]==] of the same level
