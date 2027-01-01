@@ -5,7 +5,7 @@ language: k8s
 description: Google Cloud KMS key with an RSA algorithm in a JSON or YAML request
 match:
   patterns:
-    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?RSA_(SIGN|DECRYPT)_'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?RSA_(SIGN|DECRYPT)_'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -29,7 +29,7 @@ language: k8s
 description: Google Cloud KMS key with an elliptic-curve algorithm in a JSON or YAML request
 match:
   patterns:
-    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(EC_SIGN_|KEM_ECDH_)'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(EC_SIGN_|KEM_ECDH_)'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -52,7 +52,7 @@ language: k8s
 description: Google Cloud KMS key with ML-DSA-44/65, SLH-DSA, ML-KEM-768 or X-Wing in a JSON or YAML request
 match:
   patterns:
-    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_(44|65)|PQ_SIGN_(HASH_)?SLH_DSA_|ML_KEM_768|KEM_XWING)'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_(44|65)|PQ_SIGN_(HASH_)?SLH_DSA_|ML_KEM_768|KEM_XWING)'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -73,7 +73,7 @@ language: k8s
 description: Google Cloud KMS key with ML-DSA-87 or ML-KEM-1024 in a JSON or YAML request
 match:
   patterns:
-    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_87|ML_KEM_1024)'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_87|ML_KEM_1024)'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -95,7 +95,7 @@ match:
   requires_import:
     - 'keySpec'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(RSA_(PSS|PKCS1)_\d{4}_SHA|EC_P\d{3}_SHA)'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(RSA_(PSS|PKCS1)_\d{4}_SHA|EC_P\d{3}_SHA)'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -127,9 +127,11 @@ match:
     - 'key_ops'
   not_in_file:
     - '"n":'
+    - '"n" :'
     - '"x":'
+    - '"x" :'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?(kty|keyType|defaultValue)["'']?\s*:\s*["'']?RSA(-HSM)?\b'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?(kty|keyType)["'']?\s*:\s*["'']?RSA(-HSM)?\b'
     - '^\s*param\s+\w+\s+string\s*=\s*''RSA(-HSM)?'''
   not_patterns:
     - '^\s*-\s+["''].*\{'
@@ -164,9 +166,11 @@ match:
     - 'key_ops'
   not_in_file:
     - '"n":'
+    - '"n" :'
     - '"x":'
+    - '"x" :'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?(kty|keyType|defaultValue)["'']?\s*:\s*["'']?EC(-HSM)?\b'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?(kty|keyType)["'']?\s*:\s*["'']?EC(-HSM)?\b'
     - '^\s*param\s+\w+\s+string\s*=\s*''EC(-HSM)?'''
   not_patterns:
     - '^\s*-\s+["''].*\{'
@@ -184,6 +188,31 @@ examples:
     - "{\"resources\": [{\"type\": \"Microsoft.KeyVault/vaults/keys\", \"properties\": {\"kty\": \"EC-HSM\", \"curveName\": \"P-384\"}}]}"
   skips:
     - "{\"keys\": [{\"kty\": \"EC\", \"crv\": \"P-256\", \"x\": \"a\", \"y\": \"b\", \"use\": \"sig\"}]}"
+---
+id: json-azure-key-param
+language: k8s
+description: Azure Key Vault key type RSA or EC as the default of a parameter in an ARM template
+match:
+  requires_import:
+    - 'Microsoft.KeyVault/vaults/keys'
+    - 'Microsoft.KeyVault/managedHSMs/keys'
+  patterns:
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?defaultValue["'']?\s*:\s*["'']?(RSA|EC)(-HSM)?\b'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
+finding:
+  algorithm: RSA/ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Key Vault makes only RSA and EC keys today: set a rotation policy so the key can change without code changes, keep the key type a parameter, and plan ML-DSA once Key Vault offers it."
+examples:
+  file: key.yaml
+  finds:
+    - "{\"parameters\": {\"keyType\": {\"type\": \"string\", \"defaultValue\": \"RSA\"}}, \"resources\": [{\"type\": \"Microsoft.KeyVault/vaults/keys\"}]}"
+  skips:
+    - "{\"fields\": [{\"name\": \"key_type\", \"defaultValue\": \"RSA\"}, {\"name\": \"key_size\"}]}"
 ---
 id: json-azure-bicep-key
 language: k8s
@@ -212,7 +241,7 @@ match:
   not_in_file:
     - 'AWS::'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?RSA_\d+'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?RSA_\d+'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -238,7 +267,7 @@ match:
   not_in_file:
     - 'AWS::'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ECC_(NIST|SECG)_|SM2\b)'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ECC_(NIST|SECG)_|SM2\b)'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -262,7 +291,7 @@ match:
   not_in_file:
     - 'AWS::'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ML_DSA_(44|65)|ML_KEM_(512|768))\b'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ML_DSA_(44|65)|ML_KEM_(512|768))\b'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -284,7 +313,7 @@ match:
   not_in_file:
     - 'AWS::'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ML_DSA_87|ML_KEM_1024)\b'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ML_DSA_87|ML_KEM_1024)\b'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:
@@ -306,7 +335,7 @@ match:
   not_in_file:
     - 'AWS::'
   patterns:
-    - '(^\s*|[{,]\s*)["'']?[Kk]eyAlgorithm["'']?\s*:\s*["'']?(RSA[_-]\d{4}|EC[_-](prime256v1|secp\d+r1))\b'
+    - '(^\s*(-\s+)?|[{,]\s*)["'']?[Kk]eyAlgorithm["'']?\s*:\s*["'']?(RSA[_-]\d{4}|EC[_-](prime256v1|secp\d+r1))\b'
   not_patterns:
     - '^\s*-\s+["''].*\{'
 finding:

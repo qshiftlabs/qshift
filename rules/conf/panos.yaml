@@ -8,7 +8,7 @@ match:
     - '<ipsec-crypto-profile>'
     - 'network ike crypto-profiles'
   patterns:
-    - '<member>\s*(des|3des|md5)\s*</member>'
+    - '<(encryption|hash|authentication)>(<member>)?(des|3des|md5)<'
     - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(encryption|hash|authentication)\s+(\[\s*)?([\w-]+\s+)*(des|3des|md5)(\s|$)'
 finding:
   algorithm: DES/3DES/MD5
@@ -36,7 +36,7 @@ match:
     - '<ipsec-crypto-profile>'
     - 'network ike crypto-profiles'
   patterns:
-    - '<member>\s*(sha1)\s*</member>'
+    - '<(encryption|hash|authentication)>(<member>)?(sha1)<'
     - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(hash|authentication)\s+(\[\s*)?([\w-]+\s+)*(sha1)(\s|$)'
 finding:
   algorithm: HMAC-SHA-1 (IPsec)
@@ -62,8 +62,7 @@ match:
     - '<ipsec-crypto-profile>'
     - 'network ike crypto-profiles'
   patterns:
-    - '<member>\s*(group(1|2|5))\s*</member>'
-    - '<dh-group>\s*group(1|2|5)\s*</dh-group>'
+    - '<(dh-group)>(<member>)?(group(1|2|5))<'
     - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(dh-group)\s+(\[\s*)?([\w-]+\s+)*(group(1|2|5))(\s|$)'
 finding:
   algorithm: MODP-768/1024/1536
@@ -89,15 +88,10 @@ match:
     - '<ike-crypto-profile>'
     - '<ipsec-crypto-profile>'
     - 'network ike crypto-profiles'
-  not_in_file:
-    - 'ml-kem-'
-    - 'kyber-'
-    - 'pq-ppk enabled yes'
-    - 'pq-kem enable yes'
   patterns:
-    - '<member>\s*(group(1[4-9]|2[01]))\s*</member>'
-    - '<dh-group>\s*group(1[4-9]|2[01])\s*</dh-group>'
+    - '<(dh-group)>(<member>)?(group(1[4-9]|2[01]))<'
     - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(dh-group)\s+(\[\s*)?([\w-]+\s+)*(group(1[4-9]|2[01]))(\s|$)'
+  tunnel: true
 finding:
   algorithm: classic IKE key exchange
   primitive: key-agreement
@@ -112,7 +106,7 @@ examples:
     - "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\n"
   skips:
     - "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset network ike crypto-profiles ike-crypto-profiles P ake ake-1 ml-kem-1024\n"
-    - "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset network ike gateway G protocol ikev2 pq-ppk enabled yes\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset network ike gateway G protocol ikev2 ike-crypto-profile P\nset network ike gateway G protocol ikev2 pq-ppk enabled yes\n"
 ---
 id: conf-panos-mlkem-below-cnsa2
 language: conf
@@ -123,7 +117,7 @@ match:
     - '<ipsec-crypto-profile>'
     - 'network ike crypto-profiles'
   patterns:
-    - '<member>\s*(ml-kem-(512|768))\s*</member>'
+    - '<(ake(-[1-7])?)>(<member>)?(ml-kem-(512|768))<'
     - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(ake-[1-7])\s+(\[\s*)?([\w-]+\s+)*(ml-kem-(512|768))(\s|$)'
 finding:
   algorithm: ML-KEM-512/768
@@ -147,7 +141,7 @@ match:
     - '<ipsec-crypto-profile>'
     - 'network ike crypto-profiles'
   patterns:
-    - '<member>\s*(ml-kem-1024)\s*</member>'
+    - '<(ake(-[1-7])?)>(<member>)?(ml-kem-1024)<'
     - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(ake-[1-7])\s+(\[\s*)?([\w-]+\s+)*(ml-kem-1024)(\s|$)'
 finding:
   algorithm: ML-KEM-1024
@@ -162,13 +156,37 @@ examples:
     - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <ake><ake-1><member>ml-kem-1024</member></ake-1></ake>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
     - "set network ike crypto-profiles ike-crypto-profiles P ake ake-1 ml-kem-1024\n"
 ---
+id: conf-panos-kem-draft
+language: conf
+description: Draft or unstandardized post-quantum key exchange (Kyber, BIKE, FrodoKEM, HQC) in a VPN crypto profile of a Palo Alto Networks firewall
+match:
+  requires_import:
+    - '<ike-crypto-profile>'
+    - '<ipsec-crypto-profile>'
+    - 'network ike crypto-profiles'
+  patterns:
+    - '<(ake(-[1-7])?)>(<member>)?((kyber|bike|frodo|hqc)[a-z0-9-]*)<'
+    - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(ake-[1-7])\s+(\[\s*)?([\w-]+\s+)*((kyber|bike|frodo|hqc)[a-z0-9-]*)(\s|$)'
+finding:
+  algorithm: Kyber draft, BIKE, FrodoKEM or HQC
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the NIST standard ML-KEM. CNSA 2.0 requires ML-KEM-1024."
+  fix: "Use ml-kem-1024 (PAN-OS 12.1+)."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <ake><ake-1><member>kyber-1024</member></ake-1></ake>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P ake ake-2 hqc-192\n"
+---
 id: conf-panos-tls-old
 language: conf
 description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed on a Palo Alto Networks firewall
 match:
   requires_import:
     - 'ssl-tls-service-profile'
-    - '<decryption>'
+    - '<ssl-protocol-settings>'
     - 'profiles decryption'
   patterns:
     - '<min-version>\s*(sslv3|tls1-[01])\s*</min-version>'
@@ -188,13 +206,39 @@ examples:
   skips:
     - "set shared ssl-tls-service-profile M protocol-settings min-version tls1-2\n"
 ---
+id: conf-panos-tls-weak-cipher
+language: conf
+description: 3DES or RC4 switched on in a TLS or decryption profile of a Palo Alto Networks firewall
+match:
+  requires_import:
+    - 'ssl-tls-service-profile'
+    - '<ssl-protocol-settings>'
+    - 'profiles decryption'
+  patterns:
+    - '<(enc-algo|allow-algorithm)-(3des|rc4)>yes<'
+    - '^\s*set\s+.*\b(enc-algo|allow-algorithm)-(3des|rc4)\s+yes(\s|$)'
+finding:
+  algorithm: 3DES/RC4
+  primitive: block-cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256."
+  fix: "Set both to no, unless an old server behind the firewall needs them."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ssl-protocol-settings><enc-algo-3des>yes</enc-algo-3des></ssl-protocol-settings>\n"
+    - "set shared profiles decryption D ssl-protocol-settings enc-algo-rc4 yes\n"
+  skips:
+    - "set shared profiles decryption D ssl-protocol-settings enc-algo-rc4 no\n"
+---
 id: conf-panos-tls12-cap
 language: conf
 description: TLS 1.2 or older as the newest version on a Palo Alto Networks firewall
 match:
   requires_import:
     - 'ssl-tls-service-profile'
-    - '<decryption>'
+    - '<ssl-protocol-settings>'
     - 'profiles decryption'
   patterns:
     - '<max-version>\s*tls1-[0-2]\s*</max-version>'

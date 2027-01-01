@@ -18,7 +18,7 @@ import (
 
 var corpus = filepath.Join("..", "..", "..", "testdata", "source")
 
-func builtinSet(t *testing.T) *rules.Set {
+func builtinSet(t testing.TB) *rules.Set {
 	t.Helper()
 	rs, err := rules.Load(rulefiles.FS)
 	if err != nil {
@@ -728,10 +728,10 @@ func TestDeviceAndCloudKeyFiles(t *testing.T) {
 		"desktop.scf":    "[Shell]\nCommand=2\n",
 		"kms.json":       "{\n  \"versionTemplate\": {\n    \"algorithm\": \"RSA_DECRYPT_OAEP_2048_SHA256\"\n  }\n}\n",
 		"arm.json":       "{\n  \"type\": \"Microsoft.KeyVault/vaults/keys\",\n  \"properties\": {\n    \"kty\": \"RSA\",\n    \"keySize\": 2048\n  }\n}\n",
-		"panos.xml":      "<config>\n<ike-crypto-profiles>\n<member>3des</member>\n</ike-crypto-profiles>\n<ike-crypto-profile>default</ike-crypto-profile>\n</config>\n",
-		"novpn.xml":      "<config>\n<ike-crypto-profiles>\n<member>3des</member>\n</ike-crypto-profiles>\n</config>\n",
+		"panos.xml":      "<config>\n<ike-crypto-profiles>\n<encryption><member>3des</member></encryption>\n</ike-crypto-profiles>\n<ike-crypto-profile>default</ike-crypto-profile>\n</config>\n",
+		"novpn.xml":      "<config>\n<ike-crypto-profiles>\n<encryption><member>3des</member></encryption>\n</ike-crypto-profiles>\n</config>\n",
 		"layout.xml":     "<list>\n<member>3des</member>\n</list>\n",
-		"pom.xml":        "<ike-crypto-profiles>\n<member>3des</member>\n",
+		"pom.xml":        "<ike-crypto-profiles>\n<encryption><member>3des</member></encryption>\n",
 		"vault.bicep":    "resource k 'Microsoft.KeyVault/vaults/keys@2024-11-01' = {\n  //kty: 'RSA'\n  properties: {\n    kty: 'RSA'\n    keySize: 3072\n  }\n}\n",
 		"other.bicep":    "param kind string = 'RSA'\n",
 		"aws.json":       "{\n  \"KeySpec\": \"RSA_2048\"\n}\n",
@@ -774,7 +774,14 @@ func TestHideSecrets(t *testing.T) {
 		{"", `{"password":"a\"b","kty":"RSA","client_secret": "c"}`, `{"password":***,"kty":"RSA","client_secret": ***}`},
 		{"", `<machineKey validationKey="AB" decryptionKey='CD' validation="SHA1" />`, `<machineKey validationKey=*** decryptionKey=*** validation="SHA1" />`},
 		{`add secret=abc\`, `    def dh-group=ecp384`, `*** dh-group=ecp384`},
-		{`add secret=abc name=\`, `    def dh-group=ecp384`, `    def dh-group=ecp384`},
+		{`add secret=abc name=\`, `    def dh-group=ecp384`, `def dh-group=ecp384`},
+		{`add secret="correct horse \`, `    battery LEAK" dh-group=ecp384`, `*** dh-group=ecp384`},
+		{"", `{"adminPassword":{"value":"P4ss"},"kty":"RSA"}`, `{"adminPassword":{***},"kty":"RSA"}`},
+		{"", `{"tokens":["a","b"],"secretAccessKey":"wJ","pwd":"x"}`, `{"tokens":[***],"secretAccessKey":***,"pwd":***}`},
+		{"", `{"kty":"RSA","d":"abcdefghijkl","e":"AQAB"}`, `{"kty":"RSA","d":***,"e":"AQAB"}`},
+		{"", `<authpwd>a</authpwd><secret><![CDATA[a<b]]></secret>`, `<authpwd>***</authpwd><secret>***</secret>`},
+		{"", `snmp-server user u g v3 auth md5 abc priv aes 256 def`, `snmp-server user u g v3 auth md5 *** priv aes 256 ***`},
+		{"", `ntp authentication-key 1 md5 abc`, `ntp authentication-key 1 md5 ***`},
 		//settings about passwords and keys are no secrets
 		{"", `password_encryption = md5`, `password_encryption = md5`},
 		{"", `"KeySpec": "RSA_2048", "KeyUsage": "SIGN_VERIFY"`, `"KeySpec": "RSA_2048", "KeyUsage": "SIGN_VERIFY"`},
@@ -787,10 +794,59 @@ func TestHideSecrets(t *testing.T) {
 	}
 }
 
+// every example of a config rule, with a secret in each form written on all of its lines
+func TestNoSecretInSnippets(t *testing.T) {
+	const secret = "ZQXVALUE"
+	forms := []string{` secret=ZQXVALUE`, ` secret="a ZQXVALUE"`, ` password: ZQXVALUE`, ` "password": "ZQXVALUE"`, ` <phash>ZQXVALUE</phash>`, ` <key>ZQXVALUE</key>`,
+		` preshared-key ZQXVALUE`, ` pre-shared-key ascii-text "ZQXVALUE"`, ` passphrase ZQXVALUE`, ` psksecret ENC ZQXVALUE`, ` client_secret='ZQXVALUE'`,
+		` auth md5 ZQXVALUE`, ` apiKey: "ZQXVALUE"`, ` privateKey=ZQXVALUE`, ` token = ZQXVALUE`}
+	n := 0
+	for _, r := range builtinSet(t).All() {
+		if r.Examples == nil || r.Language != ConfLanguage && r.Language != K8sLanguage {
+			continue
+		}
+		name := r.Examples.File
+		if name == "" {
+			name = exampleFile[r.Language]
+		}
+		for _, code := range r.Examples.Finds {
+			for _, form := range forms {
+				for _, text := range []string{strings.ReplaceAll(code, "\n", form+"\n") + form, form[1:] + " " + code} {
+					for _, f := range ScanFile(name, r.Language, []byte(text), []*rules.Rule{r}) {
+						n++
+						if strings.Contains(f.Snippet, secret) {
+							t.Errorf("rule %s, %s: %s", r.ID, form, f.Snippet)
+						}
+					}
+				}
+			}
+		}
+	}
+	if n < 1000 {
+		t.Errorf("only %d findings looked at", n)
+	}
+}
+
+func TestHideOptions(t *testing.T) {
+	for line, want := range map[string]string{
+		`keytool -genkeypair -keyalg RSA -storepass changeit -keypass "a b" -alias x`: `keytool -genkeypair -keyalg RSA -storepass *** -keypass *** -alias x`,
+		`openssl genrsa -aes256 -passout pass:abc -out k.pem 2048`:                    `openssl genrsa -aes256 -passout pass:*** -out k.pem 2048`,
+		`openssl pkcs12 -export -passin env:P -passout pass:$PW -inkey k.pem`:         `openssl pkcs12 -export -passin env:P -passout pass:*** -inkey k.pem`,
+		`ssh-keygen -t rsa -b 2048 -N "" -f id`:                                       `ssh-keygen -t rsa -b 2048 -N *** -f id`,
+		`ssh-keygen -t rsa -N 'x y' -C me`:                                            `ssh-keygen -t rsa -N *** -C me`,
+		`openssl req -newkey rsa:2048 -nodes -keyout k.pem`:                           `openssl req -newkey rsa:2048 -nodes -keyout k.pem`,
+		`gpg --batch --passphrase abc --quick-gen-key me rsa2048`:                     `gpg --batch --passphrase *** --quick-gen-key me rsa2048`,
+	} {
+		if got := hideOptions(line); got != want {
+			t.Errorf("%q: got %q", line, got)
+		}
+	}
+}
+
 // one-line files: the snippet shows the match, not the start of the file, and no secrets
 func TestOneLineFiles(t *testing.T) {
 	set := builtinSet(t)
-	line := `<config><phash>abcSECRET</phash>` + strings.Repeat("<a>b</a>", 200) + `<ike-crypto-profiles><member>group2</member></ike-crypto-profiles><ike-crypto-profile>d</ike-crypto-profile><key>xSECRET</key></config>`
+	line := `<config><phash>abcSECRET</phash>` + strings.Repeat("<a>b</a>", 200) + `<ike-crypto-profiles><dh-group><member>group2</member></dh-group></ike-crypto-profiles><ike-crypto-profile>d</ike-crypto-profile><key>xSECRET</key></config>`
 	fs := ScanFile("fw.xml", ConfLanguage, []byte(line), set.ForLanguage(ConfLanguage))
 	if len(fs) != 1 || !strings.Contains(fs[0].Snippet, "group2") || strings.Contains(fs[0].Snippet, "SECRET") || len(fs[0].Snippet) > maxSnippetChars+3 {
 		t.Errorf("findings %+v", fs)
@@ -802,7 +858,7 @@ func TestXMLComments(t *testing.T) {
 	wrap := func(s string) []byte {
 		return []byte("<ike-crypto-profiles>\n" + s + "\n</ike-crypto-profiles>\n<ike-crypto-profile>d</ike-crypto-profile>\n")
 	}
-	m := "<member>group2</member>"
+	m := "<dh-group><member>group2</member></dh-group>"
 	for s, want := range map[string]int{
 		m:                              1,
 		"<!-- " + m + " -->":           0,
@@ -825,10 +881,90 @@ func TestXMLComments(t *testing.T) {
 	}
 }
 
+// a tunnel with a post-quantum method does not hide the classic ones next to it
+func TestTunnels(t *testing.T) {
+	set := builtinSet(t)
+	edit := func(name, body string) string {
+		return "    edit \"" + name + "\"\n" + body + "    next\n"
+	}
+	forti := func(p1, p2 string) string {
+		return "config vpn ipsec phase1-interface\n" + p1 + "end\nconfig vpn ipsec phase2-interface\n" + p2 + "end\n"
+	}
+	panos := func(profiles, gateways string) string {
+		return "<config>\n<gateway>\n" + gateways + "</gateway>\n<ike-crypto-profiles>\n" + profiles + "</ike-crypto-profiles>\n</config>\n"
+	}
+	profile := func(name, more string) string {
+		return "<entry name=\"" + name + "\">\n<dh-group>\n<member>group20</member>\n</dh-group>\n" + more + "</entry>\n"
+	}
+	gateway := func(name, profile, more string) string {
+		return "<entry name=\"" + name + "\">\n<ike-crypto-profile>" + profile + "</ike-crypto-profile>\n" + more + "</entry>\n"
+	}
+	ppk := "<pq-ppk>\n<enabled>yes</enabled>\n</pq-ppk>\n"
+	junos := "set security ike proposal P dh-group group20\nset security ike proposal Q dh-group group19\nset security ike policy A proposals P\nset security ike policy B proposals [ Q ]\n" +
+		"set security ike gateway GA ike-policy A\nset security ike gateway GB ike-policy B\nset security ipsec policy V perfect-forward-secrecy keys group20\n"
+	braces := "security {\n ike {\n  proposal P {\n   dh-group group20;\n  }\n  policy A {\n   proposals P;\n  }\n  gateway GA {\n   ike-policy A;\n   ppk-profile K;\n  }\n  gateway GB {\n   ike-policy A;\n  }\n }\n}\n"
+	for _, c := range []struct {
+		name, file, body string
+		want             []int
+	}{
+		{"forti, one of two", "a.conf", forti(edit("a", "set dhgrp 20\nset addke1 37\n")+edit("b", "set dhgrp 20\n"), ""), []int{7}},
+		{"forti, switched off", "a.conf", forti(edit("a", "set dhgrp 20\nset addke1 none\n")+edit("b", "set dhgrp 20\nset addke1 0\n"), ""), []int{3, 7}},
+		{"forti, phase 2 of both", "a.conf", forti(edit("a", "set dhgrp 20\nset addke1 37\n")+edit("b", "set dhgrp 20\n"),
+			edit("x", "set phase1name \"a\"\nset dhgrp 20\n")+edit("y", "set phase1name \"b\"\nset dhgrp 20\n")), []int{7, 17}},
+		{"forti, preshared key", "a.conf", forti(edit("a", "set dhgrp 20\nset ppk require\n"), ""), nil},
+		{"panos, kem in one profile", "a.xml", panos(profile("p", "")+profile("q", "<ake>\n<ake-1>\n<member>ml-kem-1024</member>\n</ake-1>\n</ake>\n"), gateway("g", "p", "")+gateway("h", "q", "")), []int{13}},
+		{"panos, preshared key", "a.xml", panos(profile("p", ""), gateway("g", "p", ppk)), nil},
+		{"panos, preshared key on one of two gateways", "a.xml", panos(profile("p", ""), gateway("g", "p", ppk)+gateway("h", "p", "")), []int{16}},
+		{"panos, set commands", "a.conf", "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset network ike crypto-profiles ike-crypto-profiles Q dh-group group20\nset network ike crypto-profiles ike-crypto-profiles Q ake ake-1 ml-kem-1024\n", []int{1}},
+		{"junos, none", "a.conf", junos, []int{1, 2, 7}},
+		{"junos, one of two", "a.conf", junos + "set security ike gateway GA ppk-profile K\n", []int{2, 7}},
+		{"junos, both", "a.conf", junos + "set security ike gateway GA ppk-profile K\nset security ike gateway GB ppk-profile K\n", nil},
+		{"junos braces, shared proposal", "a.conf", braces, []int{4}},
+		{"routeros, one of two", "a.rsc", "/ip ipsec profile\nadd dh-group=ecp384 name=a ppk=psk\nadd dh-group=ecp384 \\\n    name=b\n/ip ipsec proposal\nadd name=p pfs-group=ecp384\n", []int{3, 6}},
+		{"routeros, over two lines", "a.rsc", "/ip ipsec profile\nadd dh-group=ecp384 \\\n    name=a ppk=qkd\n/ip ipsec proposal\nadd name=p pfs-group=ecp384\n", nil},
+		{"routeros, off", "a.rsc", "/ip ipsec profile\nadd dh-group=ecp384 name=a ppk=no\n", []int{2}},
+	} {
+		var got []int
+		for _, f := range ScanFile(c.file, ConfLanguage, []byte(c.body), set.ForLanguage(ConfLanguage)) {
+			if strings.HasSuffix(f.RuleID, "-ike-no-pq") {
+				got = append(got, f.Location.Line)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: lines %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// files of other products and settings that only look alike
+func TestDeviceRulesElsewhere(t *testing.T) {
+	set := builtinSet(t)
+	for name, body := range map[string]string{
+		"app.properties": "ssl.cert=/etc/certificates/a.pem\nkey-size=2048\n",
+		"arista.cfg":     "management ssh\n   key-exchange curve25519-sha256 ecdh-sha2-nistp521\n",
+		"jwks.json":      "{\n  \"keys\" : [ {\n    \"kty\" : \"RSA\",\n    \"key_ops\" : [ \"verify\" ],\n    \"n\" : \"abc\",\n    \"e\" : \"AQAB\"\n  } ]\n}\n",
+		"form.json":      "{\"fields\": [{\"name\": \"key_type\", \"defaultValue\": \"RSA\"},\n{\"name\": \"key_size\", \"defaultValue\": \"2048\"}]}",
+		"groups.xml":     "<ike-crypto-profiles>\n</ike-crypto-profiles>\n<ike-crypto-profile>d</ike-crypto-profile>\n<source-user>\n<member>group1</member>\n</source-user>\n<source>\n<member>group2</member>\n<member>group20</member>\n</source>\n",
+	} {
+		lang := LanguageOf(name)
+		if lang == "" {
+			lang = maybeByContent(name)
+		}
+		for _, f := range ScanFile(name, lang, []byte(body), set.ForLanguage(lang)) {
+			t.Errorf("%s: %s on line %d", name, f.RuleID, f.Location.Line)
+		}
+	}
+	//a path in quotes does not open a comment
+	bicep := "resource k 'Microsoft.KeyVault/vaults/keys@2024-11-01' = {\n  tags: {\n    scope: '/api/*'\n  }\n  properties: {\n    kty: 'RSA'\n  }\n}\n"
+	if fs := ScanFile("k.bicep", K8sLanguage, []byte(bicep), set.ForLanguage(K8sLanguage)); len(fs) != 1 {
+		t.Errorf("bicep: %d findings", len(fs))
+	}
+}
+
 // saved device configurations can be larger than a source file
 func TestBigDeviceConfig(t *testing.T) {
 	dir := t.TempDir()
-	body := "<config>\n<ike-crypto-profiles>\n<member>group2</member>\n</ike-crypto-profiles>\n<ike-crypto-profile>d</ike-crypto-profile>\n" + strings.Repeat("<a>b</a>\n", 400000) + "</config>\n"
+	body := "<config>\n<ike-crypto-profiles>\n<dh-group><member>group2</member></dh-group>\n</ike-crypto-profiles>\n<ike-crypto-profile>d</ike-crypto-profile>\n" + strings.Repeat("<a>b</a>\n", 400000) + "</config>\n"
 	if err := os.WriteFile(filepath.Join(dir, "fw.xml"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

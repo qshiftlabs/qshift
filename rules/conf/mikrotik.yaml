@@ -5,6 +5,7 @@ description: DES, 3DES, Blowfish or MD5 in the VPN settings of a MikroTik router
 match:
   requires_import:
     - 'ip ipsec'
+    - 'ip/ipsec'
   patterns:
     - '\benc-algorithms?=\"?([\w-]+,)*(des|3des|blowfish)\b'
     - '\b(hash-algorithm|auth-algorithms)=\"?([\w-]+,)*md5\b'
@@ -19,6 +20,7 @@ examples:
   file: router.rsc
   finds:
     - "/ip ipsec profile\nadd dh-group=ecp384 enc-algorithm=aes-256,3des name=p\n"
+    - "/ip/ipsec/profile add name=p enc-algorithm=3des\n"
     - "/ip ipsec proposal\nadd auth-algorithms=md5 name=p\n"
   skips:
     - "/ip ipsec profile\nadd dh-group=ecp384 enc-algorithm=aes-256,aes-128 name=3des\n"
@@ -29,6 +31,7 @@ description: Diffie-Hellman group of 1536 bits or less in the VPN settings of a 
 match:
   requires_import:
     - 'ip ipsec'
+    - 'ip/ipsec'
   patterns:
     - '\b(dh-group|pfs-group)=\"?([\w-]+,)*modp(768|1024|1536)\b'
 finding:
@@ -52,11 +55,10 @@ description: Classic key exchange only in the VPN settings of a MikroTik router 
 match:
   requires_import:
     - 'ip ipsec'
-  not_in_file:
-    - 'ppk=psk'
-    - 'ppk=qkd'
+    - 'ip/ipsec'
   patterns:
     - '\b(dh-group|pfs-group)=\"?([\w-]+,)*(modp(2048|3072|4096|6144|8192)|ecp(256|384|521)|x25519)\b'
+  tunnel: true
 finding:
   algorithm: classic IKE key exchange
   primitive: key-agreement
@@ -77,6 +79,7 @@ description: SHA-1 integrity in the VPN settings of a MikroTik router
 match:
   requires_import:
     - 'ip ipsec'
+    - 'ip/ipsec'
   patterns:
     - '\b(hash-algorithm|auth-algorithms|prf-algorithm)=\"?([\w-]+,)*sha1\b'
 finding:
@@ -99,6 +102,7 @@ description: 3DES for SSH on a MikroTik router
 match:
   requires_import:
     - 'ip ssh'
+    - 'ip/ssh'
   patterns:
     - '(^|\s)ciphers=\"?([\w-]+,)*3des-cbc\b'
 finding:
@@ -120,7 +124,10 @@ language: conf
 description: Certificate with an RSA or elliptic-curve key made on a MikroTik router
 match:
   requires_import:
-    - '/certificate'
+    - "\n/certificate\n"
+    - "\n/certificate\r"
+    - '/certificate add'
+    - '/certificate/add'
   patterns:
     - '(^|\s)key-size="?(1024|1536|2048|4096|8192|prime256v1|secp\d+r1)\b'
 finding:
@@ -138,3 +145,49 @@ examples:
     - "/certificate add name=c common-name=c key-size=prime256v1\n"
   skips:
     - "/ip ssh\nset host-key-size=4096\n"
+---
+id: conf-mikrotik-ovpn-weak
+language: conf
+description: Blowfish or MD5 for OpenVPN on a MikroTik router
+match:
+  requires_import:
+    - 'ovpn-server'
+    - 'ovpn-client'
+  patterns:
+    - '(^|\s)cipher=\"?([\w-]+,)*blowfish128\b'
+    - '(^|\s)auth=\"?([\w-]+,)*md5\b'
+finding:
+  algorithm: Blowfish/MD5
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use cipher=aes256-gcm with auth=sha512 on the OpenVPN server and its clients."
+examples:
+  file: router.rsc
+  finds:
+    - "/interface ovpn-server server\nset auth=sha1,md5 cipher=blowfish128,aes128-cbc enabled=yes\n"
+  skips:
+    - "/interface ovpn-server server\nset auth=sha512 cipher=aes256-gcm enabled=yes\n"
+---
+id: conf-mikrotik-snmp-weak
+language: conf
+description: MD5 or DES for SNMPv3 on a MikroTik router
+match:
+  requires_import:
+    - '/snmp'
+  patterns:
+    - '(^|\s)(authentication-protocol="?MD5|encryption-protocol="?DES)\b'
+finding:
+  algorithm: MD5/DES
+  primitive: mac
+  level: high
+  confidence: medium
+  cnsa2: "Weak today. SNMPv3 and NTP with MD5, and DES encryption, can be broken or forged. CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use authentication-protocol=SHA1 at least (the strongest RouterOS has) with encryption-protocol=AES, and limit SNMP to the management network."
+examples:
+  file: router.rsc
+  finds:
+    - "/snmp community\nadd authentication-protocol=MD5 encryption-protocol=DES name=m security=private\n"
+  skips:
+    - "/snmp community\nadd authentication-protocol=SHA1 encryption-protocol=AES name=m\n"

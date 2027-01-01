@@ -71,11 +71,10 @@ match:
     - 'ipsec-vpn'
     - 'ike {'
     - 'ipsec {'
-  not_in_file:
-    - 'ppk-profile'
   patterns:
     - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?(dh-group|keys)\s+group(1[4-9]|2[0-9]|3[12])(;|\s|$)'
     - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?proposal-set\s+(suiteb-gcm-(128|256)|prime-(128|256))(;|\s|$)'
+  tunnel: true
 finding:
   algorithm: classic IKE key exchange
   primitive: key-agreement
@@ -91,6 +90,7 @@ examples:
     - "security {\n    ike {\n        proposal P {\n            dh-group group19;\n            authentication-algorithm sha-256;\n            encryption-algorithm aes-256-cbc;\n        }\n    }\n}\n"
   skips:
     - "set security ike proposal P dh-group group20\nset security ike gateway G ppk-profile K\n"
+    - "security {\n ike {\n  proposal P {\n   dh-group group20;\n  }\n  policy Q {\n   proposals P;\n  }\n  gateway G {\n   ike-policy Q;\n   ppk-profile K;\n  }\n }\n}\n"
 ---
 id: conf-junos-ike-sha1
 language: conf
@@ -125,7 +125,8 @@ language: conf
 description: SSH key exchange with SHA-1 or a 1024-bit group on a Juniper device
 match:
   requires_import:
-    - 'ssh'
+    - 'ssh {'
+    - 'services ssh'
   patterns:
     - '^\s*(set\s+(\S+\s+)*ssh\s+)?key-exchange\s+(\[\s*)?([\w@.-]+\s+)*(dh-group1-sha1|dh-group14-sha1|group-exchange-sha1)(;|\s|$)'
 finding:
@@ -148,7 +149,8 @@ language: conf
 description: SSH key exchange list with classic methods only on a Juniper device
 match:
   requires_import:
-    - 'ssh'
+    - 'ssh {'
+    - 'services ssh'
   not_in_file:
     - 'mlkem768x25519'
     - 'sntrup761x25519'
@@ -174,7 +176,8 @@ language: conf
 description: Post-quantum hybrid SSH key exchange on a Juniper device (not the CNSA 2.0 parameter set)
 match:
   requires_import:
-    - 'ssh'
+    - 'ssh {'
+    - 'services ssh'
   patterns:
     - '^\s*(set\s+(\S+\s+)*ssh\s+)?key-exchange\s+(\[\s*)?([\w@.-]+\s+)*(mlkem768x25519-sha256|sntrup761x25519-sha512)(;|\s|$)'
 finding:
@@ -215,3 +218,55 @@ examples:
     - "set system services ssh protocol-version v1\n"
   skips:
     - "set system services ssh ciphers aes256-ctr\nset system services ssh protocol-version v2\n"
+---
+id: conf-junos-ssh-sha1
+language: conf
+description: SHA-1 MAC for SSH on a Juniper device
+match:
+  requires_import:
+    - 'services ssh'
+  patterns:
+    - '^\s*set\s+(\S+\s+)*ssh\s+macs\s+(\[\s*)?([\w@.-]+\s+)*"?hmac-sha1'
+finding:
+  algorithm: HMAC-SHA-1 (SSH)
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Below CNSA 2.0, which wants SHA-384 or stronger."
+  fix: "Use hmac-sha2-512-etm@openssh.com and hmac-sha2-256-etm@openssh.com."
+examples:
+  file: juniper.conf
+  finds:
+    - "set system services ssh macs hmac-sha1\n"
+  skips:
+    - "set system services ssh macs hmac-sha2-512\n"
+---
+id: conf-junos-mgmt-weak
+language: conf
+description: MD5 or DES for SNMPv3, NTP or stored passwords on a Juniper device
+match:
+  requires_import:
+    - 'snmp'
+    - 'ntp'
+    - 'login'
+  patterns:
+    - '^\s*(set\s+snmp\s+(\S+\s+)*)?(authentication-md5|privacy-(des|3des))(\s|;|$)'
+    - '^\s*(set\s+(\S+\s+)*ntp\s+)?authentication-key\s+\d+\s+type\s+md5(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*password\s+)?format\s+(md5|des)(;|\s|$)'
+finding:
+  algorithm: MD5/DES
+  primitive: mac
+  level: high
+  confidence: high
+  cnsa2: "Weak today. SNMPv3 and NTP with MD5, and DES encryption, can be broken or forged. CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use authentication-sha256 and privacy-aes128 or stronger for SNMPv3, type sha256 for NTP keys, and password format sha512."
+examples:
+  file: juniper.conf
+  finds:
+    - "set snmp v3 usm local-engine user u authentication-md5 authentication-password \"x\"\n"
+    - "snmp {\n  v3 {\n    privacy-des {\n      privacy-key \"x\";\n    }\n  }\n}\n"
+    - "set system ntp authentication-key 2 type md5\n"
+    - "set system login password format md5\n"
+  skips:
+    - "set snmp v3 usm local-engine user u authentication-sha256 authentication-password \"x\"\n"
+    - "set system ntp authentication-key 2 type sha256\n"

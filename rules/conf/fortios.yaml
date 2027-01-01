@@ -72,12 +72,9 @@ description: Classic key exchange only in the VPN settings of a Fortinet FortiGa
 match:
   requires_import:
     - 'config vpn ipsec'
-  not_in_file:
-    - 'set addke'
-    - 'set ppk require'
-    - 'set ppk allow'
   patterns:
     - '^\s*set\s+dhgrp\s+(\d+\s+)*(1[4-9]|2[0-9]|3[0-2])(\s|$)'
+  tunnel: true
 finding:
   algorithm: classic IKE key exchange
   primitive: key-agreement
@@ -89,6 +86,7 @@ examples:
   file: fortigate.conf
   finds:
     - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 20 21\n    next\nend\n"
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 20\n        set addke1 none\n    next\nend\n"
   skips:
     - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 21\n        set addke1 ml-kem-1024\n    next\nend\n"
     - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 20\n        set ppk require\n    next\nend\n"
@@ -165,7 +163,7 @@ match:
   requires_import:
     - 'config '
   patterns:
-    - '^\s*set\s+(ssl-min-proto-ver(sion)?|ssl-min-version|ssl-server-min-version)\s+(tls1-[01]|SSLv3|TLSv1|TLSv1-1|ssl-3\.0|tls-1\.[01])(\s|$)'
+    - '^\s*set\s+(ssl-min-proto-ver(sion)?|ssl-min-version|ssl-server-min-version|min-allowed-ssl-version)\s+(tls1-[01]|SSLv3|TLSv1|TLSv1-1|ssl-3\.0|tls-1\.[01])(\s|$)'
     - '^\s*set\s+admin-https-ssl-versions\s+(\S+\s+)*tlsv1-[01](\s|$)'
 finding:
   algorithm: TLS 1.0/1.1
@@ -208,13 +206,16 @@ examples:
 ---
 id: conf-fortios-weak-crypto
 language: conf
-description: Weak settings for administration of a Fortinet FortiGate (strong-crypto off, SSH version 1, or weak SSH algorithms)
+description: Weak settings for administration of a Fortinet FortiGate (strong-crypto off, SSH version 1, weak SSH algorithms, or a small DH group)
 match:
   requires_import:
     - 'config system'
+    - 'config firewall'
   patterns:
     - '^\s*set\s+strong-crypto\s+disable(\s|$)'
-    - '^\s*set\s+admin-ssh-v1\s+enable(\s|$)'
+    - '^\s*set\s+(admin-ssh-v1|ssh-hmac-md5|ssh-kex-sha1)\s+enable(\s|$)'
+    - '^\s*set\s+dh-params\s+(1024|1536)(\s|$)'
+    - '^\s*set\s+ssl-algorithm\s+low(\s|$)'
     - '^\s*set\s+ssh-enc-algo\s+(\S+\s+)*(3des-cbc|arcfour(128|256)?|blowfish-cbc|cast128-cbc)(\s|$)'
     - '^\s*set\s+ssh-mac-algo\s+(\S+\s+)*hmac-md5'
     - '^\s*set\s+ssh-kex-algo\s+(\S+\s+)*diffie-hellman-(group1|group14|group-exchange)-sha1(\s|$)'
@@ -230,6 +231,9 @@ examples:
   finds:
     - "config system global\n    set strong-crypto disable\nend\n"
     - "config system global\n    set admin-ssh-v1 enable\nend\n"
+    - "config system global\n    set ssh-kex-sha1 enable\nend\n"
+    - "config system global\n    set dh-params 1024\nend\n"
+    - "config firewall vip\n    edit \"v\"\n        set ssl-algorithm low\n    next\nend\n"
     - "config system ssh-config\n    set ssh-kex-algo curve25519-sha256@libssh.org diffie-hellman-group14-sha1\nend\n"
   skips:
     - "config system global\n    set strong-crypto enable\nend\n"
@@ -278,3 +282,26 @@ examples:
   file: fortigate.conf
   finds:
     - "config system ssh-config\n    set ssh-kex-algo mlkem768x25519-sha256\nend\n"
+---
+id: conf-fortios-snmp-weak
+language: conf
+description: MD5 or DES for SNMPv3 on a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config system snmp'
+  patterns:
+    - '^\s*set\s+auth-proto\s+md5(\s|$)'
+    - '^\s*set\s+priv-proto\s+des(\s|$)'
+finding:
+  algorithm: MD5/DES
+  primitive: mac
+  level: high
+  confidence: high
+  cnsa2: "Weak today. SNMPv3 and NTP with MD5, and DES encryption, can be broken or forged. CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use set auth-proto sha256 or stronger and set priv-proto aes256."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config system snmp user\n    edit \"u\"\n        set auth-proto md5\n        set priv-proto des\n    next\nend\n"
+  skips:
+    - "config system snmp user\n    edit \"u\"\n        set auth-proto sha256\n        set priv-proto aes256\n    next\nend\n"

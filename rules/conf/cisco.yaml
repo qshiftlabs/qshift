@@ -179,3 +179,26 @@ examples:
   file: router.cfg
   finds:
     - "crypto ikev2 proposal P\n pqc mlkem1024\n group 20\n"
+---
+id: conf-cisco-snmp-weak
+language: conf
+description: MD5 or DES for SNMPv3, or an MD5 key for NTP, on a Cisco device
+match:
+  patterns:
+    - '^\s*snmp-server\s+user\s+.*\s(auth\s+md5|priv\s+(des|3des))(\s|$)'
+    - '^\s*ntp\s+authentication-key\s+\d+\s+md5(\s|$)'
+finding:
+  algorithm: MD5/DES
+  primitive: mac
+  level: high
+  confidence: high
+  cnsa2: "Weak today. SNMPv3 and NTP with MD5, and DES encryption, can be broken or forged. CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use auth sha-2 256 or stronger and priv aes 256 for SNMPv3, and hmac-sha2-256 for NTP keys, where the release offers them."
+examples:
+  file: router.cfg
+  finds:
+    - "snmp-server user u g v3 auth md5 x priv des y\n"
+    - "ntp authentication-key 1 md5 x\n"
+  skips:
+    - "snmp-server user u g v3 auth sha x priv aes 256 y\n"
+    - "ntp authentication-key 1 hmac-sha2-256 x\n"

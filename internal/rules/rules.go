@@ -54,6 +54,9 @@ type Match struct {
 	// Setting marks a rule that reports a constant definition (TOKEN_DIGEST = "sha1"): it is left out
 	// when the file itself uses the constant, since the line that uses it is reported then.
 	Setting bool `yaml:"setting"`
+	// Tunnel marks a rule about the classic key exchange of a VPN tunnel: it is left out on the lines of a tunnel
+	// that also has a post-quantum method or preshared key, while the other tunnels of the file are reported.
+	Tunnel bool `yaml:"tunnel"`
 	// Library is a name the file must hold (an import), added to RequiresImport.
 	Library string `yaml:"library"`
 	// Calls are full call names (acme.keys.new_rsa, com.acme.Signer, acme::Signer::new): each becomes a

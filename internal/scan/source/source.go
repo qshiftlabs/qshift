@@ -289,7 +289,7 @@ func isCloudKey(content []byte) bool {
 }
 
 // panosMarks are elements of a PAN-OS configuration in XML
-var panosMarks = [][]byte{[]byte("<ike-crypto-profiles>"), []byte("<ipsec-crypto-profiles>"), []byte("<ssl-tls-service-profile>")}
+var panosMarks = [][]byte{[]byte("<ike-crypto-profiles>"), []byte("<ipsec-crypto-profiles>"), []byte("<ssl-tls-service-profile>"), []byte("<ssl-protocol-settings>")}
 
 // maybeByContent is the rule language a file can have by its lower-case name when only its content tells whether the
 // rules read it: CloudFormation templates and cloud key requests (.json, .template), PAN-OS configurations (.xml); "" for others
@@ -310,12 +310,7 @@ func knownContent(lang string, content []byte) bool {
 	if lang != ConfLanguage {
 		return isCFN(content) || isCloudKey(content)
 	}
-	for _, m := range panosMarks {
-		if bytes.Contains(content, m) {
-			return true
-		}
-	}
-	return false
+	return isPanosXML(content)
 }
 
 // dotnetConfig reports a .NET config file: Web.Release.config, MyApp.exe.config, MyLib.dll.config
@@ -582,6 +577,18 @@ func sizeLimit(f walk.File) int64 {
 	return maxFileBytes
 }
 
+// headOf is the start of a file that is too big to be read, enough to tell what it is
+func headOf(abs string) []byte {
+	f, err := os.Open(abs)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	head := make([]byte, maxFileBytes)
+	n, _ := io.ReadFull(f, head)
+	return Decode(head[:n])
+}
+
 // marker starts a suppression comment
 const marker = "qshift:ignore"
 
@@ -657,7 +664,17 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 		wanted = append(wanted, f)
 	}
 	//most .json and .xml files are nothing the rules read: only the ones that are count as scanned or get a warning
-	walk.ReadLimits(templates, sizeLimit, nil, func(f walk.File, content []byte) {
+	tooBig := func(rel string, err error) {
+		if opts.OnSkip == nil {
+			return
+		}
+		for _, f := range templates {
+			if f.Rel == rel && knownContent(maybeByContent(strings.ToLower(f.Entry.Name())), headOf(f.Path)) {
+				opts.OnSkip(rel, err)
+			}
+		}
+	}
+	walk.ReadLimits(templates, sizeLimit, tooBig, func(f walk.File, content []byte) {
 		if lang := maybeByContent(strings.ToLower(f.Entry.Name())); knownContent(lang, Decode(content)) {
 			byContent[f.Rel] = lang
 			wanted = append(wanted, f)
@@ -722,6 +739,11 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	var active, gated []*rules.Rule
 	imports := false
 	gate := content
+	//a PAN-OS configuration is read value by value, each with the elements around it
+	var leaves []xmlLeaf
+	if lang == ConfLanguage && isPanosXML(content) {
+		leaves = xmlLeaves(string(content))
+	}
 	if lang == "rust" {
 		if crates := rustAliasedCrates(content); crates != nil {
 			gate = append(content[:len(content):len(content)], crates...)
@@ -767,6 +789,20 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			text += b.String()
 		}
 	}
+	//the rules then see one value per line; fileLines and fileComments are the lines they come from
+	var fileLines []string
+	var fileComments []bool
+	if leaves != nil {
+		fileLines = SplitLines(content)
+		fileComments = commentLines(xmlComments, fileLines)
+		lines = make([]string, len(leaves))
+		for i, l := range leaves {
+			lines[i] = l.text()
+		}
+		comments = make([]bool, len(lines))
+		sizeLines = lines
+		text = strings.Join(lines, "\n")
+	}
 	lower := ""
 	for _, r := range gated {
 		if lower == "" && r.FoldsCase() {
@@ -789,6 +825,13 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	//function of each line, read on the first match
 	var names []string
 	routerFile := lang == ConfLanguage && strings.HasSuffix(strings.ToLower(rel), ".rsc")
+	var protected map[int]bool
+	for _, r := range active {
+		if r.Match.Tunnel {
+			protected = protectedLines(lines, comments, leaves)
+			break
+		}
+	}
 	for i, line := range lines {
 		if comments[i] {
 			continue
@@ -808,6 +851,9 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		}
 		for _, r := range active {
 			col, text, viaConst, via := -1, line, false, ""
+			if r.Match.Tunnel && protected[i] {
+				continue
+			}
 			switch {
 			case command != "":
 				//only matches that start on this line; the continued lines report their own
@@ -868,14 +914,21 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Snippet = Snippet(line)
 				f.Description += via
 			}
+			if lang == ShellLanguage {
+				f.Snippet = Snippet(hideOptions(text))
+			}
 			if kind == model.KindConfig {
-				shown := hideSecrets(lines, i, text, routerFile)
-				at := col
-				if len(shown) != len(text) {
-					//the match moved with the values taken out
-					at = max(r.MatchLine(shown), 0)
+				if routerFile {
+					f.Snippet = Snippet(hideSecrets(lines, i, text, true))
+				} else {
+					shown, at := text, col
+					if leaves != nil {
+						shown, at = fileLines[leaves[i].line], leaves[i].col
+						f.Location.Line, f.Location.Column = leaves[i].line+1, at+1
+					}
+					shown, at = hideSecretsAt(window(shown, at))
+					f.Snippet = Snippet(around(rel, shown, at))
 				}
-				f.Snippet = Snippet(around(rel, shown, at))
 			}
 			switch {
 			case command != "":
@@ -903,7 +956,11 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Level = lvl
 				f.Description += " (" + note + ")"
 			}
-			if reason, ok := suppression(lines, comments, i, r.ID); ok {
+			reason, ok := suppression(lines, comments, i, r.ID)
+			if leaves != nil {
+				reason, ok = suppression(fileLines, fileComments, leaves[i].line, r.ID)
+			}
+			if ok {
 				f.Suppressed = true
 				f.SuppressReason = reason
 			}
@@ -931,55 +988,6 @@ func wrappedValue(lines []string, i int) string {
 		t = t[:len(t)-1] + strings.TrimSpace(lines[j])
 	}
 	return t
-}
-
-// Passwords and keys on a line of a config file, which can also hold the setting a finding is about: they must not
-// reach a report. The name stays, the value becomes ***.
-var (
-	//<phash>x</phash>, and the <key> of a PAN-OS preshared key
-	secretElement = regexp.MustCompile(`(?i)(<([\w-]*(?:secret|password|passwd|passphrase|phash|token|private-key|shared-key)|key)>)[^<]+`)
-	//secret=x, "password": "x", validationKey="x"
-	secretPair = regexp.MustCompile(`(?i)([\w.-]*(?:secret|password|passwd|passphrase|phash|api_?key|token|private[_-]?key|shared[_-]?key|validationkey|decryptionkey)\\?["']?\s*[:=]\s*)` + secretValue)
-	//passphrase x, preshared-key x, pre-shared-key ascii-text "x", pre-shared-key key x
-	secretWord = regexp.MustCompile(`(?i)((?:^|[\s{;])(?:pre-?shared-key(?:-encrypted)?|ppk-secret|psksecret|passphrase|encrypted-password|phash)\s+(?:(?:ascii-text|hexadecimal|key|ENC)\s+)?)` + secretValue)
-	//secretTail is a RouterOS line that breaks inside such a value
-	secretTail = regexp.MustCompile(`(?i)(?:secret|password|passphrase|key)=(?:"[^"]*|[^\s"]*)\\$`)
-)
-
-// secretValue is a value in quotes, in RouterOS brackets, or up to the next space
-const secretValue = `(?:\\?"(?:[^"\\]|\\.)*"?|'[^']*'?|\([^)]*\)?|[^\s"'(,;}]+)`
-
-// hideSecrets is the text of line i without the values of secrets, in RouterOS files also of one that began on the line before
-func hideSecrets(lines []string, i int, text string, routerFile bool) string {
-	if routerFile && i > 0 && secretTail.MatchString(strings.TrimRight(lines[i-1], " \t\r")) {
-		rest := strings.TrimSpace(text)
-		if sp := strings.IndexAny(rest, " \t"); sp >= 0 {
-			text = "***" + rest[sp:]
-		}
-	}
-	text = secretElement.ReplaceAllString(text, "$1***")
-	text = secretPair.ReplaceAllString(text, "$1***")
-	return secretWord.ReplaceAllString(text, "$1***")
-}
-
-// longLineStart is how much of a one-line file is shown before the match
-const longLineStart = 40
-
-// around cuts a long line of a one-line JSON or XML file to the part that starts shortly before the match
-func around(rel, line string, col int) string {
-	switch strings.ToLower(path.Ext(rel)) {
-	case ".json", ".xml", ".template":
-	default:
-		return line
-	}
-	if col <= maxSnippetChars/2 || len(line) <= maxSnippetChars {
-		return line
-	}
-	start := col - longLineStart
-	for start > 0 && !utf8.RuneStart(line[start]) {
-		start--
-	}
-	return "..." + line[start:]
 }
 
 // maxContinued bounds how many continued lines make one shell command
@@ -1097,7 +1105,7 @@ func commentLines(lang string, lines []string) []bool {
 		default:
 			out[i] = isCommentLine(lang, line)
 			if blocks && !out[i] {
-				inBlock = opensBlock(t)
+				inBlock = opensBlock(t) && (lang != bicepComments || strings.Count(t[:strings.LastIndex(t, "/*")], "'")%2 == 0)
 			}
 		}
 	}
