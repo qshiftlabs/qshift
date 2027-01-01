@@ -67,7 +67,7 @@ func FuzzCodeFiles(f *testing.F) {
 		n := names[int(name)%len(names)]
 		lang := LanguageOf(n)
 		lines := SplitLines([]byte(body))
-		_, code := splitComments(commentKey(n, lang), lines)
+		_, code, _ := splitComments(commentKey(n, lang), lines)
 		for i, c := range code {
 			if len(c) > len(lines[i]) {
 				t.Fatalf("%s: line %d got longer", n, i+1)

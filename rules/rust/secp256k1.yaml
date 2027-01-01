@@ -11,6 +11,8 @@ match:
     - '\.sign_(ecdsa|schnorr)(_recoverable|_with_aux_rand|_no_aux_rand|_low_r)?\s*\('
   not_patterns:
     - '^\s*use\s'
+    #other curves, see rustcrypto.yaml
+    - '\b(p224|p256|p384|p521|k256|x25519_dalek|ed25519_dalek)::(SecretKey|PublicKey)::'
 finding:
   algorithm: ECDSA/Schnorr secp256k1
   primitive: signature

@@ -94,6 +94,8 @@ type panosTunnels struct {
 	//lines with the groups of a profile, and whether it has a post-quantum method itself
 	ike, ipsec map[string]*panosProfile
 	gateways   map[string]*panosGateway
+	//the templates of a stack, when the file names them
+	templates map[string]bool
 }
 
 type panosProfile struct {
@@ -104,11 +106,16 @@ type panosProfile struct {
 type panosGateway struct {
 	profile string
 	ppk     bool
+	//the profile, in another template, has a method of its own
+	safe bool
 }
 
 // panosTemplate is the Panorama template a line belongs to: each has profiles and gateways of its own, often with the
 // same names
 var panosTemplate = regexp.MustCompile(`\s(template(?:-stack)?\s+(?:"[^"]*"|\S+))\s`)
+
+// panosStack is the list of templates a stack is made of
+var panosStack = regexp.MustCompile(`^\s*set\s+template-stack\s+(?:"[^"]*"|\S+)\s+templates\s+(.+?)\s*$`)
 
 func templateOf(all map[string]*panosTunnels, name string) *panosTunnels {
 	if all[name] == nil {
@@ -119,6 +126,22 @@ func templateOf(all map[string]*panosTunnels, name string) *panosTunnels {
 
 func protectedIn(all map[string]*panosTunnels) map[int]bool {
 	out := map[int]bool{}
+	//a gateway of a template stack can use a profile of one of its templates
+	for name, t := range all {
+		for gw, g := range t.gateways {
+			if g.profile == "" || t.ike[g.profile] != nil {
+				continue
+			}
+			pq, found := true, false
+			for other, o := range all {
+				if p := o.ike[g.profile]; other != name && p != nil && (len(t.templates) == 0 || t.templates[other]) {
+					o.gateways[name+" "+gw] = g
+					found, pq = true, pq && p.pq
+				}
+			}
+			g.safe = found && pq
+		}
+	}
 	for _, t := range all {
 		for i := range t.protected() {
 			out[i] = true
@@ -128,7 +151,7 @@ func protectedIn(all map[string]*panosTunnels) map[int]bool {
 }
 
 func newPanosTunnels() *panosTunnels {
-	return &panosTunnels{map[string]*panosProfile{}, map[string]*panosProfile{}, map[string]*panosGateway{}}
+	return &panosTunnels{map[string]*panosProfile{}, map[string]*panosProfile{}, map[string]*panosGateway{}, map[string]bool{}}
 }
 
 func profileOf(m map[string]*panosProfile, name string) *panosProfile {
@@ -156,7 +179,7 @@ func (t *panosTunnels) protected() map[int]bool {
 	}
 	all := len(t.gateways) > 0
 	for _, g := range t.gateways {
-		all = all && (g.ppk || t.ike[g.profile] != nil && t.ike[g.profile].pq)
+		all = all && (g.ppk || g.safe || t.ike[g.profile] != nil && t.ike[g.profile].pq)
 	}
 	for name, p := range t.ike {
 		used, ppk := false, true
@@ -197,6 +220,11 @@ func panosSet(lines []string, comments []bool) map[string]*panosTunnels {
 			name = m[1]
 		}
 		t := templateOf(all, name)
+		if m := panosStack.FindStringSubmatch(l); m != nil {
+			for _, w := range strings.Fields(strings.Trim(m[1], "[] ")) {
+				t.templates["template "+w] = true
+			}
+		}
 		if m := panosSetProfile.FindStringSubmatch(l); m != nil {
 			p := profileOf(t.ike, m[2])
 			if m[1] == "ipsec" {
@@ -220,6 +248,9 @@ func panosXML(leaves []xmlLeaf) map[string]*panosTunnels {
 	all := map[string]*panosTunnels{}
 	for i, l := range leaves {
 		t := templateOf(all, l.template)
+		if strings.HasPrefix(l.template, "template-stack ") && l.has("templates") {
+			t.templates["template entry="+l.value] = true
+		}
 		if name, ok := l.entry("ike-crypto-profiles"); ok {
 			p := profileOf(t.ike, name)
 			p.lines = append(p.lines, i)
@@ -298,7 +329,7 @@ func isPanosXML(content []byte) bool {
 func xmlTemplate(stack []string) string {
 	for k := 0; k+1 < len(stack); k++ {
 		if (stack[k] == "template" || stack[k] == "template-stack") && strings.HasPrefix(stack[k+1], "entry=") {
-			return stack[k+1]
+			return stack[k] + " " + stack[k+1]
 		}
 	}
 	return ""
@@ -356,7 +387,8 @@ func xmlLeaves(content string) []xmlLeaf {
 }
 
 var (
-	junosNote = regexp.MustCompile(`/\*.*?\*/`)
+	//a note, or a quoted text that can hold the same signs
+	junosNote = regexp.MustCompile(`"[^"]*"|/\*.*?(?:\*/|$)`)
 	//the other lines of a configuration in set form
 	junosVerb = regexp.MustCompile(`^(?:delete|deactivate|activate|annotate|insert|rename|protect|unprotect|replace)$`)
 	junosWord = regexp.MustCompile(`"[^"]*"|[{};\[\]]|[^\s{};\[\]"]+`)
@@ -379,10 +411,13 @@ func junosStatements(lines []string, comments []bool) (stmts [][]string, at []in
 			}
 			inNote, l = false, l[k+2:]
 		}
-		l = junosNote.ReplaceAllString(l, " ")
-		if k := strings.Index(l, "/*"); k >= 0 {
-			inNote, l = true, l[:k]
-		}
+		l = junosNote.ReplaceAllStringFunc(l, func(m string) string {
+			if m[0] == '"' {
+				return m
+			}
+			inNote = len(m) < 4 || !strings.HasSuffix(m, "*/")
+			return " "
+		})
 		words := junosWord.FindAllString(l, -1)
 		if len(words) > 0 && words[0] == "set" && len(stack) == 0 && len(cur) == 0 {
 			stmts, at = append(stmts, words[1:]), append(at, i)
@@ -503,7 +538,7 @@ func junosProtected(lines []string, comments []bool) map[int]bool {
 }
 
 var (
-	ciscoPQ      = regexp.MustCompile(`(?i)\bpqc\s+mlkem|\bml-?kem|\badditional-key-exchange\b`)
+	ciscoPQ      = regexp.MustCompile(`(?i)\bpqc\s+mlkem|\bml-?kem|\bkey-exchange-method\s+(?:\S+\s+)*?(?:3[567])\b`)
 	ciscoPeer    = regexp.MustCompile(`^\s+peer\s+\S`)
 	ciscoPeerPPK = regexp.MustCompile(`^\s+ppk\s+(manual|dynamic)\b`)
 )

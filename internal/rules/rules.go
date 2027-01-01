@@ -63,6 +63,8 @@ type Match struct {
 	// section (an INI block), yaml (a key and what is below it) or object (the JSON object around it).
 	NotInScope []string `yaml:"not_in_scope"`
 	Scope      string   `yaml:"scope"`
+	// NotInDocument is NotInFile for one document of a YAML file with several.
+	NotInDocument []string `yaml:"not_in_document"`
 	// Library is a name the file must hold (an import), added to RequiresImport.
 	Library string `yaml:"library"`
 	// Calls are full call names (acme.keys.new_rsa, com.acme.Signer, acme::Signer::new): each becomes a
@@ -320,11 +322,6 @@ func (r *Rule) Gate(content []byte) bool {
 			return false
 		}
 	}
-	return r.GateImports(content)
-}
-
-// GateImports is Gate without the NotInFile strings.
-func (r *Rule) GateImports(content []byte) bool {
 	if len(r.Match.RequiresImport) == 0 {
 		return true
 	}
@@ -342,7 +339,15 @@ func (r *Rule) GateImports(content []byte) bool {
 
 // ScopeCancelled reports whether the setting a match belongs to holds one of the NotInScope strings.
 func (r *Rule) ScopeCancelled(scope string) bool {
+	//the keys of an INI file have no case
+	fold := r.Match.Scope == "section"
+	if fold {
+		scope = strings.ToLower(scope)
+	}
 	for _, s := range r.Match.NotInScope {
+		if fold {
+			s = strings.ToLower(s)
+		}
 		if strings.Contains(scope, s) {
 			return true
 		}
@@ -351,7 +356,11 @@ func (r *Rule) ScopeCancelled(scope string) bool {
 }
 
 // MatchLine returns the 0-based byte offset of the first pattern match, or -1.
-func (r *Rule) MatchLine(line string) int {
+func (r *Rule) MatchLine(line string) int { return r.MatchCode(line, line) }
+
+// MatchCode is MatchLine with the NotPatterns tested on code, the line without its comments: a plan in a comment
+// (//TODO: X25519MLKEM768) is no setting. The patterns see the whole line, so a comment told wrong hides nothing.
+func (r *Rule) MatchCode(line, code string) int {
 	//the words every match holds, checked first: far cheaper than the patterns
 	if r.hasNeedles {
 		lower := ""
@@ -390,7 +399,7 @@ func (r *Rule) MatchLine(line string) int {
 		}
 	}
 	for _, re := range r.notPatterns {
-		if re.MatchString(line) {
+		if re.MatchString(code) {
 			return -1
 		}
 	}

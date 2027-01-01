@@ -3,6 +3,7 @@ package source
 import (
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/qshiftlabs/qshift/internal/model"
@@ -17,7 +18,6 @@ const maxScope = 200
 //
 //	section  the [Peer] block of an INI file, up to the next [
 //	yaml     a key with its list or the lines indented below it
-//	receiver the lines that use the variable a new object is put in
 //	object   the innermost {...} of a JSON file around the match
 func scopeText(kind string, lines []string, i, col int) string {
 	switch kind {
@@ -27,8 +27,6 @@ func scopeText(kind string, lines []string, i, col int) string {
 			end++
 		}
 		return withoutComments(lines[i:end])
-	case "receiver":
-		return receiverLines(lines, i)
 	case "yaml":
 		//an item of a list belongs with its key and the other items
 		if t := strings.TrimSpace(lines[i]); strings.HasPrefix(t, "- ") && !strings.Contains(t, ":") {
@@ -59,14 +57,32 @@ func scopeText(kind string, lines []string, i, col int) string {
 	return strings.Join(lines, "\n")
 }
 
-// scopedMatch is the place of the first match on the text of line i whose own setting does not cancel it, or -1. A
-// JSON file on one line has many.
-func scopedMatch(r *rules.Rule, lines []string, text string, i, col int) int {
+// scopes answers questions about the surroundings of a match, each worked out once per file
+type scopes struct {
+	lines     []string
+	receivers map[string]string
+	//lines each name is on, and the whole text
+	words map[string][]int
+	whole string
+	//first line of the document each line is in, and the rules with a word of theirs in it
+	docOf []int
+	inDoc map[string]bool
+}
+
+// match is the place of the first match on the text of line i whose own setting does not cancel it, or -1. A JSON
+// file on one line has many.
+func (sc *scopes) match(r *rules.Rule, text string, i, col int) int {
 	for n := 0; n < maxScope; n++ {
-		if !r.ScopeCancelled(scopeText(r.Match.Scope, lines, i, col)) {
+		scope := ""
+		if r.Match.Scope == "receiver" {
+			scope = sc.receiver(i)
+		} else {
+			scope = scopeText(r.Match.Scope, sc.lines, i, col)
+		}
+		if !r.ScopeCancelled(scope) {
 			return col
 		}
-		if r.Match.Scope != "object" || text != lines[i] || col+1 >= len(text) {
+		if r.Match.Scope != "object" || col+1 >= len(text) {
 			return -1
 		}
 		next := r.MatchLine(text[col+1:])
@@ -80,32 +96,76 @@ func scopedMatch(r *rules.Rule, lines []string, text string, i, col int) int {
 
 var receiverName = regexp.MustCompile(`([A-Za-z_]\w*)\s*=\s*new\b`)
 
-// receiverLines gives the line and every line that uses the variable it sets; the whole file when it sets none
-func receiverLines(lines []string, i int) string {
-	m := receiverName.FindStringSubmatch(lines[i])
-	if m == nil {
-		return strings.Join(lines, "\n")
+// receiver gives the lines that use the variable line i puts a new object in; the whole file when it sets none or
+// hands it to another method, which can do the rest
+func (sc *scopes) receiver(i int) string {
+	name := ""
+	if m := receiverName.FindStringSubmatch(sc.lines[i]); m != nil {
+		name = m[1]
 	}
-	use := regexp.MustCompile(`\b` + regexp.QuoteMeta(m[1]) + `\b`)
-	var b strings.Builder
-	for _, l := range lines {
-		if use.MatchString(l) {
-			b.WriteString(l + "\n")
+	if t, ok := sc.receivers[name]; ok {
+		return t
+	}
+	text := ""
+	handed := name == ""
+	if name != "" {
+		if sc.words == nil {
+			sc.words = map[string][]int{}
+			for k, l := range sc.lines {
+				for _, w := range identRe.FindAllString(l, -1) {
+					if at := sc.words[w]; len(at) == 0 || at[len(at)-1] != k {
+						sc.words[w] = append(at, k)
+					}
+				}
+			}
 		}
+		//setup(e): a method of this class can do the rest, new Properties(e) cannot
+		passed := regexp.MustCompile(`(?:^|[;{}])\s*(?:this\.)?[a-z]\w*\((?:[^()]*,)?\s*` + name + `\s*[,)]`)
+		var b strings.Builder
+		for _, k := range sc.words[name] {
+			b.WriteString(sc.lines[k] + "\n")
+			handed = handed || passed.MatchString(sc.lines[k])
+		}
+		text = b.String()
 	}
-	return b.String()
+	if handed {
+		if sc.whole == "" {
+			sc.whole = strings.Join(sc.lines, "\n")
+		}
+		text = sc.whole
+	}
+	if sc.receivers == nil {
+		sc.receivers = map[string]string{}
+	}
+	sc.receivers[name] = text
+	return text
 }
 
-// yamlDocument is the document of a manifest that line i is in
-func yamlDocument(lines []string, i int) string {
-	from, to := i, i+1
-	for from > 0 && !strings.HasPrefix(lines[from], "---") {
-		from--
+// inDocument reports whether the YAML document of line i holds one of the NotInDocument strings of the rule
+func (sc *scopes) inDocument(r *rules.Rule, i int) bool {
+	if sc.docOf == nil {
+		sc.docOf = make([]int, len(sc.lines))
+		sc.inDoc = map[string]bool{}
+		start := 0
+		for k, l := range sc.lines {
+			if strings.HasPrefix(l, "---") {
+				start = k
+			}
+			sc.docOf[k] = start
+		}
 	}
-	for to < len(lines) && !strings.HasPrefix(lines[to], "---") {
-		to++
+	key := r.ID + " " + strconv.Itoa(sc.docOf[i])
+	if in, ok := sc.inDoc[key]; ok {
+		return in
 	}
-	return strings.Join(lines[from:to], "\n")
+	in := false
+	for k := sc.docOf[i]; k < len(sc.lines) && sc.docOf[k] == sc.docOf[i]; k++ {
+		for _, w := range r.Match.NotInDocument {
+			in = in || strings.Contains(sc.lines[k], w)
+		}
+	}
+	sc.inDoc[key] = in
+	return in
 }
 
 // configMapFile is a server configuration kept as text in a manifest: nginx.conf: |
@@ -160,7 +220,11 @@ func withoutComments(lines []string) string {
 	return b.String()
 }
 
-// objectAround joins the lines around the match and cuts out the object it is in, without the objects inside it
+// maxObject is how far before and after a match its JSON object is looked for
+const maxObject = 1 << 16
+
+// objectAround joins the lines around the match and cuts out the object it is in, without the objects inside it and
+// without blanks outside strings
 func objectAround(lines []string, i, col int) string {
 	first := max(i-maxScope, 0)
 	at := min(max(col, 0), len(lines[i]))
@@ -172,35 +236,66 @@ func objectAround(lines []string, i, col int) string {
 	if at < len(text) && text[at] == '{' {
 		at++
 	}
-	depth, from := 0, 0
-	for k := min(at, len(text)) - 1; k >= 0; k-- {
-		if text[k] == '}' {
-			depth++
-		} else if text[k] == '{' {
-			if depth == 0 {
-				from = k + 1
-				break
+	if at > maxObject {
+		from := at - maxObject
+		if k := strings.Index(text[from:at], `{"`); k >= 0 {
+			from += k
+		}
+		text, at = text[from:], at-from
+	}
+	text = text[:min(len(text), at+maxObject)]
+	//the objects open at the match, by the place behind their bracket
+	var open []int
+	k := 0
+	for ; k < at; k++ {
+		switch text[k] {
+		case '"':
+			k = jsonStringEnd(text, k)
+		case '{':
+			open = append(open, k+1)
+		case '}':
+			if len(open) > 0 {
+				open = open[:len(open)-1]
 			}
-			depth--
 		}
 	}
+	from := 0
+	if len(open) > 0 {
+		from = open[len(open)-1]
+	}
 	var b strings.Builder
-	depth = 0
-	for k := from; k < len(text); k++ {
-		switch text[k] {
-		case '{':
+	depth := 0
+	for k = from; k < len(text); k++ {
+		switch c := text[k]; {
+		case c == '"':
+			end := jsonStringEnd(text, k)
+			if depth == 0 {
+				b.WriteString(text[k:min(end+1, len(text))])
+			}
+			k = end
+		case c == '{':
 			depth++
-			continue
-		case '}':
+		case c == '}':
 			if depth == 0 {
 				return b.String()
 			}
 			depth--
-			continue
-		}
-		if depth == 0 {
-			b.WriteByte(text[k])
+		case depth == 0 && c != ' ' && c != '\t' && c != '\r':
+			b.WriteByte(c)
 		}
 	}
 	return b.String()
+}
+
+// jsonStringEnd is the place of the quote that closes the string at k; a string ends with its line
+func jsonStringEnd(text string, k int) int {
+	for j := k + 1; j < len(text); j++ {
+		switch text[j] {
+		case '\\':
+			j++
+		case '"', '\n':
+			return j
+		}
+	}
+	return len(text)
 }

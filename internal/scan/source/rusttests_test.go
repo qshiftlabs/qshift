@@ -130,3 +130,19 @@ func TestRustCfgTestField(t *testing.T) {
 		}
 	}
 }
+
+func TestIsRustCfgTest(t *testing.T) {
+	for l, want := range map[string]bool{
+		"#[cfg(test)]": true, "#[cfg(all(test, unix))]": true, "#[cfg(any(test, fuzzing))]": true, "#[cfg(any(test, feature = \"testutils\"))]": true,
+		"#[cfg(any(test, ldk_bench))]": true, "#[cfg(any(test, feature = \"_test_utils\", all(ldk_test_vectors, feature = \"grind_signatures\")))]": true,
+		"#[cfg(any(test, feature = \"attestation\"))]": false, "#[cfg(any(test, feature = \"legacy\"))]": false, "#[cfg(any(test, unix))]": false,
+	} {
+		if isRustCfgTest(l) != want {
+			t.Errorf("%s: want %v", l, want)
+		}
+	}
+	body := "#[cfg(test)]\nfn t<\n    T: A,\n    U: B,\n>(a: T) where T: A, U: B {\n    RsaPrivateKey::new(&mut rng, 2048);\n}\nfn k() {}\n"
+	if in := rustTestLines(SplitLines([]byte(body))); !in[5] || in[7] {
+		t.Errorf("got %v", in)
+	}
+}

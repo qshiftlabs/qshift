@@ -756,41 +756,43 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	if lang == "python" {
 		gate = append(content[:len(content):len(content)], pyImportLists(content)...)
 	}
-	//a manifest can hold several documents: what one of them is says nothing about the others
-	docs := lang == K8sLanguage && bytes.Contains(content, []byte("\n---"))
 	for _, r := range rs {
-		if r.Gate(gate) || docs && len(r.Match.NotInFile) > 0 && r.GateImports(gate) {
+		if r.Gate(gate) {
 			gated = append(gated, r)
 			imports = imports || len(r.Match.RequiresImport) > 0
 		}
 	}
 	text := string(content)
-	//raw are the lines as written, for snippets and qshift:ignore; the rules see lines, without comments
-	var raw, lines, consts, sizeLines []string
+	//code are the lines without comments: what cancels a match is looked for there; see: what the patterns read
+	var lines, code, see, consts, sizeLines []string
 	var comments, usedConsts []bool
 	var calls map[int][]variant
 	//constants and parameters are only followed in files that import a crypto API
 	if imports && constLangs[lang] {
-		raw = SplitLines(content)
-		comments, lines = splitComments(commentKey(rel, lang), raw)
+		lines = SplitLines(content)
+		comments, code, see = splitComments(commentKey(rel, lang), lines)
 		//key sizes are read from the lines with the constants put in, and parameters followed there
-		sizeLines = lines
+		sizeLines = see
 		var used map[int]bool
 		var more map[int][]string
-		if consts, used, more = withConstants(lang, lines, comments); consts != nil {
+		if consts, used, more = withConstants(lang, see, comments); consts != nil {
 			//rules are picked on the text with the constants put in as well
 			text += "\n" + strings.Join(consts, "\n")
 			sizeLines = make([]string, len(lines))
 			usedConsts = make([]bool, len(lines))
 			for i := range lines {
-				sizeLines[i] = lines[i]
+				sizeLines[i] = see[i]
 				if consts[i] != "" {
 					sizeLines[i] = consts[i]
 				}
 				usedConsts[i] = used[i]
 			}
 		}
-		calls = withParams(lang, sizeLines, comments)
+		bare := make([]string, len(lines))
+		for i := range lines {
+			bare[i] = withoutTail(sizeLines[i], see[i], code[i])
+		}
+		calls = withParams(lang, sizeLines, bare, comments)
 		for i, texts := range more {
 			if calls == nil {
 				calls = map[int][]variant{}
@@ -819,10 +821,28 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		for i, l := range leaves {
 			lines[i] = l.text()
 		}
-		raw = lines
+		code, see = lines, lines
 		comments = make([]bool, len(lines))
-		sizeLines = lines
+		sizeLines = see
 		text = strings.Join(lines, "\n")
+	}
+	if lines == nil && len(gated) > 0 {
+		lines = SplitLines(content)
+		comments, code, see = splitComments(commentKey(rel, lang), lines)
+		sizeLines = see
+	}
+	//a call or setting that goes on over the next line; rules are picked on that text too
+	routerFile := lang == ConfLanguage && strings.HasSuffix(strings.ToLower(rel), ".rsc")
+	var joined map[int]string
+	if leaves == nil {
+		joined = joinedLines(lang, routerFile, see, code, comments)
+	}
+	if len(joined) > 0 {
+		var b strings.Builder
+		for _, t := range joined {
+			b.WriteString("\n" + t)
+		}
+		text += b.String()
 	}
 	lower := ""
 	for _, r := range gated {
@@ -836,20 +856,14 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	if len(active) == 0 {
 		return nil
 	}
-	if lines == nil {
-		raw = SplitLines(content)
-		comments, lines = splitComments(commentKey(rel, lang), raw)
-		sizeLines = lines
-	}
-
+	sc := &scopes{lines: code}
 	var out []model.Finding
 	//function of each line, read on the first match
 	var names []string
-	routerFile := lang == ConfLanguage && strings.HasSuffix(strings.ToLower(rel), ".rsc")
 	var protected map[int]bool
 	for _, r := range active {
 		if r.Match.Tunnel {
-			protected = protectedLines(lines, comments, leaves)
+			protected = protectedLines(code, comments, leaves)
 			break
 		}
 	}
@@ -857,51 +871,40 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		if comments[i] {
 			continue
 		}
-		//a call whose arguments start on the next line: Cipher.getInstance(\n "DES/CBC/...")
-		joined := ""
-		if t := strings.TrimRight(line, " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
-			joined = t + strings.TrimSpace(lines[i+1])
-		} else if kindOfCode := lang != ConfLanguage && lang != K8sLanguage && lang != ShellLanguage; kindOfCode {
-			joined = joinedChain(lines, comments, i)
-		}
-		if routerFile {
-			joined = wrappedValue(lines, i)
-		} else if lang == ConfLanguage && leaves == nil {
-			joined = joinedDirective(lines, comments, i)
-		}
 		//a shell or PowerShell command continued with \ or a backtick is matched as one line
-		command := ""
+		command, commandCode := "", ""
 		if lang == ShellLanguage {
-			command = continuedCommand(lines, comments, i, isDockerfile(rel))
+			command = continuedCommand(see, comments, i, isDockerfile(rel))
+			commandCode = continuedCommand(code, comments, i, isDockerfile(rel))
 		}
 		for _, r := range active {
-			col, text, viaConst, via := -1, line, false, ""
+			col, text, viaConst, via := -1, see[i], false, ""
 			if r.Match.Tunnel && protected[i] {
 				continue
 			}
 			switch {
 			case command != "":
 				//only matches that start on this line; the continued lines report their own
-				if c := shellMatch(r, command); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
+				if c := shellMatch(r, command, commandCode); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
 					col, text = c, command
 				}
 			case lang == ShellLanguage:
-				col = shellMatch(r, line)
+				col = shellMatch(r, see[i], code[i])
 			default:
-				col = r.MatchLine(line)
-				if col < 0 && joined != "" {
-					if c := r.MatchLine(joined); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
-						col, text = c, joined
+				col = r.MatchCode(see[i], code[i])
+				if t := joined[i]; col < 0 && t != "" {
+					if c := r.MatchLine(t); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
+						col, text = c, t
 					}
 				}
 				if col < 0 && consts != nil && consts[i] != "" {
-					if c := r.MatchLine(consts[i]); c >= 0 {
+					if c := matchVariant(r, consts[i], code[i], see[i]); c >= 0 {
 						col, text, viaConst = min(c, max(len(line)-1, 0)), consts[i], true
 					}
 				}
 				if col < 0 {
 					for _, v := range calls[i] {
-						if c := r.MatchLine(v.text); c >= 0 {
+						if c := matchVariant(r, v.text, code[i], see[i]); c >= 0 {
 							col, text, via = indentOf(line), v.text, v.note
 							break
 						}
@@ -911,16 +914,21 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			if col < 0 || (r.Match.Setting && usedConsts != nil && usedConsts[i]) {
 				continue
 			}
-			if docs && len(r.Match.NotInFile) > 0 && !r.Gate([]byte(yamlDocument(lines, i))) {
+			if len(r.Match.NotInDocument) > 0 && sc.inDocument(r, i) {
 				continue
 			}
 			if len(r.Match.NotInScope) > 0 && leaves == nil {
-				if col = scopedMatch(r, lines, text, i, col); col < 0 {
+				if col = sc.match(r, text, i, col); col < 0 {
 					continue
 				}
 			}
-			if r.Match.Block && r.BlockCancelled(block(lines, i)) {
+			if r.Match.Block && r.BlockCancelled(block(code, i)) {
 				continue
+			}
+			//a word in a comment does not lower a finding; the report shows the line as it is in the file
+			bare := withoutTail(text, see[i], code[i])
+			if text == see[i] {
+				bare, text = code[i], line
 			}
 			kind := model.KindSource
 			if lang == ConfLanguage || lang == K8sLanguage {
@@ -930,7 +938,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				RuleID:      r.ID,
 				Kind:        kind,
 				Location:    model.Location{Path: rel, Line: i + 1, Column: col + 1},
-				Algorithm:   narrowAlgorithm(r.Finding.Algorithm, text),
+				Algorithm:   narrowAlgorithm(r.Finding.Algorithm, bare),
 				Primitive:   r.Finding.Primitive,
 				Level:       r.Level(),
 				Confidence:  r.Finding.Confidence,
@@ -941,28 +949,22 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				Via:         r.Finding.Via,
 				Snippet:     Snippet(text),
 			}
-			//the line as it is in the file, with its comment
-			shownText := text
-			if text == line {
-				shownText = raw[i]
-				f.Snippet = Snippet(shownText)
-			}
 			if viaConst {
-				f.Snippet = Snippet(raw[i])
+				f.Snippet = Snippet(line)
 				f.Description += " (algorithm or size from a constant in this file)"
 			}
 			if via != "" {
-				f.Snippet = Snippet(raw[i])
+				f.Snippet = Snippet(line)
 				f.Description += via
 			}
 			if lang == ShellLanguage {
-				f.Snippet = Snippet(hideOptions(shownText))
+				f.Snippet = Snippet(hideOptions(text))
 			}
 			if kind == model.KindConfig {
 				if routerFile {
-					f.Snippet = Snippet(hideSecrets(raw, i, shownText, true))
+					f.Snippet = Snippet(hideSecrets(lines, i, text, true))
 				} else {
-					shown, at := shownText, col
+					shown, at := text, col
 					if leaves != nil {
 						shown, at = fileLines[leaves[i].line], leaves[i].col
 						f.Location.Line, f.Location.Column = leaves[i].line+1, at+1
@@ -993,11 +995,19 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Function = names[i]
 			}
 			//downgrade patterns are written for the bare name, without a method's type
-			if lvl, note, ok := r.DowngradeFor(text, bareName(names[i])); ok {
+			if lvl, note, ok := r.DowngradeFor(bare, bareName(names[i])); ok {
 				f.Level = lvl
 				f.Description += " (" + note + ")"
 			}
-			reason, ok := suppression(raw, comments, i, r.ID)
+			reason, ok := suppression(lines, comments, i, r.ID)
+			//a note behind the second line of a call
+			for j := i + 1; !ok && text == joined[i] && j <= i+2 && j < len(lines); j++ {
+				if strings.HasSuffix(text, strings.TrimSpace(code[j])) || j == i+1 {
+					if m := suppressRe.FindStringSubmatch(lines[j]); m != nil && !comments[j] {
+						reason, ok = suppression(lines[j:j+1], comments[j:j+1], 0, r.ID)
+					}
+				}
+			}
 			if leaves != nil {
 				reason, ok = suppression(fileLines, fileComments, leaves[i].line, r.ID)
 			}
@@ -1029,6 +1039,35 @@ func wrappedValue(lines []string, i int) string {
 		t = t[:len(t)-1] + strings.TrimSpace(lines[j])
 	}
 	return t
+}
+
+// joinedLines gives for each line that goes on below the text of both: a call whose arguments start on the next line
+// (Cipher.getInstance(\n "DES")), a chain, a value of a configuration
+func joinedLines(lang string, routerFile bool, lines, code []string, comments []bool) map[int]string {
+	out := map[int]string{}
+	isCode := lang != ConfLanguage && lang != K8sLanguage && lang != ShellLanguage
+	for i, line := range lines {
+		if comments[i] {
+			continue
+		}
+		joined := ""
+		if t := strings.TrimRight(code[i], " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
+			joined = t + strings.TrimSpace(code[i+1])
+		} else if t := strings.TrimRight(line, " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
+			joined = t + strings.TrimSpace(lines[i+1])
+		} else if isCode {
+			joined = joinedChain(code, comments, i)
+		}
+		if routerFile {
+			joined = wrappedValue(lines, i)
+		} else if lang == ConfLanguage {
+			joined = joinedDirective(code, comments, i)
+		}
+		if joined != "" {
+			out[i] = joined
+		}
+	}
+	return out
 }
 
 // joinedChain is line i with the next ones when they go on with a call on it (MessageDigest\n.getInstance("MD5")),
@@ -1105,8 +1144,8 @@ var labelOption = regexp.MustCompile(`(?i)\s--?(?:description|label|title|messag
 
 // shellMatch is MatchLine for a line with several commands: what one of them prints (keytool ... && echo "done")
 // says nothing about the others
-func shellMatch(r *rules.Rule, line string) int {
-	if c := r.MatchLine(line); c >= 0 {
+func shellMatch(r *rules.Rule, line, code string) int {
+	if c := r.MatchCode(line, code); c >= 0 {
 		return c
 	}
 	start := 0
@@ -1138,6 +1177,19 @@ func shellMatch(r *rules.Rule, line string) int {
 		}
 	}
 	return try(len(line))
+}
+
+// matchVariant is MatchCode for a line with a value put in
+func matchVariant(r *rules.Rule, text, code, see string) int {
+	return r.MatchCode(text, withoutTail(text, see, code))
+}
+
+// withoutTail is a variant of a line (with a constant put in) without the comment the line ends with
+func withoutTail(text, line, code string) string {
+	if tail, ok := strings.CutPrefix(line, code); ok && tail != "" {
+		return strings.TrimSuffix(text, tail)
+	}
+	return text
 }
 
 // maxContinued bounds how many continued lines make one shell command
@@ -1257,8 +1309,7 @@ func readComments(lang string, lines []string, cut func(i int, spans []span)) []
 		case lang == "lua":
 			out[i], luaClose = luaCommentLine(t, luaClose)
 		case blocks:
-			//inside a comment or a long string the start of a line says nothing
-			free := !scanner.inBlock && scanner.raw == ""
+			free := !scanner.inBlock
 			out[i] = scanner.line(i, t) || free && !strings.HasPrefix(t, "/*") && isCommentLine(lang, line)
 			if d := directivePrefix[lang]; !out[i] && len(scanner.cut) > 0 && (d == "" || !strings.HasPrefix(t, d)) {
 				cut(i, scanner.cut)

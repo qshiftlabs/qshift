@@ -63,7 +63,7 @@ type fn struct {
 
 // withParams returns the variants of each line, by line index; nil when there are none. lines may
 // already have the file's constants put in.
-func withParams(lang string, lines []string, comments []bool) map[int][]variant {
+func withParams(lang string, lines, code []string, comments []bool) map[int][]variant {
 	if !paramLangs[lang] {
 		return nil
 	}
@@ -73,7 +73,7 @@ func withParams(lang string, lines []string, comments []bool) map[int][]variant 
 			continue
 		}
 		//def f(\n    data,\n    alg="md5",\n):
-		whole, last := openedCall(lines, comments, i, startsDef(lang, line))
+		whole, last := openedCall(lines, code, comments, i, startsDef(lang, code[i]))
 		f, bodyFrom := parseDef(lang, whole)
 		if f == nil {
 			continue
@@ -85,7 +85,7 @@ func withParams(lang string, lines []string, comments []bool) map[int][]variant 
 			body = pyBody(lines, last, indentOf(line))
 		case last > i:
 			//the body starts on the line that closes the list
-			body = braceBody(lines, last, max(len(lines[last])-(len(whole)-bodyFrom), 0))
+			body = braceBody(lines, last, max(len(code[last])-(len(whole)-bodyFrom), 0))
 		default:
 			body = braceBody(lines, i, bodyFrom)
 		}
@@ -149,10 +149,10 @@ func withParams(lang string, lines []string, comments []bool) map[int][]variant 
 		}
 		if !hasAlgLiteral(line) {
 			//new_hash(\n    "md5",\n)
-			if t := strings.TrimRight(line, " \t"); !strings.HasSuffix(t, "(") && !strings.HasSuffix(t, ",") || !call.MatchString(line) {
+			if t := strings.TrimRight(code[i], " \t"); !strings.HasSuffix(t, "(") && !strings.HasSuffix(t, ",") || !call.MatchString(line) {
 				continue
 			}
-			if line, _ = openedCall(lines, comments, i, true); !hasAlgLiteral(line) {
+			if line, _ = openedCall(lines, code, comments, i, true); !hasAlgLiteral(line) {
 				continue
 			}
 		}
@@ -201,7 +201,7 @@ func startsDef(lang, line string) bool {
 
 // openedCall is line i joined with the lines up to the one that closes its bracket, and the number of that line;
 // line i alone when it is closed there or join is false
-func openedCall(lines []string, comments []bool, i int, join bool) (string, int) {
+func openedCall(lines, code []string, comments []bool, i int, join bool) (string, int) {
 	if !join {
 		return lines[i], i
 	}
@@ -212,7 +212,7 @@ func openedCall(lines []string, comments []bool, i int, join bool) (string, int)
 		if comments[j] {
 			continue
 		}
-		l := lines[j]
+		l := code[j]
 		if j > i {
 			l = strings.TrimLeft(l, " \t")
 			b.WriteByte(' ')

@@ -32,6 +32,7 @@ match:
     - "k256"
   patterns:
     - '\b(p224|p256|p384|p521|k256)::(ecdsa|ecdh)\b'
+    - '\b(p224|p256|p384|p521|k256)::(SecretKey|PublicKey)::\w+\s*\('
     - '\b(p224|p256|p384|p521|k256)::\{[^}]*\b(ecdsa|ecdh)\b'
     #the generic ecdsa crate with one of these curves
     - '\b(Signing|Verifying)Key(::)?<(p\d{3}::|k256::)?(NistP(224|256|384|521)|Secp256k1)>'

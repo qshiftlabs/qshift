@@ -41,6 +41,8 @@ func (s *blockScanner) line(i int, t string) bool {
 		return false
 	}
 	comment, code := s.inBlock, false
+	//once one is not closed on this line, no later one is
+	noClose, noQuote := false, false
 	for k := 0; k < len(t); {
 		if s.inBlock {
 			end := strings.Index(t[k:], "*/")
@@ -68,7 +70,11 @@ func (s *blockScanner) line(i int, t string) bool {
 		case c == ' ' || c == '\t' || c == '\r':
 			k++
 		case strings.HasPrefix(t[k:], "/*"):
-			end := strings.Index(t[k+2:], "*/")
+			end := -1
+			if !noClose {
+				end = strings.Index(t[k+2:], "*/")
+				noClose = end < 0
+			}
 			if end >= 0 {
 				comment = true
 				s.cut = append(s.cut, span{k, k + 2 + end + 2})
@@ -101,7 +107,13 @@ func (s *blockScanner) line(i int, t string) bool {
 			k = regexEnd(t, k)
 		case c == '"' || c == '\'' || c == '`':
 			code = true
-			k = s.quoted(t, k)
+			if c == '\'' && noQuote {
+				k++
+				continue
+			}
+			next := s.quoted(t, k)
+			noQuote = noQuote || c == '\'' && next == k+1
+			k = next
 		default:
 			code = true
 			k++
@@ -166,10 +178,13 @@ func regexStart(before string) bool {
 	return strings.IndexByte("(,=:[!&|?{};+-*%~^>", b[len(b)-1]) >= 0
 }
 
+// maxRegex is the longest regular expression looked for
+const maxRegex = 500
+
 // regexEnd returns the place after the regular expression that starts at k, or after the / when it does not end here
 func regexEnd(t string, k int) int {
 	class := false
-	for j := k + 1; j < len(t); j++ {
+	for j := k + 1; j < min(len(t), k+maxRegex); j++ {
 		switch t[j] {
 		case '\\':
 			j++
@@ -197,10 +212,12 @@ func tailComment(lang, line string) int {
 	if mark == "" || !strings.Contains(line, mark) {
 		return -1
 	}
+	noQuote := false
 	for k := 0; k < len(line); k++ {
 		switch c := line[k]; {
 		case c == '\\':
 			k++
+		case c == '\'' && noQuote:
 		case c == '"' || c == '\'' || c == '`':
 			end := -1
 			for j := k + 1; j < len(line); j++ {
@@ -216,6 +233,8 @@ func tailComment(lang, line string) int {
 			} else if c != '\'' {
 				//a string that goes on over the next line
 				return -1
+			} else {
+				noQuote = true
 			}
 		case strings.HasPrefix(line[k:], mark) && (k == 0 || lang == "python" || line[k-1] == ' ' || line[k-1] == '\t'):
 			return k
@@ -224,11 +243,38 @@ func tailComment(lang, line string) int {
 	return -1
 }
 
+// evenQuotes reports a comment that cannot hold the end of a longer string: "b""" or b" or ]]
+func evenQuotes(tail string) bool {
+	for _, p := range []string{`"""`, "'''", "`", "]]", "]="} {
+		if strings.Contains(tail, p) {
+			return false
+		}
+	}
+	return strings.Count(tail, `"`)%2 == 0 && strings.Count(tail, "'")%2 == 0
+}
+
+// surely reports that the rest of a line, cut from k on, is a comment beyond doubt: nothing before it can be a string
+// that goes on, a template or markup
+func surely(line, before string) bool {
+	if strings.ContainsAny(before, "`\\") || strings.Contains(line, "<?") || strings.Contains(line, "?>") || strings.Contains(line, "</") {
+		return false
+	}
+	for _, p := range []string{`R"`, `#"`, `@"`, `$"`, `%`, "[[", "[="} {
+		if strings.Contains(before, p) {
+			return false
+		}
+	}
+	one, two := strings.Count(before, "'"), strings.Count(before, `"`)
+	return one == 0 && two%2 == 0 || two == 0 && one%2 == 0
+}
+
 // splitComments marks the lines that are whole comments and gives the lines as the rules see them: without comments,
-// so that a note (//TODO: X25519MLKEM768) is no setting. Columns stay as they are.
-func splitComments(lang string, lines []string) ([]bool, []string) {
-	code := make([]string, len(lines))
-	comments := readComments(lang, lines, func(i int, cut []span) {
+// so that a note (//TODO: X25519MLKEM768) is no setting. Columns stay as they are. see is what patterns are looked for
+// in: the same text where a comment is one beyond doubt, else the whole line.
+func splitComments(lang string, lines []string) (comments []bool, code, see []string) {
+	code = make([]string, len(lines))
+	see = append(see, lines...)
+	comments = readComments(lang, lines, func(i int, cut []span) {
 		b := []byte(lines[i])
 		shift := indentOf(lines[i])
 		for _, c := range cut {
@@ -237,17 +283,24 @@ func splitComments(lang string, lines []string) ([]bool, []string) {
 			}
 		}
 		code[i] = strings.TrimRight(string(b), " \t\r")
+		if len(cut) == 1 && cut[0].from > 0 && surely(lines[i], lines[i][:cut[0].from+shift]) {
+			see[i] = code[i]
+		}
 	})
 	for i, l := range lines {
 		switch {
 		case comments[i]:
-			code[i] = ""
+			code[i], see[i] = "", ""
 		case code[i] == "":
 			code[i] = l
 			if k := tailComment(lang, l); k >= 0 {
 				code[i] = strings.TrimRight(l[:k], " \t")
+				//${x%% #*}, / #/, and the end of a string that began further up
+				if !strings.ContainsAny(l[:k], "${}/") && evenQuotes(l[k:]) && surely(l, l[:k]) {
+					see[i] = code[i]
+				}
 			}
 		}
 	}
-	return comments, code
+	return comments, code, see
 }

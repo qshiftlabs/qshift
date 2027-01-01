@@ -14,7 +14,13 @@ var (
 	//any(test, feature = "testutils") is test code too, any(test, feature = "legacy") ships with the feature
 	rustCfgAny   = regexp.MustCompile(`^\s*#\[cfg\(\s*any\(\s*test\b([^\]]*)`)
 	rustFeature  = regexp.MustCompile(`feature\s*=\s*"([^"]*)"`)
-	rustTestName = regexp.MustCompile(`(?i)test|mock|bench|fuzz|proptest|arbitrary`)
+	rustTestName = regexp.MustCompile(`(?i)(?:^|[-_])(?:unit_?|prop)?(?:test|mock|bench|fuzz|arbitrary)`)
+	//flags only test tools set
+	rustTestFlag = regexp.MustCompile(`^(?:fuzzing|doctest|doc|kani|miri|loom|bench|test|any|all)$`)
+	rustWord     = regexp.MustCompile(`[A-Za-z_]\w*`)
+	rustAll      = regexp.MustCompile(`all\([^()]*\)`)
+	//items with a body; a comma in them (generics, where) is not their end
+	rustItem = regexp.MustCompile(`^\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:async|unsafe|const|default|extern(?:\s+"[^"]*")?)\s+)*(?:fn|impl|struct|enum|trait|mod|union|use|static|type|const|macro_rules)\b`)
 )
 
 // isRustCfgTest reports an attribute that leaves the next item out of normal builds
@@ -26,13 +32,26 @@ func isRustCfgTest(line string) bool {
 	if m == nil {
 		return false
 	}
-	fs := rustFeature.FindAllStringSubmatch(m[1], -1)
-	for _, f := range fs {
+	//all(ldk_test_vectors, feature = "x") needs its test flag
+	list := rustAll.ReplaceAllStringFunc(m[1], func(all string) string {
+		for _, w := range rustWord.FindAllString(all, -1) {
+			if rustTestName.MatchString(w) {
+				return ""
+			}
+		}
+		return all
+	})
+	for _, f := range rustFeature.FindAllStringSubmatch(list, -1) {
 		if !rustTestName.MatchString(f[1]) {
 			return false
 		}
 	}
-	return len(fs) > 0
+	for _, w := range rustWord.FindAllString(rustFeature.ReplaceAllString(list, ""), -1) {
+		if !rustTestFlag.MatchString(w) && !rustTestName.MatchString(w) {
+			return false
+		}
+	}
+	return true
 }
 
 // rustTestLines marks the lines of Rust items under #[cfg(test)]: inline test modules and helpers. The
@@ -60,8 +79,10 @@ func rustTestLines(lines []string) []bool {
 func rustItemEnd(lines []string, from int) int {
 	depth, paren, opened := 0, 0, false
 	block := false
+	field := true
 	for i := from; i < len(lines); i++ {
 		l := lines[i]
+		field = field && !rustItem.MatchString(l)
 		for k := 0; k < len(l); k++ {
 			c := l[k]
 			if block {
@@ -100,7 +121,7 @@ func rustItemEnd(lines []string, from int) int {
 				paren++
 			case c == ')' || c == ']':
 				paren--
-			case c == ',' && !opened && depth == 0 && paren <= 0 && !inGenerics(l[:k]):
+			case c == ',' && field && !opened && depth == 0 && paren <= 0 && !inGenerics(l[:k]):
 				//a field or an enum variant
 				return i
 			case c == ';' && !opened && depth == 0:

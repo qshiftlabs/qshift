@@ -61,7 +61,7 @@ match:
   not_in_scope:
     - 'MLKEM'
   scope: yaml
-  not_in_file:
+  not_in_document:
     - 'CustomResourceDefinition'
   patterns:
     - '^\s*(-\s*)?["]?(curvePreferences|ecdh_curves|ecdhCurves)["'']?:\s*(\[.+\]\s*)?(#.*)?$'

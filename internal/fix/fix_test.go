@@ -151,3 +151,11 @@ func TestChecklistRemovedLine(t *testing.T) {
 		t.Errorf("checklist: %s", c)
 	}
 }
+
+// a comment that plans the group is no list that names it
+func TestChecklistComment(t *testing.T) {
+	c := Change{RuleID: "conf-groups-no-pq", Server: "nginx", Before: "ssl_ecdh_curve X25519; # TODO X25519MLKEM768", After: "ssl_ecdh_curve auto; # TODO X25519MLKEM768"}
+	if got := strings.Join(Checklist([]Change{c}), "\n"); strings.Contains(got, "--openssl35") || !strings.Contains(got, "were removed") {
+		t.Error(got)
+	}
+}

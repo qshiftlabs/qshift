@@ -127,6 +127,7 @@ match:
     - "\n/certificate\n"
     - "\n/certificate\r"
     - "\n/certificate "
+    - '{/certificate '
     - '/certificate add'
     - '/certificate/add'
   patterns:

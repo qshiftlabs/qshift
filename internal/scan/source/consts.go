@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 )
 
@@ -86,6 +87,8 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		//all definitions, when there are several with different values
 		all  []def1
 		same bool
+		//lines already noted as used
+		marked bool
 	}
 	defs := map[string]*def{}
 	props := map[string]*def{}
@@ -180,50 +183,86 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		}
 		add(defs, m[1], value, i)
 	}
-	//functions, only read when a name has several values
+	//functions, only read when needed
 	var fns []string
-	several := false
-	for _, d := range defs {
-		several = several || !d.same
-	}
-	if several {
-		if fns = funcNames(lang, lines, comments); fns == nil {
-			fns = make([]string, len(lines))
+	fnOf := func(i int) string {
+		if fns == nil {
+			if fns = funcNames(lang, lines, comments); fns == nil {
+				fns = make([]string, len(lines))
+			}
 		}
+		return fns[i]
+	}
+	//the value a name has outside functions, when it is always the same
+	type fileValue struct {
+		def1
+		ok bool
+	}
+	fileValues := map[*def]fileValue{}
+	ofFile := func(d *def) fileValue {
+		v, done := fileValues[d]
+		if done {
+			return v
+		}
+		for _, one := range d.all {
+			if fnOf(one.line) != "" {
+				continue
+			}
+			if v.ok && !strings.EqualFold(v.value, one.value) {
+				v.ok = false
+				break
+			}
+			v = fileValue{one, true}
+		}
+		fileValues[d] = v
+		return v
 	}
 	//valueAt is the value of a name on line i, and the other values it can have there
 	valueAt := func(d *def, i int) (value string, line int, others []string, ok bool) {
 		if d.same {
 			return d.value, d.line, nil, true
 		}
-		at := -1
-		for k, one := range d.all {
-			if one.line < i && fns[one.line] == fns[i] && fns[i] != "" {
-				at = k
+		n := sort.Search(len(d.all), func(k int) bool { return d.all[k].line >= i })
+		var mine []def1
+		for k := n - 1; k >= max(n-2*maxVariants, 0); k-- {
+			if fn := fnOf(i); fn != "" && fnOf(d.all[k].line) == fn {
+				mine = append(mine, d.all[k])
 			}
 		}
-		if at < 0 {
-			//a constant of the file, when it has one value there
-			for k, one := range d.all {
-				if fns[one.line] != "" {
-					continue
-				}
-				if at >= 0 && d.all[at].value != one.value {
-					return "", 0, nil, false
-				}
-				at = k
-			}
-			if at < 0 {
-				return "", 0, nil, false
-			}
-			return d.all[at].value, d.all[at].line, nil, true
+		if len(mine) == 0 {
+			v := ofFile(d)
+			return v.value, v.line, nil, v.ok
 		}
-		for k, one := range d.all {
-			if k != at && one.line < i && fns[one.line] == fns[i] && one.value != d.all[at].value {
+		for k, one := range mine[1:] {
+			if one.value != mine[0].value && !setAgain(lines, one.line, mine[:k+1]) {
 				others = append(others, one.value)
 			}
 		}
-		return d.all[at].value, d.all[at].line, others, true
+		return mine[0].value, mine[0].line, others, true
+	}
+	//types declared in this file
+	var types map[string]bool
+	//owned reports whether a prefix means this file: a class of it, or the object itself for a field
+	owned := func(prefix string, d *def) bool {
+		name := strings.Trim(prefix, "$.:->")
+		switch name {
+		case "self", "cls", "this", "static":
+			return ofFile(d).ok
+		}
+		if types == nil {
+			types = map[string]bool{}
+			for k, l := range lines {
+				if !comments[k] {
+					for _, m := range typeDecl.FindAllStringSubmatch(l, -1) {
+						types[m[1]] = true
+					}
+				}
+			}
+		}
+		if k := strings.LastIndexAny(name, ".:"); k >= 0 {
+			name = name[k+1:]
+		}
+		return types[name]
 	}
 	once := func(from map[string]*def, all bool) []string {
 		var names []string
@@ -294,7 +333,10 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				}
 				//self.ALG, this.algo, Hashes.ALG: the value takes the place of the whole name
 				from := m[0]
-				if q := ownPrefix.FindString(s[last:from]); q != "" {
+				if q := ownPrefix.FindString(s[max(last, from-200):from]); q != "" {
+					if !owned(q, defs[n]) {
+						continue
+					}
 					from -= len(q)
 				}
 				for _, o := range others {
@@ -304,8 +346,10 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				}
 				b.WriteString(s[last:from])
 				b.WriteString(value)
-				for _, one := range defs[n].all {
-					if defs[n].same || one.line == at {
+				used[at] = true
+				if d := defs[n]; d.same && !d.marked {
+					d.marked = true
+					for _, one := range d.all {
 						used[one.line] = true
 					}
 				}
@@ -347,6 +391,28 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		return nil, nil, nil
 	}
 	return out, used, more
+}
+
+var typeDecl = regexp.MustCompile(`\b(?:enum\s+(?:class|struct)|class|interface|object|struct|enum|record|trait|module|namespace|impl|extension)\s+([A-Za-z_]\w*)`)
+
+// setAgain reports whether one of the later definitions always replaces the one on line i: it is not deeper, and no
+// other branch starts between them
+func setAgain(lines []string, i int, later []def1) bool {
+	depth := indentOf(lines[i])
+	for _, l := range later {
+		d := indentOf(lines[l.line])
+		if d > depth {
+			continue
+		}
+		branch := false
+		for k := i + 1; k < l.line && !branch; k++ {
+			branch = strings.TrimSpace(lines[k]) != "" && indentOf(lines[k]) < d
+		}
+		if !branch {
+			return true
+		}
+	}
+	return false
 }
 
 // ownPrefix is the object or class in front of a constant of the same file

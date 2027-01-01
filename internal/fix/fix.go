@@ -221,8 +221,8 @@ func Checklist(changes []Change) []string {
 			continue
 		}
 		if c.RuleID == "conf-groups-no-pq" {
-			//the note of a removed list names the group too
-			if strings.Contains(c.After, pqGroup) && !strings.Contains(c.After, removedNote) {
+			//the note of a removed list names the group too, and so can a comment on the line
+			if strings.Count(c.After, pqGroup) > strings.Count(c.Before, pqGroup) && !strings.Contains(c.After, removedNote) {
 				pinned = true
 			} else {
 				removed = true

@@ -13,9 +13,15 @@ import (
 func TestMarkHybrid(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"kem/hybrid/ckem.go":      "package hybrid\nvar k = mlkem.GenerateKey768() // ML-KEM-768\nvar p = ecdh.P256()\n",
-		"kem/hybrid/classic.go":   "package hybrid\nvar p = ecdh.P256()\n",
-		"signers/CompositeGen.cs": "var q = new MLDsaSigner();\nvar g = new RsaKeyPairGenerator();\n",
+		"kem/hybrid/ckem.go":       "package hybrid\nvar k = mlkem.GenerateKey768() // ML-KEM-768\nvar p = ecdh.P256()\n",
+		"kem/hybrid/classic.go":    "package hybrid\nvar p = ecdh.P256()\n",
+		"signers/CompositeGen.cs":  "var q = new MLDsaSigner();\nvar g = new RsaKeyPairGenerator();\n",
+		"lib/hybrid/x25519/kem.go": "package x25519\nvar p = ecdh.P256()\n",
+		"lib/hybrid/pq/kem.go":     "package pq\nvar p = mlkem.GenerateKey768()\n",
+		"crypto/hybrid.go":         "package crypto\nvar p = ecdh.P256()\n",
+		"mlkem-hybrid/ec.go":       "package h\nvar p = ecdh.P256()\n",
+		"mlkem-hybrid/pq.go":       "package h\nvar p = mlkem.GenerateKey768()\n",
+		"crypto/pq.go":             "package crypto\nvar p = mlkem.GenerateKey768()\n",
 		//a folder far up or a plan in a comment says nothing
 		"hybrid-cloud/auth/jwt.go": "package auth\nvar k, _ = rsa.GenerateKey(r, 2048)\n",
 		"hybrid-cloud/auth/tls.go": "package auth\nvar c = tls.X25519MLKEM768 // ML-KEM\n",
@@ -43,7 +49,9 @@ func TestMarkHybrid(t *testing.T) {
 	want := map[string]model.Level{
 		"kem/hybrid/ckem.go": model.LevelInfo, "signers/CompositeGen.cs": model.LevelInfo,
 		//ML-KEM is in the file next to it
-		"kem/hybrid/classic.go": model.LevelInfo,
+		"kem/hybrid/classic.go":    model.LevelInfo,
+		"lib/hybrid/x25519/kem.go": model.LevelInfo, "lib/hybrid/pq/kem.go": model.LevelInfo, "crypto/hybrid.go": model.LevelInfo,
+		"crypto/pq.go": model.LevelCritical, "mlkem-hybrid/ec.go": model.LevelInfo, "mlkem-hybrid/pq.go": model.LevelInfo,
 		//no post-quantum algorithm in the folder, or no hybrid in the path
 		"kem/other/hybridless.go": model.LevelCritical, "auth/keys.go": model.LevelCritical,
 		"hybrid-cloud/auth/jwt.go": model.LevelCritical, "hybrid-cloud/auth/tls.go": model.LevelCritical, "hybrid-cloud/jwt.go": model.LevelCritical,

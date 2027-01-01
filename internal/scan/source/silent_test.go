@@ -1,9 +1,11 @@
 package source
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // each of these once made the scanner say nothing about a use that is there
@@ -59,6 +61,47 @@ func TestNothingHidesAFinding(t *testing.T) {
 		{"wireguard name", "wg0.conf", "conf-wireguard-no-psk", []int{4}, "[Interface]\nPrivateKey = x\n\n[Peer] # Alice\nPublicKey = a\nAllowedIPs = 10.0.0.2/32\n\n[Peer]\nPublicKey = b\nPresharedKey = c\nAllowedIPs = 10.0.0.3/32\n"},
 		{"nginx over lines", "nginx.conf", "conf-tls-old", []int{1}, "ssl_protocols\n  TLSv1\n  TLSv1.2;\n"},
 		{"apache over lines", "httpd.conf", "conf-tls-old", []int{1}, "SSLProtocol \\\n  +TLSv1 +TLSv1.2\n"},
+		//marks of a comment inside something else
+		{"lua inline", "a.lua", "lua-weak-hash", []int{1}, "local a = f(x --[[ salt ]], ngx.md5(y))\n"},
+		{"lua long string", "a.lua", "lua-weak-hash", []int{1}, "local s = [[ a -- b ]] .. ngx.md5(x)\n"},
+		{"php in html", "a.php", "php-weak-hash", []int{1}, "<td>Item #<?php echo md5($x) ?></td>\n"},
+		{"php after a comment", "a.php", "php-weak-hash", []int{1}, "<?php // cache key ?><b><?= md5($x) ?></b>\n"},
+		{"shell parameter", "entry.sh", "shell-openssl-rsa", []int{1}, "desc=${line%% #*} ; openssl genrsa -out k 2048\n"},
+		{"shell escaped blank", "Dockerfile", "shell-openssl-rsa", []int{2}, "FROM x\nRUN sed -e s/\\ #.*// f && openssl genrsa -out k 2048\n"},
+		{"nested template", "a.js", "js-node-weak-hash", []int{2}, "const crypto = require('crypto');\nconst k = `${tls ? `//${host}` : ''}/x?h=${crypto.createHash('md5').update(x).digest('hex')}`;\n"},
+		{"ruby regex", "a.rb", "ruby-weak-hash", []int{2}, "require 'digest'\nd = y.gsub(/ #/, '') + Digest::MD5.hexdigest(y)\n"},
+		{"python long string", "a.py", "py-hashlib-md5", []int{3}, "import hashlib\nx = \"\"\"a\n color # blue\"\"\" + hashlib.md5(y).hexdigest()\n"},
+		{"c++ raw string", "a.cpp", "c-openssl-weak-hash", []int{2}, "#include <openssl/md5.h>\nauto u = R\"(a \" // b)\"; void f() { MD5_Init(&c); }\n"},
+		//and comments that are comments
+		{"stray backtick", "a.jsx", "js-node-weak-hash", nil, "const crypto = require('crypto');\nconst b = <p>Press the ` key</p>;\n// old: crypto.createHash('md5')\n"},
+		{"word in a comment", "a.h", "c-mbedtls-rsa", nil, "#include \"mbedtls/rsa.h\"\nmbedtls_pk_sigalg_t sig_pk;  /**< algorithm, e.g. MBEDTLS_PK_RSA */\n"},
+		{"rust, other curve", "a.rs", "rust-secp256k1", nil, "use secp256k1::Secp256k1;\nfn f() { let k = p384::SecretKey::from_slice(&b); }\n"},
+		{"rust, its own rule", "a.rs", "rust-ecc", []int{2}, "use secp256k1::Secp256k1;\nfn f() { let k = p384::SecretKey::from_slice(&b); }\n"},
+		{"routeros script", "a.rsc", "conf-mikrotik-cert-classic", []int{4}, "/system script\nadd name=x source=\":do {/certificate \\r\\\n    \\n  add name=ca \\\n    \\n  key-size=4096 trusted=yes\"\n"},
+		{"cisco classic extra exchange", "asa.conf", "conf-cisco-ike-no-pq", []int{3}, "crypto ikev2 policy 10\n encryption aes-256\n group 21\n additional-key-exchange 1\n  key-exchange-method 19\n"},
+		//values that belong to something else
+		{"other class", "A.java", "java-weak-hash", nil, "import java.security.MessageDigest;\nclass A {\n static final String ALGO = \"MD5\";\n void f() { MessageDigest d = MessageDigest.getInstance(Strong.ALGO); }\n}"},
+		{"this of another class", "a.js", "js-node-weak-hash", nil, "const crypto = require('crypto');\nfunction a() {\n  const alg = 'md5';\n  return alg;\n}\nclass B {\n  f(x) {\n    return crypto.createHash(this.alg).update(x);\n  }\n}\n"},
+		{"set again", "a.py", "py-hashlib-md5", []int{4}, "import hashlib\ndef f(x):\n    alg = \"md5\"\n    a = hashlib.new(alg, x)\n    alg = \"sha256\"\n    b = hashlib.new(alg, x)\n    return a, b\n"},
+		{"switch", "a.js", "js-node-weak-hash", []int{11}, "const crypto = require('crypto');\nfunction a(x, old) {\n  let alg;\n  switch (old) {\n    case 1:\n      alg = 'md5';\n      break;\n    default:\n      alg = 'sha256';\n  }\n  return crypto.createHash(alg).update(x);\n}\n"},
+		{"brace in a key id", "a.json", "json-azure-key-rsa", nil, "{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"a}b\",\"n\":\"x\",\"e\":\"AQAB\",\"key_ops\":[\"verify\"]},{\"kty\":\"RSA\",\"n\"  :\"x\",\"key_ops\":[\"verify\"]}]}"},
+		{"jasypt helper", "A.java", "java-jasypt-default-des", nil, "import org.jasypt.encryption.pbe.StandardPBEStringEncryptor;\nclass A { void f() {\n  StandardPBEStringEncryptor a = new StandardPBEStringEncryptor();\n  setup(a);\n}\nvoid setup(StandardPBEStringEncryptor e) { e.setAlgorithm(\"PBEWITHHMACSHA512ANDAES_256\"); }}"},
+		{"wireguard lower case", "wg0.conf", "conf-wireguard-no-psk", nil, "[interface]\nprivatekey = x\n[peer]\npublickey = b\npresharedkey = c\nAllowedIPs = 10.0.0.3/32\n"},
+		{"junos note in quotes", "j.conf", "conf-junos-ike-no-pq", nil, "set security ike proposal P1 dh-group group20\nset security ike gateway G1 description \"path /* old\"\nset security ike policy POL1 proposals P1\nset security ike gateway G1 ike-policy POL1\nset security ike gateway G1 ppk-profile PP\n"},
+		{"panorama stack", "p.conf", "conf-panos-ike-no-pq", nil, "set template T1 config network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset template-stack S1 config network ike gateway G protocol ikev2 ike-crypto-profile P\nset template-stack S1 config network ike gateway G protocol ikev2 pq-ppk enabled yes\nset template-stack S1 config network ike gateway G protocol version ikev2\n"},
+		//comments and the steps around the search
+		{"note behind a call", "A.java", "java-weak-hash", []int{3}, "import java.security.MessageDigest;\nclass A { byte[] b(byte[] x) {\n  MessageDigest d = MessageDigest.getInstance( // the old one\n    \"MD5\"); } }\n"},
+		{"note behind a definition", "a.c", "c-openssl-weak-hash", []int{3}, "#include <openssl/evp.h>\n#define ALG EVP_md5 /* old */\nvoid f() { EVP_DigestInit_ex(c, ALG(), NULL); }\n"},
+		{"helper only in a comment", "a.py", "py-hashlib-md5", nil, "import hashlib\ndef h(alg, x):\n    return hashlib.new(alg, x)\ny = 1 # h(\"md5\", x)\n"},
+		{"word behind #", "a.py", "py-hashlib-md5", nil, "import hashlib\nx = 1 # was hashlib.md5(x)\n"},
+		{"brace in a comment", "a.js", "js-node-weak-hash", []int{5}, "const crypto = require('crypto');\nfunction h(x, alg = 'md5') {\n  // }\n  let y = x; // }\n  return crypto.createHash(alg).update(y);\n}\n"},
+		{"column 0 comment in a body", "a.py", "py-hashlib-md5", []int{4}, "import hashlib\ndef h(x, alg=\"md5\"):\n# note\n    return hashlib.new(alg, x)\n"},
+		{"constant in a call over lines", "a.py", "py-hashlib-md5", []int{5}, "import hashlib\nALG = \"md5\"\ndef h(alg, x):\n    return hashlib.new(alg, x)\ny = h(\n    ALG,\n    x,\n)\n"},
+		{"else of the outer if", "a.py", "py-hashlib-md5", []int{8}, "import hashlib\ndef f(x, a, b):\n    if a:\n        if b:\n            alg = \"md5\"\n    else:\n        alg = \"sha256\"\n    return hashlib.new(alg, x)\n"},
+		{"jasypt in properties", "A.java", "java-jasypt-default-des", []int{3}, "import org.jasypt.encryption.pbe.StandardPBEStringEncryptor;\nclass A { void f() {\n  StandardPBEStringEncryptor a = new StandardPBEStringEncryptor();\n  Properties p = new EncryptableProperties(a);\n  b.setAlgorithm(\"PBEWITHHMACSHA512ANDAES_256\");\n}}"},
+		{"stack without the template", "p.conf", "conf-panos-ike-no-pq", []int{2}, "set template T1 config network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset template T2 config network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset template-stack S1 templates [ T1 ]\nset template-stack S1 config network ike gateway G protocol ikev2 ike-crypto-profile P\nset template-stack S1 config network ike gateway G protocol ikev2 pq-ppk enabled yes\nset template-stack S1 config network ike gateway G protocol version ikev2\n"},
+		//rules are picked on joined text too
+		{"only chained", "A.java", "java-keypair-classic", []int{2}, "import java.security.KeyPairGenerator;\nclass A { KeyPairGenerator g = KeyPairGenerator\n  .getInstance(\"RSA\"); }\n"},
 	} {
 		lang := LanguageOf(c.file)
 		if lang == "" {
@@ -95,5 +138,74 @@ func TestConfigMap(t *testing.T) {
 	fs := scanConfigMap("cm.yaml", []byte(body), builtinSet(t).ForLanguage(ConfLanguage))
 	if len(fs) != 1 || fs[0].Location.Line != 6 || fs[0].Location.Path != "cm.yaml" {
 		t.Errorf("got %+v", fs)
+	}
+}
+
+func TestSuppressChain(t *testing.T) {
+	body := "import java.security.MessageDigest;\nclass A { byte[] b = MessageDigest\n  .getInstance(\"MD5\") //qshift:ignore java-weak-hash only an id\n  .digest(x); }\n"
+	fs := ScanFile("A.java", "java", []byte(body), builtinSet(t).ForLanguage("java"))
+	if len(fs) != 1 || !fs[0].Suppressed {
+		t.Errorf("got %+v", fs)
+	}
+}
+
+// files that repeat one thing many times stay fast
+func TestManyRepeats(t *testing.T) {
+	if testing.Short() {
+		t.Skip()
+	}
+	set := builtinSet(t)
+	for _, c := range []struct{ file, head, unit, sep string }{
+		{"a.js", "const crypto = require('crypto');\n", "a = \"md5\"\ncrypto.createHash(a);", "\n"},
+		{"b.js", "const crypto = require('crypto');\n", "{[/ ", ""},
+		{"c.js", "const crypto = require('crypto');\n", "x=1 /* ", ""},
+		{"d.js", "const crypto = require('crypto');\n", "'\\", ""},
+		{"a.yaml", "a: 1\n---\n", "- keySpec: RSA_2048", "\n"},
+		{"A.java", "import org.jasypt.encryption.pbe.StandardPBEStringEncryptor;\n", "a%d = new StandardPBEStringEncryptor();", "\n"},
+		{"a.json", "[", "{\"kty\":\"RSA\",\"n\":\"a\"}", ","},
+		{"a.py", "import hashlib\n", "f(", "\n"},
+	} {
+		var b strings.Builder
+		b.WriteString(c.head)
+		for i := 0; b.Len() < 200_000; i++ {
+			if strings.Contains(c.unit, "%d") {
+				fmt.Fprintf(&b, c.unit, i)
+			} else {
+				b.WriteString(c.unit)
+			}
+			b.WriteString(c.sep)
+		}
+		lang := LanguageOf(c.file)
+		if lang == "" {
+			lang = maybeByContent(c.file)
+		}
+		start := time.Now()
+		ScanFile(c.file, lang, []byte(b.String()), set.ForLanguage(lang))
+		if d := time.Since(start); d > 4*time.Second {
+			t.Errorf("%s %q: %s for 200 kB", c.file, c.unit, d)
+		} else {
+			t.Logf("%s %q: %s", c.file, c.unit, d.Round(time.Millisecond))
+		}
+	}
+}
+
+// a word or number in a comment changes neither level nor key size
+func TestCommentDoesNotChangeAFinding(t *testing.T) {
+	set := builtinSet(t)
+	fs := ScanFile("A.java", "java", []byte("import java.security.MessageDigest;\nclass A { Object d = MessageDigest.getInstance(\"MD5\"); // fingerprint of the \"file\"\n}\n"), set.ForLanguage("java"))
+	if len(fs) != 1 || fs[0].Level != "high" {
+		t.Errorf("got %+v", fs)
+	}
+	fs = ScanFile("B.java", "java", []byte("import java.security.KeyPairGenerator;\nclass B { void f() {\n  KeyPairGenerator g = KeyPairGenerator.getInstance(\"RSA\");\n  // g.initialize(1024);\n  g.initialize(4096);\n}}\n"), set.ForLanguage("java"))
+	if len(fs) != 1 || fs[0].KeySize != 4096 {
+		t.Errorf("got %+v", fs)
+	}
+}
+
+func TestPrefixOfThisFile(t *testing.T) {
+	body := "#include <openssl/evp.h>\nnamespace Config {\nconst char *kAlg = \"md5\";\n}\nvoid f() { EVP_get_digestbyname(Config::kAlg); }\n"
+	out, _, _ := withConstants("c", SplitLines([]byte(body)), make([]bool, 6))
+	if len(out) < 5 || !strings.Contains(out[4], `("md5")`) {
+		t.Errorf("got %q", out)
 	}
 }
