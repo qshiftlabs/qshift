@@ -105,6 +105,12 @@ func parsePyproject(f *file, content []byte) {
 		//Poetry tables: name = "^1.0" or name = { version = "^1.0" }
 		case strings.HasPrefix(e.table, "tool.poetry") && strings.HasSuffix(e.table, "dependencies"):
 			addPoetry(f, e)
+		//[tool.poetry.dependencies.cryptography] with version = "^1.0" below
+		case strings.HasPrefix(e.table, "tool.poetry") && e.key == "version":
+			if _, name, ok := strings.Cut(e.table, "dependencies."); ok {
+				e.key = strings.Trim(name, `"'`)
+				addPoetry(f, e)
+			}
 		}
 	}
 }
@@ -146,7 +152,7 @@ func parsePipfile(f *file, content []byte) {
 
 func parsePipfileLock(f *file, content []byte) {
 	var lock map[string]json.RawMessage
-	if json.Unmarshal(content, &lock) != nil {
+	if !f.readJSON(content, &lock) {
 		return
 	}
 	for _, section := range []string{"default", "develop"} {

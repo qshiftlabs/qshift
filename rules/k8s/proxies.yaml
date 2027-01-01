@@ -58,8 +58,10 @@ match:
     - 'P-256'
     - 'P-384'
     - 'P-521'
-  not_in_file:
+  not_in_scope:
     - 'MLKEM'
+  scope: yaml
+  not_in_file:
     - 'CustomResourceDefinition'
   patterns:
     - '^\s*(-\s*)?["]?(curvePreferences|ecdh_curves|ecdhCurves)["'']?:\s*(\[.+\]\s*)?(#.*)?$'
@@ -88,8 +90,9 @@ match:
     - 'curvePreferences'
     - 'ecdh_curves'
     - 'ecdhCurves'
-  not_in_file:
+  not_in_scope:
     - 'MLKEM1024'
+  scope: yaml
   patterns:
     - '^\s*-\s*["'']?(X25519MLKEM768|SecP256r1MLKEM768)["'']?\s*(#.*)?$'
     - '^\s*(-\s*)?["]?(curvePreferences|ecdh_curves|ecdhCurves)["'']?:\s*\[[^\]]*(X25519MLKEM768|SecP256r1MLKEM768)'

@@ -120,3 +120,13 @@ func TestRustTestModuleFiles(t *testing.T) {
 		t.Errorf("--no-default-ignores: %s", got)
 	}
 }
+
+func TestRustCfgTestField(t *testing.T) {
+	body := "use rsa::RsaPrivateKey;\npub struct S {\n    key: RsaPrivateKey,\n    #[cfg(test)]\n    calls: HashMap<u8, usize>,\n}\nenum E {\n    A,\n    #[cfg(test)]\n    B\n}\nimpl S {\n    pub fn new() -> Self {\n        let k = RsaPrivateKey::new(&mut rng, 2048).unwrap();\n    }\n}\n#[cfg(any(test, feature = \"legacy\"))]\npub fn k() {\n    RsaPrivateKey::new(&mut rng, 1024);\n}\n#[cfg(test)]\nmod tests {\n    fn t() { RsaPrivateKey::new(&mut rng, 512); }\n}\n"
+	in := rustTestLines(SplitLines([]byte(body)))
+	for n, want := range map[int]bool{4: true, 5: true, 6: false, 9: true, 10: true, 14: false, 19: false, 23: true} {
+		if in[n-1] != want {
+			t.Errorf("line %d: %v, want %v", n, in[n-1], want)
+		}
+	}
+}

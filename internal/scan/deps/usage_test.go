@@ -106,6 +106,12 @@ func TestUsagePatterns(t *testing.T) {
 		want          bool
 	}{
 		{"dep-pypi-cryptography", "pypi", "from cryptography.hazmat.primitives import hashes", true},
+		{"dep-pypi-cryptography", "pypi", "import os, cryptography", true},
+		{"dep-pypi-cryptography", "pypi", "from . import cryptography", false},
+		{"dep-maven-bouncycastle", "maven", "Security.addProvider(new org.bouncycastle.jce.provider.BouncyCastleProvider());", true},
+		{"dep-nuget-bouncycastle", "nuget", "var r = new Org.BouncyCastle.Security.SecureRandom();", true},
+		{"dep-nuget-bouncycastle", "nuget", "@using Org.BouncyCastle.Crypto", true},
+		{"dep-nuget-bouncycastle", "nuget", "//Org.BouncyCastle is nice", false},
 		{"dep-pypi-cryptography", "pypi", "# cryptography is great", false},
 		{"dep-maven-bouncycastle", "maven", "import org.bouncycastle.jce.provider.BouncyCastleProvider;", true},
 		{"dep-nuget-bouncycastle", "nuget", "using Org.BouncyCastle.Crypto;", true},

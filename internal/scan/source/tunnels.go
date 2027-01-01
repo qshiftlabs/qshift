@@ -11,16 +11,18 @@ import (
 // so that only the other tunnels are reported (rules with match.tunnel). For XML the numbers are those of the leaves.
 func protectedLines(lines []string, comments []bool, leaves []xmlLeaf) map[int]bool {
 	if leaves != nil {
-		return panosXML(leaves).protected()
+		return protectedIn(panosXML(leaves))
 	}
 	text := strings.Join(lines, "\n")
 	switch {
 	case strings.Contains(text, "config vpn ipsec"):
 		return fortiProtected(lines, comments)
 	case strings.Contains(text, "crypto-profiles"):
-		return panosSet(lines, comments).protected()
+		return protectedIn(panosSet(lines, comments))
 	case strings.Contains(text, "ppk-profile"):
 		return junosProtected(lines, comments)
+	case strings.Contains(text, "crypto ikev2") || strings.Contains(text, "crypto isakmp"):
+		return ciscoProtected(lines, comments)
 	case strings.Contains(text, "ipsec") && strings.Contains(text, "ppk"):
 		return routerOSProtected(lines, comments)
 	}
@@ -104,6 +106,27 @@ type panosGateway struct {
 	ppk     bool
 }
 
+// panosTemplate is the Panorama template a line belongs to: each has profiles and gateways of its own, often with the
+// same names
+var panosTemplate = regexp.MustCompile(`\s(template(?:-stack)?\s+(?:"[^"]*"|\S+))\s`)
+
+func templateOf(all map[string]*panosTunnels, name string) *panosTunnels {
+	if all[name] == nil {
+		all[name] = newPanosTunnels()
+	}
+	return all[name]
+}
+
+func protectedIn(all map[string]*panosTunnels) map[int]bool {
+	out := map[int]bool{}
+	for _, t := range all {
+		for i := range t.protected() {
+			out[i] = true
+		}
+	}
+	return out
+}
+
 func newPanosTunnels() *panosTunnels {
 	return &panosTunnels{map[string]*panosProfile{}, map[string]*panosProfile{}, map[string]*panosGateway{}}
 }
@@ -163,12 +186,17 @@ var (
 	panosSetPPK     = regexp.MustCompile(`\bpq-ppk\s+enabled\s+yes\b`)
 )
 
-func panosSet(lines []string, comments []bool) *panosTunnels {
-	t := newPanosTunnels()
+func panosSet(lines []string, comments []bool) map[string]*panosTunnels {
+	all := map[string]*panosTunnels{}
 	for i, l := range lines {
 		if comments[i] {
 			continue
 		}
+		name := ""
+		if m := panosTemplate.FindStringSubmatch(l); m != nil {
+			name = m[1]
+		}
+		t := templateOf(all, name)
 		if m := panosSetProfile.FindStringSubmatch(l); m != nil {
 			p := profileOf(t.ike, m[2])
 			if m[1] == "ipsec" {
@@ -184,13 +212,14 @@ func panosSet(lines []string, comments []bool) *panosTunnels {
 			g.ppk = g.ppk || panosSetPPK.MatchString(m[2])
 		}
 	}
-	return t
+	return all
 }
 
 // panosXML reads the same from an exported configuration
-func panosXML(leaves []xmlLeaf) *panosTunnels {
-	t := newPanosTunnels()
+func panosXML(leaves []xmlLeaf) map[string]*panosTunnels {
+	all := map[string]*panosTunnels{}
 	for i, l := range leaves {
+		t := templateOf(all, l.template)
 		if name, ok := l.entry("ike-crypto-profiles"); ok {
 			p := profileOf(t.ike, name)
 			p.lines = append(p.lines, i)
@@ -209,13 +238,14 @@ func panosXML(leaves []xmlLeaf) *panosTunnels {
 			g.ppk = g.ppk || l.has("pq-ppk") && l.has("enabled") && l.value == "yes" && !l.has("keys")
 		}
 	}
-	return t
+	return all
 }
 
 // xmlLeaf is one value in an XML file with the elements around it; an element with a name attribute is kept as entry=name
 type xmlLeaf struct {
 	path      []string
 	value     string
+	template  string
 	line, col int
 }
 
@@ -265,6 +295,15 @@ func isPanosXML(content []byte) bool {
 	return false
 }
 
+func xmlTemplate(stack []string) string {
+	for k := 0; k+1 < len(stack); k++ {
+		if (stack[k] == "template" || stack[k] == "template-stack") && strings.HasPrefix(stack[k+1], "entry=") {
+			return stack[k+1]
+		}
+	}
+	return ""
+}
+
 // xmlLeaves lists the values of an XML file that may not be well formed; comments are left out
 func xmlLeaves(content string) []xmlLeaf {
 	out := []xmlLeaf{}
@@ -290,7 +329,7 @@ func xmlLeaves(content string) []xmlLeaf {
 			at := end + strings.Index(raw, v)
 			advance(at)
 			tail := stack[max(len(stack)-8, 0):]
-			out = append(out, xmlLeaf{path: append([]string(nil), tail...), value: v, line: line, col: at - lineStart})
+			out = append(out, xmlLeaf{path: append([]string(nil), tail...), value: v, template: xmlTemplate(stack), line: line, col: at - lineStart})
 		}
 		end = m[1]
 		if m[4] < 0 {
@@ -317,6 +356,9 @@ func xmlLeaves(content string) []xmlLeaf {
 }
 
 var (
+	junosNote = regexp.MustCompile(`/\*.*?\*/`)
+	//the other lines of a configuration in set form
+	junosVerb = regexp.MustCompile(`^(?:delete|deactivate|activate|annotate|insert|rename|protect|unprotect|replace)$`)
 	junosWord = regexp.MustCompile(`"[^"]*"|[{};\[\]]|[^\s{};\[\]"]+`)
 )
 
@@ -324,13 +366,29 @@ var (
 func junosStatements(lines []string, comments []bool) (stmts [][]string, at []int) {
 	var stack [][]string
 	var cur []string
+	inNote := false
 	for i, l := range lines {
 		if comments[i] {
 			continue
 		}
+		//a note in the file: /* branch office */
+		if inNote {
+			k := strings.Index(l, "*/")
+			if k < 0 {
+				continue
+			}
+			inNote, l = false, l[k+2:]
+		}
+		l = junosNote.ReplaceAllString(l, " ")
+		if k := strings.Index(l, "/*"); k >= 0 {
+			inNote, l = true, l[:k]
+		}
 		words := junosWord.FindAllString(l, -1)
 		if len(words) > 0 && words[0] == "set" && len(stack) == 0 && len(cur) == 0 {
 			stmts, at = append(stmts, words[1:]), append(at, i)
+			continue
+		}
+		if len(words) > 0 && len(stack) == 0 && len(cur) == 0 && junosVerb.MatchString(words[0]) {
 			continue
 		}
 		for _, w := range words {
@@ -442,6 +500,92 @@ func junosProtected(lines []string, comments []bool) map[int]bool {
 		add(pfs)
 	}
 	return out
+}
+
+var (
+	ciscoPQ      = regexp.MustCompile(`(?i)\bpqc\s+mlkem|\bml-?kem|\badditional-key-exchange\b`)
+	ciscoPeer    = regexp.MustCompile(`^\s+peer\s+\S`)
+	ciscoPeerPPK = regexp.MustCompile(`^\s+ppk\s+(manual|dynamic)\b`)
+)
+
+// ciscoProtected reads the blocks of a running configuration: a header at the start of a line, its settings indented.
+// An IKEv2 proposal is safe with a method of its own, or when every peer of the keyrings has a preshared key; the
+// groups for PFS when all proposals are and nothing uses IKEv1.
+func ciscoProtected(lines []string, comments []bool) map[int]bool {
+	type block struct {
+		header      string
+		first, last int
+		pq          bool
+	}
+	var blocks []block
+	peers, withPPK, counted := 0, 0, false
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if comments[i] || t == "" || strings.HasPrefix(t, "!") {
+			continue
+		}
+		if indentOf(l) == 0 {
+			blocks = append(blocks, block{header: t, first: i, last: i})
+			continue
+		}
+		if len(blocks) == 0 {
+			continue
+		}
+		b := &blocks[len(blocks)-1]
+		b.last = i
+		b.pq = b.pq || ciscoPQ.MatchString(l)
+		if strings.HasPrefix(b.header, "crypto ikev2 keyring") {
+			if ciscoPeer.MatchString(l) {
+				peers++
+				counted = false
+			} else if ciscoPeerPPK.MatchString(l) && !counted {
+				//manual and dynamic in one peer
+				withPPK++
+				counted = true
+			}
+		}
+	}
+	ppk := peers > 0 && withPPK >= peers
+	all, ikev1, proposals := true, false, 0
+	out := map[int]bool{}
+	for _, b := range blocks {
+		switch {
+		case strings.HasPrefix(b.header, "crypto ikev2 proposal") || strings.HasPrefix(b.header, "crypto ikev2 policy") && !strings.Contains(b.header, "policy default"):
+			//an IOS policy only names proposals, an ASA policy holds the groups
+			proposals++
+			if !b.pq && !ppk {
+				all = all && strings.HasPrefix(b.header, "crypto ikev2 policy") && !ciscoHasGroup(lines[b.first:b.last+1])
+				continue
+			}
+			for i := b.first; i <= b.last; i++ {
+				out[i] = true
+			}
+		case strings.HasPrefix(b.header, "crypto isakmp policy") || strings.HasPrefix(b.header, "crypto ikev1 policy"):
+			ikev1 = true
+		}
+	}
+	if !all || ikev1 || proposals == 0 && !ppk {
+		return out
+	}
+	for _, b := range blocks {
+		if strings.HasPrefix(b.header, "crypto map") || strings.HasPrefix(b.header, "crypto ipsec profile") || strings.HasPrefix(b.header, "crypto dynamic-map") {
+			for i := b.first; i <= b.last; i++ {
+				out[i] = true
+			}
+		}
+	}
+	return out
+}
+
+var ciscoGroup = regexp.MustCompile(`^\s+group\s+\d`)
+
+func ciscoHasGroup(lines []string) bool {
+	for _, l := range lines {
+		if ciscoGroup.MatchString(l) {
+			return true
+		}
+	}
+	return false
 }
 
 var (

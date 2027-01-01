@@ -78,7 +78,7 @@ var npmSections = []string{"dependencies", "devDependencies", "optionalDependenc
 
 func parsePackageJSON(f *file, content []byte) {
 	var pkg map[string]json.RawMessage
-	if json.Unmarshal(content, &pkg) != nil {
+	if !f.readJSON(content, &pkg) {
 		return
 	}
 	for _, sec := range npmSections {
@@ -111,7 +111,7 @@ func parsePackageLock(f *file, content []byte) {
 		Packages     map[string]npmEntry        `json:"packages"`
 		Dependencies map[string]json.RawMessage `json:"dependencies"`
 	}
-	if json.Unmarshal(content, &lock) != nil {
+	if !f.readJSON(content, &lock) {
 		return
 	}
 	if len(lock.Packages) > 0 {

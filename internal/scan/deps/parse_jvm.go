@@ -1,7 +1,6 @@
 package deps
 
 import (
-	"bytes"
 	"encoding/xml"
 	"os"
 	"path"
@@ -24,11 +23,11 @@ func parsePom(f *file, content []byte) {
 	var stack []string
 	var cur *pomDep
 	var text strings.Builder
-	dec := xml.NewDecoder(bytes.NewReader(content))
-	dec.Strict = false
+	dec := newXML(content)
 	for {
 		tok, err := dec.Token()
 		if err != nil {
+			f.endXML(err)
 			break
 		}
 		switch t := tok.(type) {

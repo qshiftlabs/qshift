@@ -13,7 +13,7 @@ match:
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_RSA\b'
   not_patterns:
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: RSA
@@ -49,7 +49,7 @@ match:
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(EC\b|ECDSA|EC_)'
   not_patterns:
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: ECDSA/ECDH/EdDSA/EC
@@ -81,7 +81,7 @@ match:
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(DSA|DH|X9_42_DH)\b'
   not_patterns:
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: DSA/DH
@@ -106,7 +106,7 @@ match:
     #an enum that gives the sets other names
     - '^\s*\w+\s*=\s*CKP_\w+\s*,'
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: ML-KEM-512/768 or ML-DSA-44/65
@@ -134,7 +134,7 @@ match:
     #an enum that gives the sets other names
     - '^\s*\w+\s*=\s*CKP_\w+\s*,'
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: ML-KEM-1024 or ML-DSA-87
@@ -162,7 +162,7 @@ match:
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_ML_KEM'
   not_patterns:
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: ML-KEM
@@ -190,7 +190,7 @@ match:
     - '\bCK_KEY_TYPE\s+\w+\s*=\s*CKK_(HASH_)?ML_DSA'
   not_patterns:
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: ML-DSA
@@ -222,7 +222,7 @@ match:
     #an enum that gives the sets other names
     - '^\s*\w+\s*=\s*CKP_\w+\s*,'
     - '^\s*#\s*define\b'
-    - '\bcase\b'
+    - '\bcase\s+CK\w*\s*:'
     - '{{shown}}'
 finding:
   algorithm: SLH-DSA

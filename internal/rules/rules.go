@@ -28,9 +28,11 @@ type Rule struct {
 	Finding     FindingSpec `yaml:"finding"`
 	Examples    *Examples   `yaml:"examples"`
 
-	Source      string `yaml:"-"`
-	patterns    []*regexp.Regexp
-	atGroups    []int
+	Source   string `yaml:"-"`
+	patterns []*regexp.Regexp
+	atGroups []int
+	//{{not_secret}}: tested on the name that is set, not on the whole line
+	notName     *regexp.Regexp
 	notPatterns []*regexp.Regexp
 	needles     needles
 	hasNeedles  bool
@@ -57,6 +59,10 @@ type Match struct {
 	// Tunnel marks a rule about the classic key exchange of a VPN tunnel: it is left out on the lines of a tunnel
 	// that also has a post-quantum method or preshared key, while the other tunnels of the file are reported.
 	Tunnel bool `yaml:"tunnel"`
+	// NotInScope cancels a match whose own setting holds any of these strings; Scope says what belongs to it:
+	// section (an INI block), yaml (a key and what is below it) or object (the JSON object around it).
+	NotInScope []string `yaml:"not_in_scope"`
+	Scope      string   `yaml:"scope"`
 	// Library is a name the file must hold (an import), added to RequiresImport.
 	Library string `yaml:"library"`
 	// Calls are full call names (acme.keys.new_rsa, com.acme.Signer, acme::Signer::new): each becomes a
@@ -185,6 +191,9 @@ func expand(ps []string) []string {
 }
 
 func (r *Rule) compile() error {
+	if (len(r.Match.NotInScope) > 0) != (r.Match.Scope == "section" || r.Match.Scope == "yaml" || r.Match.Scope == "object" || r.Match.Scope == "receiver") {
+		return fmt.Errorf("rule %s: not_in_scope needs a scope: section, yaml, object or receiver", r.ID)
+	}
 	if r.Match.Library != "" && !slices.Contains(r.Match.RequiresImport, r.Match.Library) {
 		r.Match.RequiresImport = append(r.Match.RequiresImport, r.Match.Library)
 	}
@@ -237,7 +246,12 @@ func (r *Rule) compile() error {
 	}
 	r.needles, r.hasNeedles = needlesOf(r.Match.Patterns)
 	r.notPatterns = r.notPatterns[:0]
+	r.notName = nil
 	for _, p := range r.Match.NotPatterns {
+		if p == macros.Replace("{{not_secret}}") {
+			r.notName = regexp.MustCompile(p)
+			continue
+		}
 		re, err := regexp.Compile(p)
 		if err != nil {
 			return fmt.Errorf("rule %s: not_pattern %q: %w", r.ID, p, err)
@@ -306,6 +320,11 @@ func (r *Rule) Gate(content []byte) bool {
 			return false
 		}
 	}
+	return r.GateImports(content)
+}
+
+// GateImports is Gate without the NotInFile strings.
+func (r *Rule) GateImports(content []byte) bool {
 	if len(r.Match.RequiresImport) == 0 {
 		return true
 	}
@@ -315,6 +334,16 @@ func (r *Rule) Gate(content []byte) bool {
 		}
 		//a leading newline means start of a line, and the file's first line has none
 		if rest, ok := strings.CutPrefix(s, "\n"); ok && bytes.HasPrefix(content, []byte(rest)) {
+			return true
+		}
+	}
+	return false
+}
+
+// ScopeCancelled reports whether the setting a match belongs to holds one of the NotInScope strings.
+func (r *Rule) ScopeCancelled(scope string) bool {
+	for _, s := range r.Match.NotInScope {
+		if strings.Contains(scope, s) {
 			return true
 		}
 	}
@@ -333,7 +362,7 @@ func (r *Rule) MatchLine(line string) int {
 			return -1
 		}
 	}
-	at := -1
+	at, head := -1, ""
 	for i, re := range r.patterns {
 		//a pattern with a group named at reports where that group starts
 		if g := r.atGroups[i]; g > 0 {
@@ -344,12 +373,21 @@ func (r *Rule) MatchLine(line string) int {
 			continue
 		}
 		if loc := re.FindStringIndex(line); loc != nil {
-			at = loc[0]
+			at, head = loc[0], line[loc[0]:loc[1]]
 			break
 		}
 	}
 	if at < 0 {
 		return -1
+	}
+	//token = ...(token_length): only the name that gets the value counts
+	if r.notName != nil {
+		if k := strings.IndexAny(head, "=:"); k >= 0 {
+			head = head[:k]
+		}
+		if r.notName.MatchString(head) {
+			return -1
+		}
 	}
 	for _, re := range r.notPatterns {
 		if re.MatchString(line) {

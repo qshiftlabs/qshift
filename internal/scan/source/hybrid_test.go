@@ -13,10 +13,14 @@ import (
 func TestMarkHybrid(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"kem/hybrid/ckem.go":      "package hybrid\n// X25519 plus ML-KEM-768\nvar p = ecdh.P256()\n",
+		"kem/hybrid/ckem.go":      "package hybrid\nvar k = mlkem.GenerateKey768() // ML-KEM-768\nvar p = ecdh.P256()\n",
 		"kem/hybrid/classic.go":   "package hybrid\nvar p = ecdh.P256()\n",
-		"signers/CompositeGen.cs": "// composite ML-DSA with RSA\nvar g = new RsaKeyPairGenerator();\n",
-		"auth/keys.go":            "package auth\n// ML-KEM soon\nvar k, _ = rsa.GenerateKey(r, 2048)\n",
+		"signers/CompositeGen.cs": "var q = new MLDsaSigner();\nvar g = new RsaKeyPairGenerator();\n",
+		//a folder far up or a plan in a comment says nothing
+		"hybrid-cloud/auth/jwt.go": "package auth\nvar k, _ = rsa.GenerateKey(r, 2048)\n",
+		"hybrid-cloud/auth/tls.go": "package auth\nvar c = tls.X25519MLKEM768 // ML-KEM\n",
+		"hybrid-cloud/jwt.go":      "package h\n// TODO: ML-DSA\nvar k, _ = rsa.GenerateKey(r, 2048)\n",
+		"auth/keys.go":             "package auth\n// ML-KEM soon\nvar k, _ = rsa.GenerateKey(r, 2048)\n",
 	}
 	for name, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))
@@ -42,6 +46,7 @@ func TestMarkHybrid(t *testing.T) {
 		"kem/hybrid/classic.go": model.LevelInfo,
 		//no post-quantum algorithm in the folder, or no hybrid in the path
 		"kem/other/hybridless.go": model.LevelCritical, "auth/keys.go": model.LevelCritical,
+		"hybrid-cloud/auth/jwt.go": model.LevelCritical, "hybrid-cloud/auth/tls.go": model.LevelCritical, "hybrid-cloud/jwt.go": model.LevelCritical,
 	}
 	for _, f := range fs {
 		if f.Level != want[f.Location.Path] {

@@ -4,10 +4,11 @@ description: WireGuard peer without a PresharedKey (the tunnel key comes from X2
 match:
   requires_import:
     - "AllowedIPs"
-  not_in_file:
+  not_in_scope:
     - "PresharedKey"
+  scope: section
   patterns:
-    - '^\s*\[Peer\]\s*$'
+    - '(?i)^\s*\[Peer\]\s*([#;].*)?$'
 finding:
   algorithm: X25519 (WireGuard)
   primitive: key-agreement

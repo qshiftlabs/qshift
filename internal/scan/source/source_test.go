@@ -920,6 +920,14 @@ func TestTunnels(t *testing.T) {
 		{"junos, one of two", "a.conf", junos + "set security ike gateway GA ppk-profile K\n", []int{2, 7}},
 		{"junos, both", "a.conf", junos + "set security ike gateway GA ppk-profile K\nset security ike gateway GB ppk-profile K\n", nil},
 		{"junos braces, shared proposal", "a.conf", braces, []int{4}},
+		{"cisco, one of two proposals", "a.cfg", "crypto ikev2 proposal A\n encryption aes-gcm-256\n pqc mlkem768 optional\n group 20\n!\ncrypto ikev2 proposal B\n encryption aes-gcm-256\n group 20\n!\ncrypto ipsec profile V\n set pfs group20\n", []int{8, 11}},
+		{"cisco, one of two peers", "a.cfg", "crypto ikev2 proposal A\n group 20\ncrypto ikev2 keyring K\n peer X\n  ppk manual id 1 key 6 a\n peer Y\n  pre-shared-key b\n", []int{2}},
+		{"cisco, all peers, ikev1 left", "a.cfg", "crypto ikev2 proposal A\n group 20\ncrypto ikev2 keyring K\n peer X\n  ppk manual id 1 key 6 a\ncrypto isakmp policy 1\n encr aes 256\n group 14\n", []int{8}},
+		{"cisco, policy names a proposal", "a.cfg", "crypto ikev2 proposal A\n pqc mlkem1024\n group 20\ncrypto ikev2 policy P\n proposal A\ncrypto ipsec profile V\n set pfs group20\n", nil},
+		{"cisco, two ppk in one peer", "a.cfg", "crypto ikev2 proposal A\n group 20\ncrypto ikev2 keyring K\n peer X\n  ppk manual id 1 key 6 a\n  ppk dynamic b\n peer Y\n  pre-shared-key b\n", []int{2}},
+		{"junos, note above a gateway", "a.conf", "security {\n ike {\n  proposal PA {\n   dh-group group20;\n  }\n  proposal PB {\n   dh-group group20;\n  }\n  policy A { proposals PA; }\n  policy B { proposals PB; }\n  gateway G1 { ike-policy A; ppk-profile K; }\n  /* branch office */\n  gateway G2 { ike-policy B; }\n }\n}\n", []int{7}},
+		{"junos, deactivate", "a.conf", "set security ike proposal PA dh-group group20\nset security ike proposal PB dh-group group20\nset security ike policy A proposals PA\nset security ike policy B proposals PB\nset security ike gateway G1 ike-policy A\nset security ike gateway G1 ppk-profile K\ndeactivate security ike gateway G1 dead-peer-detection\nset security ike gateway G2 ike-policy B\n", []int{2}},
+		{"panorama, two templates", "p.conf", "set template A config network ike crypto-profiles ike-crypto-profiles default dh-group group20\nset template A config network ike crypto-profiles ike-crypto-profiles default ake-1 ml-kem-1024\nset template B config network ike crypto-profiles ike-crypto-profiles default dh-group group20\n", []int{3}},
 		{"routeros, one of two", "a.rsc", "/ip ipsec profile\nadd dh-group=ecp384 name=a ppk=psk\nadd dh-group=ecp384 \\\n    name=b\n/ip ipsec proposal\nadd name=p pfs-group=ecp384\n", []int{3, 6}},
 		{"routeros, over two lines", "a.rsc", "/ip ipsec profile\nadd dh-group=ecp384 \\\n    name=a ppk=qkd\n/ip ipsec proposal\nadd name=p pfs-group=ecp384\n", nil},
 		{"routeros, off", "a.rsc", "/ip ipsec profile\nadd dh-group=ecp384 name=a ppk=no\n", []int{2}},
@@ -932,6 +940,33 @@ func TestTunnels(t *testing.T) {
 		}
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: lines %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// one good entry of a file says nothing about the others
+func TestScopes(t *testing.T) {
+	set := builtinSet(t)
+	for _, c := range []struct {
+		file, rule, body string
+		want             []int
+	}{
+		{"wg0.conf", "conf-wireguard-no-psk", "[Interface]\nPrivateKey = a\n\n[Peer]\nPublicKey = b\nPresharedKey = c\nAllowedIPs = 10.0.0.2/32\n\n[Peer]\nPublicKey = d\nAllowedIPs = 10.0.0.3/32\n\n[Peer]\n#PresharedKey = e\nAllowedIPs = 10.0.0.4/32\n", []int{9, 13}},
+		{"dynamic.yaml", "k8s-proxy-groups-no-pq", "tls:\n  options:\n    default:\n      curvePreferences:\n        - X25519MLKEM768\n        - CurveP384\n    old:\n      curvePreferences:\n      - CurveP256\n      #- X25519MLKEM768\n    inline:\n      curvePreferences: [CurveP521] #MLKEM later\n    good:\n      curvePreferences: [X25519MLKEM768, CurveP521]\n", []int{8, 12}},
+		{"keys.json", "json-azure-key-rsa", "[\n{\"kty\": \"RSA\", \"n\": \"a\", \"e\": \"AQAB\"},\n{\n \"kty\": \"RSA\",\n \"key_size\": 2048,\n \"attributes\": {\"n\": 1}\n}\n]\n", []int{4}},
+	} {
+		lang := LanguageOf(c.file)
+		if lang == "" {
+			lang = maybeByContent(c.file)
+		}
+		var got []int
+		for _, f := range ScanFile(c.file, lang, []byte(c.body), set.ForLanguage(lang)) {
+			if f.RuleID == c.rule {
+				got = append(got, f.Location.Line)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: lines %v, want %v", c.rule, got, c.want)
 		}
 	}
 }

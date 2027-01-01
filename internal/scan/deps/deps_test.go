@@ -2,12 +2,16 @@ package deps
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/rules"
+	"github.com/qshiftlabs/qshift/internal/walk"
 )
 
 func TestLibrariesLoad(t *testing.T) {
@@ -382,4 +386,59 @@ func TestParsersEdgeCases(t *testing.T) {
 			t.Fatalf("got %+v", f.deps)
 		}
 	})
+}
+
+// manifests in other encodings are read, and broken ones are named
+func TestManifestEncodings(t *testing.T) {
+	dir := t.TempDir()
+	utf16le := func(s string) []byte {
+		b := []byte{0xff, 0xfe}
+		for _, c := range []byte(s) {
+			b = append(b, c, 0)
+		}
+		return b
+	}
+	files := map[string][]byte{
+		"a/requirements.txt": utf16le("cryptography==41.0.0\r\npycrypto==2.6.1\r\n"),
+		"b/requirements.txt": []byte("\xef\xbb\xbfpycrypto==2.6.1\n"),
+		"c/package.json":     []byte("\xef\xbb\xbf{\"dependencies\":{\"node-forge\":\"1.3.1\"}}"),
+		"d/pom.xml":          []byte("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<project><name>caf\xe9</name><dependencies><dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk15on</artifactId><version>1.60</version></dependency></dependencies></project>"),
+		"e/a.csproj":         []byte("<?xml version=\"1.0\" encoding=\"windows-1252\"?>\n<Project><ItemGroup><PackageReference Include=\"BouncyCastle\" Version=\"1.8.9\" /></ItemGroup></Project>"),
+		"f/pyproject.toml":   []byte("[tool.poetry.dependencies.pycrypto]\nversion = \"^2.6\"\n"),
+		"g/package.json":     []byte("{\"dependencies\": {\"node-forge\": \"1.3.1\",}}"),
+	}
+	for name, b := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := walk.List(dir, walk.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := rules.NewSet(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var skipped []string
+	fs, _, err := ScanFiles(list, set, Options{OnSkip: func(rel string, _ error) { skipped = append(skipped, rel) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, f := range fs {
+		got[strings.SplitN(f.Location.Path, "/", 2)[0]] = true
+	}
+	for _, d := range []string{"a", "b", "c", "d", "e", "f"} {
+		if !got[d] {
+			t.Errorf("%s: no finding", d)
+		}
+	}
+	if len(skipped) != 1 || skipped[0] != "g/package.json" {
+		t.Errorf("skipped %v", skipped)
+	}
 }

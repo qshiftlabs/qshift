@@ -11,7 +11,7 @@ match:
     - '{{secret}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?(?:\bnew\s+(?:System\.)?Random\s*\(|\bRandom\.Shared\b)'
   not_patterns:
     - '{{not_secret}}'
-    - '(?i)secure'
+    - '(?i)secure_?random'
     - '\bRandomNumberGenerator\b'
 finding:
   algorithm: System.Random
@@ -34,7 +34,7 @@ match:
     - '{{nonce}}[''"]?\s*(?:\[[^\]]*\]\s*)?(?::=|=[^=]|:)[^;]*?(?:\bnew\s+(?:System\.)?Random\s*\(|\bRandom\.Shared\b)'
   not_patterns:
     - '{{not_secret}}'
-    - '(?i)secure'
+    - '(?i)secure_?random'
     - '\bRandomNumberGenerator\b'
 finding:
   algorithm: System.Random

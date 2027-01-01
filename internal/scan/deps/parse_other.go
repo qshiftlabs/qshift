@@ -220,8 +220,7 @@ func (f *file) godebug(id string, line int) {
 
 // parseMSBuild reads PackageReference / PackageVersion items of project and props files
 func parseMSBuild(f *file, content []byte) {
-	dec := xml.NewDecoder(bytes.NewReader(content))
-	dec.Strict = false
+	dec := newXML(content)
 	var cur struct {
 		name, version string
 		line          int
@@ -241,6 +240,7 @@ func parseMSBuild(f *file, content []byte) {
 	for {
 		tok, err := dec.Token()
 		if err != nil {
+			f.endXML(err)
 			break
 		}
 		switch t := tok.(type) {
@@ -279,11 +279,11 @@ func parseMSBuild(f *file, content []byte) {
 }
 
 func parsePackagesConfig(f *file, content []byte) {
-	dec := xml.NewDecoder(bytes.NewReader(content))
-	dec.Strict = false
+	dec := newXML(content)
 	for {
 		tok, err := dec.Token()
 		if err != nil {
+			f.endXML(err)
 			break
 		}
 		if t, ok := tok.(xml.StartElement); ok && t.Name.Local == "package" {
@@ -395,7 +395,7 @@ func rustlsRingOnly(version string, noDefault bool, features string) bool {
 
 func parseComposerJSON(f *file, content []byte) {
 	var c map[string]json.RawMessage
-	if json.Unmarshal(content, &c) != nil {
+	if !f.readJSON(content, &c) {
 		return
 	}
 	for _, sec := range []string{"require", "require-dev"} {
@@ -418,7 +418,7 @@ func parseComposerLock(f *file, content []byte) {
 		Packages    []struct{ Name, Version string } `json:"packages"`
 		PackagesDev []struct{ Name, Version string } `json:"packages-dev"`
 	}
-	if json.Unmarshal(content, &lock) != nil {
+	if !f.readJSON(content, &lock) {
 		return
 	}
 	for _, p := range append(lock.Packages, lock.PackagesDev...) {
@@ -483,7 +483,7 @@ func parseVcpkg(f *file, content []byte) {
 			String  string `json:"version-string"`
 		} `json:"overrides"`
 	}
-	if json.Unmarshal(content, &v) != nil {
+	if !f.readJSON(content, &v) {
 		return
 	}
 	overridden := map[string]bool{}

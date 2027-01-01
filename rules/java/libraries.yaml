@@ -118,9 +118,10 @@ description: Jasypt encryptor left at its default algorithm, PBEWithMD5AndDES
 match:
   requires_import:
     - "org.jasypt"
-  not_in_file:
+  not_in_scope:
     - "setAlgorithm("
     - "setConfig("
+  scope: receiver
   patterns:
     - '\bnew\s+(org\.jasypt\.encryption\.pbe\.)?(StandardPBE(String|Byte|BigInteger|BigDecimal)Encryptor|PooledPBE(String|Byte)Encryptor)\s*\('
 finding:

@@ -20,10 +20,10 @@ var usageLangs = map[string]struct {
 	exts    []string
 	pattern string
 }{
-	"pypi":     {[]string{".py"}, `(?m)^[ \t]*(?:from|import)[ \t]+(?:%s)\b`},
-	"npm":      {[]string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"}, `(?:require\(\s*|from\s+|import\s*\(?\s*)['"](?:%s)['"/]`},
-	"maven":    {[]string{".java", ".kt", ".kts", ".scala", ".groovy"}, `(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?(?:%s)\.`},
-	"nuget":    {[]string{".cs", ".vb", ".fs"}, `(?m)^[ \t]*(?:global[ \t]+)?(?:using|Imports|open)[ \t]+(?:static[ \t]+)?(?:%s)\b`},
+	"pypi":     {[]string{".py"}, `(?m)^[ \t]*(?:from[ \t]+|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*)(?:%s)\b`},
+	"npm":      {[]string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".vue", ".svelte"}, `(?:require\(\s*|from\s+|import\s*\(?\s*)['"](?:%s)['"/]`},
+	"maven":    {[]string{".java", ".kt", ".kts", ".scala", ".groovy"}, `(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?(?:%s)\.|(?:^|[^\w.])(?:%s)(?:\.[a-z]\w*)*\.[A-Z]`},
+	"nuget":    {[]string{".cs", ".vb", ".fs", ".razor", ".cshtml"}, `(?m)^[ \t]*@?(?:global[ \t]+)?(?:using|Imports|open)[ \t]+(?:static[ \t]+)?(?:\w+[ \t]*=[ \t]*)?(?:%s)\b|(?:new[ \t]+|[=(:<,.!][ \t]*)(?:global::)?(?:%s)\.[A-Z]`},
 	"golang":   {[]string{".go"}, `"(?:%s)(?:/[^"]*)?"`},
 	"cargo":    {[]string{".rs"}, `\b(?:%s)(?:::|\s+as\s+\w+\s*;)`},
 	"composer": {[]string{".php"}, `(?:^|[\s\\(])(?:%s)\\`},
@@ -175,7 +175,7 @@ func usageKey(f model.Finding) string {
 
 // compileUsage builds the import pattern of an ecosystem for quoted names; nil when it does not compile
 func compileUsage(eco string, quoted []string) *regexp.Regexp {
-	re, err := regexp.Compile(strings.Replace(usageLangs[eco].pattern, "%s", strings.Join(quoted, "|"), 1))
+	re, err := regexp.Compile(strings.Replace(usageLangs[eco].pattern, "%s", strings.Join(quoted, "|"), -1))
 	if err != nil {
 		return nil
 	}

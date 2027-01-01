@@ -3,7 +3,6 @@ package source
 
 import (
 	"bytes"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/qshiftlabs/qshift/internal/model"
@@ -138,15 +136,20 @@ const ShellLanguage = "shell"
 // isShellFile reports a Dockerfile, Makefile or CI workflow by its lower-case name and slash path.
 func isShellFile(rel, name string) bool {
 	switch {
-	case name == "dockerfile" || name == "containerfile" || strings.HasPrefix(name, "dockerfile.") || strings.HasSuffix(name, ".dockerfile"):
+	case name == "dockerfile" || name == "containerfile" || strings.HasPrefix(name, "dockerfile.") || strings.HasSuffix(name, ".dockerfile"),
+		strings.HasPrefix(name, "containerfile."), strings.HasPrefix(name, "dockerfile-") && path.Ext(name) == "", strings.HasPrefix(name, "dockerfile_") && path.Ext(name) == "":
 		return true
-	case name == "makefile" || name == "gnumakefile" || name == "justfile":
+	case name == "makefile" || name == "gnumakefile" || name == "justfile" || name == "makefile.am" || name == "makefile.in":
 		return true
-	case name == ".gitlab-ci.yml" || name == ".gitlab-ci.yaml" || name == "azure-pipelines.yml" || name == "bitbucket-pipelines.yml" || name == ".travis.yml":
+	case name == ".gitlab-ci.yml" || name == ".gitlab-ci.yaml" || name == "azure-pipelines.yml" || name == "azure-pipelines.yaml" || name == "bitbucket-pipelines.yml" || name == ".travis.yml":
 		return true
 	}
 	ext := path.Ext(name)
-	return (ext == ".yml" || ext == ".yaml") && strings.Contains("/"+strings.ToLower(rel), "/.github/workflows/")
+	if ext != ".yml" && ext != ".yaml" {
+		return false
+	}
+	dir := "/" + strings.ToLower(rel)
+	return strings.Contains(dir, "/.github/workflows/") || strings.Contains(dir, "/.circleci/") || name == "action.yml" || name == "action.yaml"
 }
 
 // Config files by exact name, by extension, and every file in these folders.
@@ -614,8 +617,6 @@ type Options struct {
 	OnInventory func([]model.Finding)
 }
 
-var utf8BOM = []byte{0xef, 0xbb, 0xbf}
-
 // Language returns the language of a file name, "" when not supported.
 func Language(name string) string {
 	return extLang[strings.ToLower(filepath.Ext(name))]
@@ -706,6 +707,9 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			opts.OnFile(shown)
 		}
 		found := append(ScanFile(f.Rel, lang, content, set.ForLanguage(lang)), keyfiles.Embedded(f.Rel, content, time.Now())...)
+		if lang == K8sLanguage {
+			found = append(found, scanConfigMap(f.Rel, content, set.ForLanguage(ConfLanguage))...)
+		}
 		if lang == "rust" {
 			found = rustInlineTests(found, content, opts.Tests, opts.NoDefaultIgnores)
 			if !opts.NoDefaultIgnores {
@@ -749,24 +753,31 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			gate = append(content[:len(content):len(content)], crates...)
 		}
 	}
+	if lang == "python" {
+		gate = append(content[:len(content):len(content)], pyImportLists(content)...)
+	}
+	//a manifest can hold several documents: what one of them is says nothing about the others
+	docs := lang == K8sLanguage && bytes.Contains(content, []byte("\n---"))
 	for _, r := range rs {
-		if r.Gate(gate) {
+		if r.Gate(gate) || docs && len(r.Match.NotInFile) > 0 && r.GateImports(gate) {
 			gated = append(gated, r)
 			imports = imports || len(r.Match.RequiresImport) > 0
 		}
 	}
 	text := string(content)
-	var lines, consts, sizeLines []string
+	//raw are the lines as written, for snippets and qshift:ignore; the rules see lines, without comments
+	var raw, lines, consts, sizeLines []string
 	var comments, usedConsts []bool
 	var calls map[int][]variant
 	//constants and parameters are only followed in files that import a crypto API
 	if imports && constLangs[lang] {
-		lines = SplitLines(content)
-		comments = commentLines(commentKey(rel, lang), lines)
+		raw = SplitLines(content)
+		comments, lines = splitComments(commentKey(rel, lang), raw)
 		//key sizes are read from the lines with the constants put in, and parameters followed there
 		sizeLines = lines
 		var used map[int]bool
-		if consts, used = withConstants(lang, lines, comments); consts != nil {
+		var more map[int][]string
+		if consts, used, more = withConstants(lang, lines, comments); consts != nil {
 			//rules are picked on the text with the constants put in as well
 			text += "\n" + strings.Join(consts, "\n")
 			sizeLines = make([]string, len(lines))
@@ -779,7 +790,16 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				usedConsts[i] = used[i]
 			}
 		}
-		if calls = withParams(lang, sizeLines, comments); calls != nil {
+		calls = withParams(lang, sizeLines, comments)
+		for i, texts := range more {
+			if calls == nil {
+				calls = map[int][]variant{}
+			}
+			for _, t := range texts {
+				calls[i] = append(calls[i], variant{t, noteConst})
+			}
+		}
+		if calls != nil {
 			var b strings.Builder
 			for _, vs := range calls {
 				for _, v := range vs {
@@ -799,6 +819,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		for i, l := range leaves {
 			lines[i] = l.text()
 		}
+		raw = lines
 		comments = make([]bool, len(lines))
 		sizeLines = lines
 		text = strings.Join(lines, "\n")
@@ -816,8 +837,8 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		return nil
 	}
 	if lines == nil {
-		lines = SplitLines(content)
-		comments = commentLines(commentKey(rel, lang), lines)
+		raw = SplitLines(content)
+		comments, lines = splitComments(commentKey(rel, lang), raw)
 		sizeLines = lines
 	}
 
@@ -840,14 +861,18 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		joined := ""
 		if t := strings.TrimRight(line, " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
 			joined = t + strings.TrimSpace(lines[i+1])
+		} else if kindOfCode := lang != ConfLanguage && lang != K8sLanguage && lang != ShellLanguage; kindOfCode {
+			joined = joinedChain(lines, comments, i)
 		}
 		if routerFile {
 			joined = wrappedValue(lines, i)
+		} else if lang == ConfLanguage && leaves == nil {
+			joined = joinedDirective(lines, comments, i)
 		}
 		//a shell or PowerShell command continued with \ or a backtick is matched as one line
 		command := ""
 		if lang == ShellLanguage {
-			command = continuedCommand(lines, comments, i)
+			command = continuedCommand(lines, comments, i, isDockerfile(rel))
 		}
 		for _, r := range active {
 			col, text, viaConst, via := -1, line, false, ""
@@ -857,9 +882,11 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			switch {
 			case command != "":
 				//only matches that start on this line; the continued lines report their own
-				if c := r.MatchLine(command); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
+				if c := shellMatch(r, command); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
 					col, text = c, command
 				}
+			case lang == ShellLanguage:
+				col = shellMatch(r, line)
 			default:
 				col = r.MatchLine(line)
 				if col < 0 && joined != "" {
@@ -884,6 +911,14 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			if col < 0 || (r.Match.Setting && usedConsts != nil && usedConsts[i]) {
 				continue
 			}
+			if docs && len(r.Match.NotInFile) > 0 && !r.Gate([]byte(yamlDocument(lines, i))) {
+				continue
+			}
+			if len(r.Match.NotInScope) > 0 && leaves == nil {
+				if col = scopedMatch(r, lines, text, i, col); col < 0 {
+					continue
+				}
+			}
 			if r.Match.Block && r.BlockCancelled(block(lines, i)) {
 				continue
 			}
@@ -906,22 +941,28 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				Via:         r.Finding.Via,
 				Snippet:     Snippet(text),
 			}
+			//the line as it is in the file, with its comment
+			shownText := text
+			if text == line {
+				shownText = raw[i]
+				f.Snippet = Snippet(shownText)
+			}
 			if viaConst {
-				f.Snippet = Snippet(line)
+				f.Snippet = Snippet(raw[i])
 				f.Description += " (algorithm or size from a constant in this file)"
 			}
 			if via != "" {
-				f.Snippet = Snippet(line)
+				f.Snippet = Snippet(raw[i])
 				f.Description += via
 			}
 			if lang == ShellLanguage {
-				f.Snippet = Snippet(hideOptions(text))
+				f.Snippet = Snippet(hideOptions(shownText))
 			}
 			if kind == model.KindConfig {
 				if routerFile {
-					f.Snippet = Snippet(hideSecrets(lines, i, text, true))
+					f.Snippet = Snippet(hideSecrets(raw, i, shownText, true))
 				} else {
-					shown, at := text, col
+					shown, at := shownText, col
 					if leaves != nil {
 						shown, at = fileLines[leaves[i].line], leaves[i].col
 						f.Location.Line, f.Location.Column = leaves[i].line+1, at+1
@@ -956,7 +997,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Level = lvl
 				f.Description += " (" + note + ")"
 			}
-			reason, ok := suppression(lines, comments, i, r.ID)
+			reason, ok := suppression(raw, comments, i, r.ID)
 			if leaves != nil {
 				reason, ok = suppression(fileLines, fileComments, leaves[i].line, r.ID)
 			}
@@ -990,15 +1031,128 @@ func wrappedValue(lines []string, i int) string {
 	return t
 }
 
+// joinedChain is line i with the next ones when they go on with a call on it (MessageDigest\n.getInstance("MD5")),
+// or "" when they do not
+func joinedChain(lines []string, comments []bool, i int) string {
+	t := strings.TrimRight(lines[i], " \t\r")
+	if t == "" {
+		return ""
+	}
+	joined := ""
+	for j := i + 1; j < len(lines) && j <= i+2; j++ {
+		next := strings.TrimSpace(lines[j])
+		if comments[j] || !(strings.HasPrefix(next, ".") && !strings.HasPrefix(next, "..") || strings.HasPrefix(next, "::") || strings.HasPrefix(next, "?.") || strings.HasPrefix(next, "->")) {
+			break
+		}
+		t += next
+		joined = t
+	}
+	return joined
+}
+
+// pyImportLists gives each module of import a, b as c a line of its own, the form rules ask for (import random)
+func pyImportLists(content []byte) []byte {
+	var out []byte
+	for _, m := range pyImportList.FindAllSubmatch(content, -1) {
+		for _, part := range bytes.Split(m[1], []byte(",")) {
+			out = append(append(out, "\nimport "...), bytes.TrimSpace(part)...)
+		}
+	}
+	return append(out, '\n')
+}
+
+var (
+	pyImportList = regexp.MustCompile(`(?m)^[ \t]*import[ \t]+([\w. \t]+(?:,[\w. \t]+)*)`)
+	//an nginx directive whose value goes on below; the ; ends it
+	apacheSSL = regexp.MustCompile(`(?i)^\s*SSL\w+\s`)
+	nginxOpen = regexp.MustCompile(`^\s*(?:ssl|proxy_ssl|grpc_ssl|uwsgi_ssl)_\w+(?:\s+[^;{}=]*)?$`)
+)
+
+// joinedDirective is line i with the lines its value goes on over: a \ at the end (Apache), or no ; yet (nginx);
+// "" when it ends on the line
+func joinedDirective(lines []string, comments []bool, i int) string {
+	t := strings.TrimRight(lines[i], " \t\r")
+	nginx := nginxOpen.MatchString(t)
+	if !nginx && !(strings.HasSuffix(t, `\`) && apacheSSL.MatchString(t)) {
+		return ""
+	}
+	joined := ""
+	for j := i + 1; j < len(lines) && j <= i+maxContinued; j++ {
+		if comments[j] {
+			continue
+		}
+		next := strings.TrimSpace(lines[j])
+		if nginx && (next == "" || strings.ContainsAny(next, "{}=")) {
+			return ""
+		}
+		t = strings.TrimRight(strings.TrimSuffix(t, `\`), " \t") + " " + next
+		joined = t
+		if nginx && strings.Contains(next, ";") || !nginx && !strings.HasSuffix(next, `\`) {
+			return joined
+		}
+	}
+	return ""
+}
+
+// isDockerfile reports a Dockerfile by its name
+func isDockerfile(rel string) bool {
+	name := strings.ToLower(path.Base(rel))
+	return strings.Contains(name, "dockerfile") || strings.Contains(name, "containerfile")
+}
+
+// labelOption is an option of a command that only describes something: --description "RSA signing key"
+var labelOption = regexp.MustCompile(`(?i)\s--?(?:description|label|title|message|comment|help|tags?)[= ]\s*(?:"[^"]*"|'[^']*'|[^\s"']+)`)
+
+// shellMatch is MatchLine for a line with several commands: what one of them prints (keytool ... && echo "done")
+// says nothing about the others
+func shellMatch(r *rules.Rule, line string) int {
+	if c := r.MatchLine(line); c >= 0 {
+		return c
+	}
+	start := 0
+	var quote byte
+	try := func(end int) int {
+		part := labelOption.ReplaceAllStringFunc(line[start:end], func(s string) string { return strings.Repeat(" ", len(s)) })
+		if c := r.MatchLine(part); c >= 0 {
+			return start + c
+		}
+		return -1
+	}
+	for k := 0; k < len(line); k++ {
+		switch c := line[k]; {
+		case quote != 0:
+			if c == '\\' && quote == '"' {
+				k++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '\\':
+			k++
+		case c == '"' || c == '\'':
+			quote = c
+		case c == ';' || c == '|' || c == '&' && k+1 < len(line) && line[k+1] == '&':
+			if at := try(k); at >= 0 {
+				return at
+			}
+			start = k + 1
+		}
+	}
+	return try(len(line))
+}
+
 // maxContinued bounds how many continued lines make one shell command
 const maxContinued = 20
 
 // continuedCommand is line i joined with the lines it continues to (a trailing \ in shell, Dockerfiles and
 // Makefiles, a trailing backtick in PowerShell), or "" when line i is not continued
-func continuedCommand(lines []string, comments []bool, i int) string {
+func continuedCommand(lines []string, comments []bool, i int, docker bool) string {
 	var b strings.Builder
 	for j := i; j < len(lines) && j < i+maxContinued; j++ {
 		if j > i && comments[j] {
+			//Docker leaves comment lines inside a command out
+			if docker {
+				continue
+			}
 			break
 		}
 		t := strings.TrimRight(lines[j], " \t\r")
@@ -1066,7 +1220,7 @@ func isCommentLine(lang, line string) bool {
 		return false
 	}
 	for _, p := range lineComment[lang] {
-		if strings.HasPrefix(t, p) {
+		if strings.HasPrefix(t, p) && !(lang == "php" && strings.HasPrefix(t, "#[")) {
 			return true
 		}
 	}
@@ -1075,16 +1229,22 @@ func isCommentLine(lang, line string) bool {
 
 // commentLines marks the lines that are whole comments: line comments, and the lines of /* */ blocks
 func commentLines(lang string, lines []string) []bool {
+	return readComments(lang, lines, func(int, []span) {})
+}
+
+// readComments is commentLines that also tells where the comments on a line of code are (places in the trimmed line)
+func readComments(lang string, lines []string, cut func(i int, spans []span)) []bool {
 	out := make([]bool, len(lines))
 	blocks := false
 	for _, p := range lineComment[lang] {
 		blocks = blocks || p == "/*"
 	}
-	inBlock, luaClose, inXML := false, "", false
+	luaClose, inXML := "", false
+	scanner := newBlockScanner(lang, lines)
 	var pp ifStack
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
-		if lang == "c" && !inBlock {
+		if lang == "c" && !scanner.inBlock {
 			//code that never compiles (#if 0) is not a use
 			if pp.directive(t) || pp.dead() {
 				out[i] = true
@@ -1096,17 +1256,15 @@ func commentLines(lang string, lines []string) []bool {
 			out[i], inXML = xmlCommentLine(t, inXML)
 		case lang == "lua":
 			out[i], luaClose = luaCommentLine(t, luaClose)
-		case inBlock:
-			out[i] = true
-			inBlock = !strings.Contains(t, "*/")
-		case blocks && strings.HasPrefix(t, "/*"):
-			out[i] = true
-			inBlock = !strings.Contains(t[2:], "*/")
+		case blocks:
+			//inside a comment or a long string the start of a line says nothing
+			free := !scanner.inBlock && scanner.raw == ""
+			out[i] = scanner.line(i, t) || free && !strings.HasPrefix(t, "/*") && isCommentLine(lang, line)
+			if d := directivePrefix[lang]; !out[i] && len(scanner.cut) > 0 && (d == "" || !strings.HasPrefix(t, d)) {
+				cut(i, scanner.cut)
+			}
 		default:
 			out[i] = isCommentLine(lang, line)
-			if blocks && !out[i] {
-				inBlock = opensBlock(t) && (lang != bicepComments || strings.Count(t[:strings.LastIndex(t, "/*")], "'")%2 == 0)
-			}
 		}
 	}
 	return out
@@ -1267,15 +1425,6 @@ func luaDashes(t string) int {
 	return -1
 }
 
-// opensBlock reports a code line that starts a /* comment it does not close, outside "strings"
-func opensBlock(t string) bool {
-	i := strings.LastIndex(t, "/*")
-	if i < 0 || strings.Contains(t[i+2:], "*/") {
-		return false
-	}
-	return strings.Count(t[:i], `"`)%2 == 0
-}
-
 // suppression looks for "qshift:ignore <rule-id|*> <reason>" on the line, or on a comment line right above
 func suppression(lines []string, comments []bool, i int, ruleID string) (string, bool) {
 	for _, j := range []int{i, i - 1} {
@@ -1357,27 +1506,8 @@ func SplitLines(content []byte) []string {
 	return lines
 }
 
-// Decode drops a UTF-8 byte order mark and turns UTF-16 text with a byte order mark into UTF-8.
-func Decode(content []byte) []byte {
-	if bytes.HasPrefix(content, utf8BOM) {
-		return content[len(utf8BOM):]
-	}
-	var order binary.ByteOrder
-	switch {
-	case bytes.HasPrefix(content, []byte{0xff, 0xfe}):
-		order = binary.LittleEndian
-	case bytes.HasPrefix(content, []byte{0xfe, 0xff}):
-		order = binary.BigEndian
-	default:
-		return content
-	}
-	body := content[2:]
-	units := make([]uint16, len(body)/2)
-	for i := range units {
-		units[i] = order.Uint16(body[2*i:])
-	}
-	return []byte(string(utf16.Decode(units)))
-}
+// Decode gives the text of a file as UTF-8, see walk.Decode.
+func Decode(content []byte) []byte { return walk.Decode(content) }
 
 // Snippet is a trimmed source line cut to a readable length, never inside a UTF-8 character.
 func Snippet(line string) string {

@@ -47,3 +47,46 @@ func FuzzDeviceFiles(f *testing.F) {
 		}
 	})
 }
+
+// code files: no crash, lines and columns inside the file, and the text without comments differs only by blanks
+func FuzzCodeFiles(f *testing.F) {
+	for _, s := range []string{
+		"import hashlib\ndef f(\n  data,\n  alg=\"md5\", # x\n):\n  return hashlib.new(alg, data)\nf(\n 1,\n \"sha1\")\n",
+		"import java.security.MessageDigest;\nclass A { String a = \"MD5\"; /* x\n */ void f() { MessageDigest\n .getInstance(this.a); } }\n",
+		"<?php\n$a = <<<EOT\n/*\nEOT;\n#[X] function h() { return md5(openssl_digest($x, 'md5')); }\n",
+		"const crypto = require('crypto');\nconst r = /[/*]+/g; const s = `a\n/* ${crypto.createHash('md5')}`; // b\n",
+		"use rsa::RsaPrivateKey;\nstruct S {\n #[cfg(test)]\n a: u8,\n}\nfn f() { RsaPrivateKey::new(&mut r, 2048); }\n",
+		"FROM x\nRUN keytool -genkeypair -keyalg RSA \\\n # c\n && echo \"x\"\n",
+		"kind: ConfigMap\ndata:\n  nginx.conf: |\n    ssl_protocols TLSv1;\n---\na:\n  - b\n",
+	} {
+		f.Add(s, uint8(0))
+	}
+	set := builtinSet(f)
+	names := []string{"a.py", "A.java", "a.php", "a.js", "a.rs", "Dockerfile", "a.yaml", "a.go", "a.cs", "a.c", "a.rb", "a.tf", "a.lua", "nginx.conf"}
+	f.Fuzz(func(t *testing.T, body string, name uint8) {
+		n := names[int(name)%len(names)]
+		lang := LanguageOf(n)
+		lines := SplitLines([]byte(body))
+		_, code := splitComments(commentKey(n, lang), lines)
+		for i, c := range code {
+			if len(c) > len(lines[i]) {
+				t.Fatalf("%s: line %d got longer", n, i+1)
+			}
+			for k := range len(c) {
+				if c[k] != ' ' && c[k] != lines[i][k] {
+					t.Fatalf("%s: line %d changed: %q from %q", n, i+1, c, lines[i])
+				}
+			}
+		}
+		fs := ScanFile(n, lang, []byte(body), set.ForLanguage(lang))
+		fs = append(fs, scanConfigMap(n, []byte(body), set.ForLanguage(ConfLanguage))...)
+		if lang == "rust" {
+			fs = rustInlineTests(fs, []byte(body), false, false)
+		}
+		for _, fd := range fs {
+			if fd.Location.Line < 1 || fd.Location.Line > len(lines) {
+				t.Errorf("line %d of %d", fd.Location.Line, len(lines))
+			}
+		}
+	})
+}

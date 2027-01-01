@@ -7,7 +7,7 @@ match:
     - '\bnew\s+(?:java\.util\.)?Random\s*\([^)]*\)\s*\.nextBytes\s*\(\s*{{secret}}'
   not_patterns:
     - '{{not_secret}}'
-    - '(?i)secure'
+    - '(?i)secure_?random'
     - '^\s*(?:this\.)?\w+\s*\[[^\]]+\]\s*=[^=]'
 finding:
   algorithm: java.util.Random
@@ -26,7 +26,7 @@ match:
     - '\bnew\s+(?:java\.util\.)?Random\s*\([^)]*\)\s*\.nextBytes\s*\(\s*{{nonce}}'
   not_patterns:
     - '{{not_secret}}'
-    - '(?i)secure'
+    - '(?i)secure_?random'
     - '^\s*(?:this\.)?\w+\s*\[[^\]]+\]\s*=[^=]'
 finding:
   algorithm: java.util.Random

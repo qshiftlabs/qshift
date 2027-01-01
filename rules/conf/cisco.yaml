@@ -68,11 +68,7 @@ match:
     - 'crypto ikev1 policy'
     - 'crypto ipsec ikev1 transform-set'
     - 'crypto ikev2 policy'
-  not_in_file:
-    - ' ppk manual'
-    - ' ppk dynamic'
-    - 'ml-kem'
-    - 'mlkem'
+  tunnel: true
   patterns:
     - '^\s+group\s+(\d+\s+)*(1[4-9]|2[0-9]|3[12])(\s|$)'
     - '^\s*(crypto\s+map\s+\S+\s+\d+\s+)?set\s+pfs\s+group(1[4-9]|2[0-9]|3[12])\s*$'

@@ -91,6 +91,7 @@ func ScanFiles(list []walk.File, opts Options) ([]model.Finding, int) {
 	var out []model.Finding
 	files := 0
 	walk.Read(wanted, maxFileBytes, opts.OnSkip, func(f walk.File, content []byte) {
+		content = walk.Decode(content)
 		fs := File(f.Rel, content, opts.Now)
 		//a YAML or JSON file counts only when it holds a certificate or key
 		if lower := strings.ToLower(f.Rel); len(fs) == 0 && (yamlExts[filepath.Ext(lower)] || filepath.Ext(lower) == ".json") {

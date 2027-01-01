@@ -285,7 +285,7 @@ Suppressed findings do not count. `--profile cnsa2` (default) follows NSA CNSA 2
 | `conf-groups-pq-removed` | a group list that removes its ML-KEM group with `-`, such as OpenSSL 3.5+ `Groups = DEFAULT:-X25519MLKEM768`: classic groups only (critical); `c-openssl-groups-pq-removed` is the same in `SSL_CTX_set1_groups_list` calls |
 | `conf-ssh-*` | `KexAlgorithms` that replaces the defaults without ML-KEM or sntrup761, SHA-1 key exchange, weak ciphers, MD5 or SHA-1 MACs, `ssh-rsa` / `ssh-dss` signatures; lists starting with `+` or `^` add to the defaults and `-` lists remove, as in OpenSSH |
 | `conf-openssl-*` | `MinProtocol` below TLS 1.2, `@SECLEVEL=0`, `default_md = sha1`, `default_bits` under 2048 |
-| `conf-wireguard-no-psk` | a WireGuard `[Peer]` in a file without any `PresharedKey`: the tunnel key comes from X25519 alone (critical) |
+| `conf-wireguard-no-psk` | a WireGuard `[Peer]` without a `PresharedKey`: its tunnel key comes from X25519 alone (critical) |
 | `conf-openvpn-*` | `tls-version-min 1.0/1.1`, `tls-version-max 1.2`, Blowfish, DES, 3DES, RC2 or CAST5 in `cipher` / `data-ciphers`, `auth MD5` or `SHA1` (medium) |
 | `conf-ipsec-*` | strongSwan and Libreswan proposals (`ike=`, `esp=`, `proposals =`) with MODP 768-1536, DES, 3DES, Blowfish or MD5 (high), SHA-1 (medium), and IKE key exchange without an ML-KEM additional exchange (critical) |
 | `conf-krb5-*` | Kerberos `allow_weak_crypto = true`, DES, 3DES or RC4 in the enctype lists |
@@ -313,7 +313,7 @@ AWS CloudFormation and SAM templates (`.yaml`, `.yml`, `.json` and `.template` f
 | `cfn-acm-classic-key`, `cfn-acmpca-pq-*` | `KeyAlgorithm` of an ACM certificate or a private CA |
 | `cfn-elb-policy-*` | `SslPolicy` of a load balancer without post-quantum key exchange (critical), with it (medium), or one of the CNSA2 policies (ok) |
 
-A device configuration is judged tunnel by tunnel (Juniper, Fortinet, Palo Alto, MikroTik): one tunnel with ML-KEM or a post-quantum preshared key does not hide the classic ones next to it. For Cisco one of them switches the check off for the whole file.
+A device configuration is judged tunnel by tunnel (Cisco, Juniper, Fortinet, Palo Alto, MikroTik): one tunnel with ML-KEM or a post-quantum preshared key does not hide the classic ones next to it.
 
 Values of passwords, secrets and preshared keys on a reported line of a config file are shown as `***`. Saved device configurations (`.conf`, `.cfg`, `.rsc`, `.scf`, `.xml`) are read up to 16 MB, other files up to 2 MB.
 

@@ -5,12 +5,16 @@ package deps
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
+	"encoding/xml"
 	"fmt"
+	"io"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -95,6 +99,45 @@ type file struct {
 	//built on first use by keyOffset and lineAt
 	keys     map[string][]int
 	newlines []int
+	//broken is why the file could not be read to its end
+	broken error
+}
+
+// textOf gives a manifest as UTF-8: PowerShell writes UTF-16, old XML files name ISO-8859-1
+func textOf(content []byte) []byte {
+	content = walk.Decode(content)
+	if utf8.Valid(content) {
+		return content
+	}
+	out := make([]rune, len(content))
+	for i, b := range content {
+		out[i] = rune(b)
+	}
+	return []byte(string(out))
+}
+
+// newXML reads XML that textOf already made UTF-8, whatever encoding its header names
+func newXML(content []byte) *xml.Decoder {
+	dec := xml.NewDecoder(bytes.NewReader(content))
+	dec.Strict = false
+	dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	return dec
+}
+
+// endXML notes an error that stopped the reading before the end
+func (f *file) endXML(err error) {
+	if err != io.EOF {
+		f.broken = fmt.Errorf("not valid XML: %w", err)
+	}
+}
+
+// readJSON reads a whole JSON manifest
+func (f *file) readJSON(content []byte, to any) bool {
+	err := json.Unmarshal(content, to)
+	if err != nil && len(bytes.TrimSpace(content)) > 0 {
+		f.broken = fmt.Errorf("not valid JSON: %w", err)
+	}
+	return err == nil
 }
 
 func (f *file) add(eco, name, version string, exact, lock bool, line int) {
@@ -272,13 +315,17 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 	walk.Read(wanted, maxFileBytes, opts.OnSkip, func(wf walk.File, content []byte) {
 		parse := parserFor(wf.Rel)
 		if parse == nil {
-			if !bytes.Contains(content, []byte("GODEBUG")) {
+			if !bytes.Contains(walk.Decode(content), []byte("GODEBUG")) {
 				return
 			}
 			parse = parseGodebugEnv
 		}
+		content = textOf(content)
 		f := &file{rel: wf.Rel, abs: wf.Path, lines: splitLines(content), set: set}
 		parse(f, content)
+		if f.broken != nil && opts.OnSkip != nil {
+			opts.OnSkip(wf.Rel, f.broken)
+		}
 		files = append(files, f)
 	})
 	now := opts.Now

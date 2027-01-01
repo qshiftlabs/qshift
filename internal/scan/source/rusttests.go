@@ -8,15 +8,39 @@ import (
 	"github.com/qshiftlabs/qshift/internal/model"
 )
 
-// #[cfg(test)], #[cfg(all(test, ...))] and #[cfg(any(test, ...))] on the next item
-var rustCfgTest = regexp.MustCompile(`^\s*#\[cfg\((?:(?:all|any)\(\s*)?test\b`)
+var (
+	// #[cfg(test)] and #[cfg(all(test, ...))] on the next item
+	rustCfgTest = regexp.MustCompile(`^\s*#\[cfg\((?:all\(\s*)?test\b`)
+	//any(test, feature = "testutils") is test code too, any(test, feature = "legacy") ships with the feature
+	rustCfgAny   = regexp.MustCompile(`^\s*#\[cfg\(\s*any\(\s*test\b([^\]]*)`)
+	rustFeature  = regexp.MustCompile(`feature\s*=\s*"([^"]*)"`)
+	rustTestName = regexp.MustCompile(`(?i)test|mock|bench|fuzz|proptest|arbitrary`)
+)
+
+// isRustCfgTest reports an attribute that leaves the next item out of normal builds
+func isRustCfgTest(line string) bool {
+	if rustCfgTest.MatchString(line) {
+		return true
+	}
+	m := rustCfgAny.FindStringSubmatch(line)
+	if m == nil {
+		return false
+	}
+	fs := rustFeature.FindAllStringSubmatch(m[1], -1)
+	for _, f := range fs {
+		if !rustTestName.MatchString(f[1]) {
+			return false
+		}
+	}
+	return len(fs) > 0
+}
 
 // rustTestLines marks the lines of Rust items under #[cfg(test)]: inline test modules and helpers. The
 // item runs from the attribute to the brace that closes its first block, or to its first ; when it has none.
 func rustTestLines(lines []string) []bool {
 	var in []bool
 	for i := 0; i < len(lines); i++ {
-		if !rustCfgTest.MatchString(lines[i]) {
+		if !isRustCfgTest(lines[i]) {
 			continue
 		}
 		if in == nil {
@@ -34,7 +58,7 @@ func rustTestLines(lines []string) []bool {
 // rustItemEnd returns the last line of the item that starts at or after line from: braces are counted
 // outside strings, character literals and comments.
 func rustItemEnd(lines []string, from int) int {
-	depth, opened := 0, false
+	depth, paren, opened := 0, 0, false
 	block := false
 	for i := from; i < len(lines); i++ {
 		l := lines[i]
@@ -68,12 +92,29 @@ func rustItemEnd(lines []string, from int) int {
 				if opened && depth == 0 {
 					return i
 				}
+				//the end of the struct or enum around a field
+				if depth < 0 {
+					return max(i-1, from)
+				}
+			case c == '(' || c == '[':
+				paren++
+			case c == ')' || c == ']':
+				paren--
+			case c == ',' && !opened && depth == 0 && paren <= 0 && !inGenerics(l[:k]):
+				//a field or an enum variant
+				return i
 			case c == ';' && !opened && depth == 0:
 				return i
 			}
 		}
 	}
 	return len(lines) - 1
+}
+
+// inGenerics reports whether the text ends inside <...>: HashMap<K, V>
+func inGenerics(s string) bool {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "->", ""), "=>", "")
+	return strings.Count(s, "<") > strings.Count(s, ">")
 }
 
 // skipRustString returns the index of the quote that closes the string starting at k
@@ -142,7 +183,7 @@ func rustTestModules(rel string, content []byte) []string {
 	}
 	var out []string
 	for i := 0; i < len(lines); i++ {
-		if !rustCfgTest.MatchString(lines[i]) {
+		if !isRustCfgTest(lines[i]) {
 			continue
 		}
 		//the item follows on the same line or after more attributes

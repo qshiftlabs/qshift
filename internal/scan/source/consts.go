@@ -62,27 +62,41 @@ var (
 var constLangs = map[string]bool{"python": true, "java": true, "csharp": true, "javascript": true, "go": true, "c": true,
 	"php": true, "ruby": true, "rust": true, "swift": true}
 
+// def1 is one definition of a name
+type def1 struct {
+	value string
+	line  int
+}
+
 // withConstants returns, for each line that uses a constant defined once in the file, the line with
 // the constant's value in its place ("" for every other line); nil when the file has none. Object and
 // dict properties (CIPHERS.legacy, CFG["legacy"]) and Python import aliases count as constants too.
 // used holds the lines that define a constant the file uses.
-func withConstants(lang string, lines []string, comments []bool) (out []string, used map[int]bool) {
+//
+// A name set more than once has the value of the last definition above in the same function. more holds the line with
+// the other values of that function: both branches of an if count.
+func withConstants(lang string, lines []string, comments []bool) (out []string, used map[int]bool, more map[int][]string) {
 	if !constLangs[lang] {
-		return nil, nil
+		return nil, nil, nil
 	}
 	type def struct {
 		value string
 		line  int
 		count int
+		//all definitions, when there are several with different values
+		all  []def1
+		same bool
 	}
 	defs := map[string]*def{}
 	props := map[string]*def{}
 	add := func(to map[string]*def, name, value string, i int) {
 		if d, ok := to[name]; ok {
 			d.count++
+			d.same = d.same && strings.EqualFold(d.value, value)
+			d.all = append(d.all, def1{value, i})
 			return
 		}
-		to[name] = &def{value: value, line: i, count: 1}
+		to[name] = &def{value: value, line: i, count: 1, all: []def1{{value, i}}, same: true}
 	}
 	aliases := map[string]string{}
 	var dotPkgs []string
@@ -166,10 +180,55 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		}
 		add(defs, m[1], value, i)
 	}
-	once := func(from map[string]*def) []string {
+	//functions, only read when a name has several values
+	var fns []string
+	several := false
+	for _, d := range defs {
+		several = several || !d.same
+	}
+	if several {
+		if fns = funcNames(lang, lines, comments); fns == nil {
+			fns = make([]string, len(lines))
+		}
+	}
+	//valueAt is the value of a name on line i, and the other values it can have there
+	valueAt := func(d *def, i int) (value string, line int, others []string, ok bool) {
+		if d.same {
+			return d.value, d.line, nil, true
+		}
+		at := -1
+		for k, one := range d.all {
+			if one.line < i && fns[one.line] == fns[i] && fns[i] != "" {
+				at = k
+			}
+		}
+		if at < 0 {
+			//a constant of the file, when it has one value there
+			for k, one := range d.all {
+				if fns[one.line] != "" {
+					continue
+				}
+				if at >= 0 && d.all[at].value != one.value {
+					return "", 0, nil, false
+				}
+				at = k
+			}
+			if at < 0 {
+				return "", 0, nil, false
+			}
+			return d.all[at].value, d.all[at].line, nil, true
+		}
+		for k, one := range d.all {
+			if k != at && one.line < i && fns[one.line] == fns[i] && one.value != d.all[at].value {
+				others = append(others, one.value)
+			}
+		}
+		return d.all[at].value, d.all[at].line, others, true
+	}
+	once := func(from map[string]*def, all bool) []string {
 		var names []string
 		for n, d := range from {
-			if d.count == 1 {
+			if all || d.same {
 				names = append(names, regexp.QuoteMeta(n))
 			}
 		}
@@ -181,10 +240,10 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		dotPkg = dotPkgs[0]
 	}
 	var use, propUse, aliasUse *regexp.Regexp
-	if names := once(defs); len(names) > 0 {
+	if names := once(defs, true); len(names) > 0 {
 		use = regexp.MustCompile(`\b(` + strings.Join(names, "|") + `)\b`)
 	}
-	if names := once(props); len(names) > 0 {
+	if names := once(props, false); len(names) > 0 {
 		alt := strings.Join(names, "|")
 		propUse = regexp.MustCompile(`\b[A-Za-z_][\w.]*(?:\.(` + alt + `)\b|\[\s*["'](` + alt + `)["']\s*\])`)
 	}
@@ -208,10 +267,11 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		aliasUse = regexp.MustCompile(before + strings.Join(names, "|") + after)
 	}
 	if use == nil && propUse == nil && aliasUse == nil && dotPkg == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	out = make([]string, len(lines))
 	used = map[int]bool{}
+	more = map[int][]string{}
 	found := false
 	for i, line := range lines {
 		if comments[i] {
@@ -225,12 +285,30 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				n := s[m[0]:m[1]]
 				//the name being set here (a keyword argument, an assignment) is not a use of the constant
 				rest := strings.TrimLeft(s[m[1]:], " \t")
-				if defs[n].line == i || (strings.HasPrefix(rest, "=") && !strings.HasPrefix(rest, "==")) {
+				if strings.HasPrefix(rest, "=") && !strings.HasPrefix(rest, "==") {
 					continue
 				}
-				b.WriteString(s[last:m[0]])
-				b.WriteString(defs[n].value)
-				used[defs[n].line] = true
+				value, at, others, ok := valueAt(defs[n], i)
+				if !ok || at == i {
+					continue
+				}
+				//self.ALG, this.algo, Hashes.ALG: the value takes the place of the whole name
+				from := m[0]
+				if q := ownPrefix.FindString(s[last:from]); q != "" {
+					from -= len(q)
+				}
+				for _, o := range others {
+					if len(more[i]) < maxVariants {
+						more[i] = append(more[i], s[:from]+o+s[m[1]:])
+					}
+				}
+				b.WriteString(s[last:from])
+				b.WriteString(value)
+				for _, one := range defs[n].all {
+					if defs[n].same || one.line == at {
+						used[one.line] = true
+					}
+				}
 				last = m[1]
 			}
 			b.WriteString(s[last:])
@@ -266,10 +344,13 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		}
 	}
 	if !found {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return out, used
+	return out, used, more
 }
+
+// ownPrefix is the object or class in front of a constant of the same file
+var ownPrefix = regexp.MustCompile(`(?:\$?\b(?:self|cls|this|static)(?:\.|->|::)|\b(?:[A-Z]\w*(?:\.|::))+)$`)
 
 // pyImportLines is the most lines one Python import list is read over
 const pyImportLines = 100

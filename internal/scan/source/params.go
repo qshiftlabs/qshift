@@ -18,9 +18,12 @@ type variant struct {
 const (
 	noteArg     = " (algorithm passed in as an argument in this file)"
 	noteDefault = " (algorithm from a parameter default in this file)"
+	noteConst   = " (one of the algorithms a name is set to in this function)"
 	//bounds that keep the work small on big files
 	maxBodyLines = 80
 	maxVariants  = 8
+	//a signature or call with one argument per line
+	maxArgLines = 30
 )
 
 var paramLangs = map[string]bool{"python": true, "javascript": true, "java": true, "csharp": true, "go": true, "c": true}
@@ -69,15 +72,21 @@ func withParams(lang string, lines []string, comments []bool) map[int][]variant 
 		if comments[i] || !strings.Contains(line, "(") {
 			continue
 		}
-		f, bodyFrom := parseDef(lang, line)
+		//def f(\n    data,\n    alg="md5",\n):
+		whole, last := openedCall(lines, comments, i, startsDef(lang, line))
+		f, bodyFrom := parseDef(lang, whole)
 		if f == nil {
 			continue
 		}
 		f.line = i
 		var body []int
-		if lang == "python" {
-			body = pyBody(lines, i, indentOf(line))
-		} else {
+		switch {
+		case lang == "python":
+			body = pyBody(lines, last, indentOf(line))
+		case last > i:
+			//the body starts on the line that closes the list
+			body = braceBody(lines, last, max(len(lines[last])-(len(whole)-bodyFrom), 0))
+		default:
 			body = braceBody(lines, i, bodyFrom)
 		}
 		for _, j := range body {
@@ -135,8 +144,17 @@ func withParams(lang string, lines []string, comments []bool) map[int][]variant 
 	//a method call on any object counts: only literal algorithm names are put in
 	call := regexp.MustCompile(`(?:^|[^\w])(` + strings.Join(names, "|") + `)\s*\(`)
 	for i, line := range lines {
-		if comments[i] || !hasAlgLiteral(line) {
+		if comments[i] {
 			continue
+		}
+		if !hasAlgLiteral(line) {
+			//new_hash(\n    "md5",\n)
+			if t := strings.TrimRight(line, " \t"); !strings.HasSuffix(t, "(") && !strings.HasSuffix(t, ",") || !call.MatchString(line) {
+				continue
+			}
+			if line, _ = openedCall(lines, comments, i, true); !hasAlgLiteral(line) {
+				continue
+			}
 		}
 		for _, m := range call.FindAllStringSubmatchIndex(line, -1) {
 			name := line[m[2]:m[3]]
@@ -164,6 +182,64 @@ func withParams(lang string, lines []string, comments []bool) map[int][]variant 
 		return nil
 	}
 	return out
+}
+
+// startsDef reports a line on which a function definition with an open parameter list can begin
+func startsDef(lang, line string) bool {
+	t := strings.TrimRight(line, " \t")
+	if !strings.HasSuffix(t, "(") && !strings.HasSuffix(t, ",") {
+		return false
+	}
+	switch lang {
+	case "python":
+		return strings.Contains(line, "def ")
+	case "go":
+		return strings.Contains(line, "func ")
+	}
+	return !strings.ContainsAny(t, `"'=`) || strings.Contains(t, "=> ") || lang == "javascript" && strings.Contains(t, "= (")
+}
+
+// openedCall is line i joined with the lines up to the one that closes its bracket, and the number of that line;
+// line i alone when it is closed there or join is false
+func openedCall(lines []string, comments []bool, i int, join bool) (string, int) {
+	if !join {
+		return lines[i], i
+	}
+	depth := 0
+	var quote byte
+	var b strings.Builder
+	for j := i; j < len(lines) && j <= i+maxArgLines; j++ {
+		if comments[j] {
+			continue
+		}
+		l := lines[j]
+		if j > i {
+			l = strings.TrimLeft(l, " \t")
+			b.WriteByte(' ')
+		}
+		b.WriteString(l)
+		for k := 0; k < len(l); k++ {
+			switch c := l[k]; {
+			case quote != 0:
+				if c == '\\' {
+					k++
+				} else if c == quote {
+					quote = 0
+				}
+			case c == '"' || c == '\'' || c == '`':
+				quote = c
+			case c == '(':
+				depth++
+			case c == ')':
+				depth--
+			}
+		}
+		quote = 0
+		if depth <= 0 {
+			return b.String(), j
+		}
+	}
+	return lines[i], i
 }
 
 // parseDef reads a function definition: its name, parameters and where on the line the body may start
