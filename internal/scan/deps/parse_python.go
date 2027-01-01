@@ -1,6 +1,7 @@
 package deps
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
 	"strings"
@@ -17,6 +18,10 @@ func addRequirement(f *file, req string, line int) {
 		return
 	}
 	spec := strings.TrimSpace(m[2])
+	//a sentence that starts with the name of a library
+	if spec != "" && !strings.ContainsAny(spec[:1], "<>=!~@(^*0123456789") {
+		return
+	}
 	if strings.HasPrefix(spec, "@") {
 		//direct URL: no version to compare
 		spec = ""
@@ -49,8 +54,17 @@ func parseRequirements(f *file, _ []byte) {
 // setupReq is a quoted requirement with a version operator, as in install_requires=["cryptography>=42"]
 var setupReq = regexp.MustCompile(`["']([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?\s*(?:===|==|>=|<=|~=|!=|>|<)[^"']*)["']`)
 
-// parseSetupPy takes only quoted strings with a version operator, so a name mentioned elsewhere is not a dependency
+var (
+	//install_requires=[...], requirements = [...], extras_require={...}
+	setupList = regexp.MustCompile(`\w*(?i:require)\w*\s*=\s*[\[({]`)
+	//a name alone, not the key of a dict
+	setupName = regexp.MustCompile(`["']([A-Za-z0-9][A-Za-z0-9._-]*(?:\[[^\]]*\])?)["']\s*([^\s]?)`)
+)
+
+// parseSetupPy takes quoted strings with a version operator, and names without one only inside a list of requirements,
+// so a name mentioned elsewhere is not a dependency
 func parseSetupPy(f *file, _ []byte) {
+	depth := 0
 	for i, raw := range f.lines {
 		if strings.HasPrefix(strings.TrimSpace(raw), "#") {
 			continue
@@ -58,6 +72,66 @@ func parseSetupPy(f *file, _ []byte) {
 		for _, m := range setupReq.FindAllStringSubmatch(raw, -1) {
 			addRequirement(f, m[1], i+1)
 		}
+		list := raw
+		if depth <= 0 {
+			at := setupList.FindStringIndex(raw)
+			if at == nil {
+				continue
+			}
+			list, depth = raw[at[1]-1:], 0
+		}
+		//what is behind the list on its last line is none of it
+		for k := 0; k < len(list); k++ {
+			switch list[k] {
+			case '[', '(', '{':
+				depth++
+			case ']', ')', '}':
+				depth--
+			}
+			if depth <= 0 {
+				list = list[:k+1]
+				break
+			}
+		}
+		for _, m := range setupName.FindAllStringSubmatch(list, -1) {
+			if m[2] != ":" {
+				addRequirement(f, m[1], i+1)
+			}
+		}
+	}
+}
+
+var (
+	condaFile = regexp.MustCompile(`^(?:.*[_-])?(?:environment|conda|env)(?:[_-].*)?\.ya?ml$`)
+	//- cryptography=41.0.0=py311h or - conda-forge::cryptography>=41
+	condaDep = regexp.MustCompile(`^\s*-\s+["']?(?:[\w./-]+::)?([A-Za-z0-9][A-Za-z0-9._-]*)\s*([=<>!~][^"'#]*)?["']?\s*(?:#.*)?$`)
+)
+
+// parseConda reads a conda environment: the list under dependencies and the one of pip inside it
+func parseConda(f *file, content []byte) {
+	if !bytes.Contains(content, []byte("dependencies:")) {
+		return
+	}
+	in := false
+	for i, raw := range f.lines {
+		t := strings.TrimSpace(raw)
+		if t == "" || t[0] == '#' {
+			continue
+		}
+		if raw[0] != ' ' && raw[0] != '-' {
+			in = strings.HasPrefix(t, "dependencies:")
+			continue
+		}
+		m := condaDep.FindStringSubmatch(raw)
+		if !in || m == nil {
+			continue
+		}
+		spec := strings.TrimSpace(m[2])
+		if strings.HasPrefix(spec, "=") && !strings.HasPrefix(spec, "==") {
+			//name=version or name=version=build
+			spec = "==" + strings.SplitN(spec[1:], "=", 2)[0]
+		}
+		addRequirement(f, m[1]+spec, i+1)
 	}
 }
 
@@ -119,7 +193,14 @@ func parsePyproject(f *file, content []byte) {
 func (e tomlEntry) pyVersion() string {
 	v, ok := e.str()
 	if !ok {
-		v, _ = e.inlineField("version")
+		//several entries, one per Python version: the lowest counts
+		for _, one := range e.inlineFields("version") {
+			a, okA := lowerBound(one)
+			b, okB := lowerBound(v)
+			if v == "" || okA && okB && compareVersions(a, b) < 0 {
+				v = one
+			}
+		}
 	}
 	if v == "*" {
 		return ""
@@ -180,7 +261,7 @@ func parsePackageLockTOML(eco string) parser {
 		blocks := map[int]*pkg{}
 		var order []int
 		for _, e := range parseTOML(content) {
-			if e.table != "package" {
+			if e.table != "package" && e.table != "packages" {
 				continue
 			}
 			p := blocks[e.block]

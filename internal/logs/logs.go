@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ type Stats struct {
 	// many of those offered a post-quantum one
 	Offered   int `json:"offered,omitempty"`
 	OfferedPQ int `json:"offeredPostQuantum,omitempty"`
+	// OfferedPQGotClassic counts connections that offered a post-quantum group and got a classic one
+	OfferedPQGotClassic int `json:"offeredPostQuantumGotClassic,omitempty"`
 	// Clients are the client families (from the User-Agent), the most classic connections first
 	Clients []Client `json:"clients,omitempty"`
 
@@ -88,17 +91,35 @@ func (s *Stats) Read(r io.Reader) error {
 	if s.groups == nil {
 		s.groups, s.clients = map[string]int{}, map[string]*Client{}
 	}
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		s.line(sc.Text())
+	br := bufio.NewReaderSize(r, 64*1024)
+	var line []byte
+	for {
+		part, more, err := br.ReadLine()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		//the rest of a very long line is dropped, the lines after it count
+		if len(line)+len(part) <= maxLine {
+			line = append(line, part...)
+		}
+		if !more {
+			s.line(string(line))
+			line = line[:0]
+		}
 	}
-	return sc.Err()
 }
+
+const maxLine = 1 << 20
 
 func (s *Stats) line(l string) {
 	s.Lines++
 	got, offered := groupsOf(l)
+	if got != nil && got.kind != tlsprobe.KindPQ && slices.ContainsFunc(offered, func(g group) bool { return g.kind == tlsprobe.KindPQ }) {
+		s.OfferedPQGotClassic++
+	}
 	if len(offered) > 0 {
 		s.Offered++
 		for _, g := range offered {
@@ -255,7 +276,7 @@ func major(v string) string {
 
 // Done sorts the groups and clients for output.
 func (s *Stats) Done() {
-	s.Groups = s.Groups[:0]
+	s.Groups = []Count{}
 	for n, c := range s.groups {
 		k := tlsprobe.KindClassic
 		for _, g := range known {

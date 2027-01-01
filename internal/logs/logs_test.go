@@ -135,3 +135,23 @@ func TestClientOf(t *testing.T) {
 		}
 	}
 }
+
+func TestServerPicksClassic(t *testing.T) {
+	var s Stats
+	in := strings.Repeat(`1.2.3.4 - - "GET / HTTP/1.1" 200 X25519 X25519MLKEM768:X25519 "curl/8"`+"\n", 9) +
+		strings.Repeat("x", 3<<20) + "\n" + `1.2.3.4 - - "GET / HTTP/1.1" 200 X25519MLKEM768 X25519MLKEM768:X25519 "curl/8"` + "\n"
+	if err := s.Read(strings.NewReader(in)); err != nil {
+		t.Fatal(err)
+	}
+	s.Done()
+	if s.Lines != 11 || s.PQ != 1 || s.OfferedPQ != 10 || s.OfferedPQGotClassic != 9 {
+		t.Errorf("%+v", s)
+	}
+	var none Stats
+	if none.Read(strings.NewReader("a\n")); true {
+		none.Done()
+	}
+	if none.Groups == nil {
+		t.Error("groups must be a list, also when empty")
+	}
+}

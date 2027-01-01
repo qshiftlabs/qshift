@@ -280,7 +280,7 @@ func berRead(r io.Reader) ([]byte, error) {
 	n := int(h[1])
 	if h[1]&0x80 != 0 {
 		k := int(h[1] & 0x7f)
-		if k == 0 || k > 3 {
+		if k == 0 || k > 4 {
 			return nil, errors.New("not an LDAP answer (length)")
 		}
 		lb := make([]byte, k)
@@ -292,7 +292,7 @@ func berRead(r io.Reader) ([]byte, error) {
 			n = n<<8 | int(b)
 		}
 	}
-	if n > maxBER {
+	if n < 0 || n > maxBER {
 		return nil, errors.New("LDAP answer too long")
 	}
 	body := make([]byte, n)
@@ -308,7 +308,7 @@ func berNext(b []byte) (berItem, []byte, error) {
 	tag, n, pos := b[0], int(b[1]), 2
 	if b[1]&0x80 != 0 {
 		k := int(b[1] & 0x7f)
-		if k == 0 || k > 3 || len(b) < 2+k {
+		if k == 0 || k > 4 || len(b) < 2+k {
 			return berItem{}, nil, errors.New("bad BER length")
 		}
 		n = 0
@@ -317,7 +317,7 @@ func berNext(b []byte) (berItem, []byte, error) {
 		}
 		pos += k
 	}
-	if len(b)-pos < n {
+	if n < 0 || len(b)-pos < n {
 		return berItem{}, nil, errors.New("short BER")
 	}
 	return berItem{tag, b[pos : pos+n]}, b[pos+n:], nil

@@ -36,6 +36,10 @@ type Info struct {
 	RPM bool
 	// Settings counts the environment, entrypoint and command lines of the image config written to ConfigFile
 	Settings int
+	// Others are further images of the archive, which are not scanned
+	Others []string
+	// Packages is set when a package list was found
+	Packages bool
 }
 
 // ConfigFile is written at the top of the unpacked image with the image config's environment (one
@@ -107,11 +111,11 @@ func Unpack(archive, dest string) (*Info, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", archive, err)
 	}
-	layers, tags, config, err := layerList(f, idx)
+	layers, tags, config, others, err := layerList(f, idx)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", archive, err)
 	}
-	info := &Info{Tags: tags, Layers: len(layers)}
+	info := &Info{Tags: tags, Layers: len(layers), Others: others}
 	u := &unpacker{dest: dest, info: info}
 	for _, l := range layers {
 		e, ok := idx[l]
@@ -213,7 +217,7 @@ func writeSettings(f *os.File, idx map[string]entry, config, dest string, info *
 }
 
 // layerList reads the layer order and the config file from manifest.json (docker save) or index.json (OCI)
-func layerList(f *os.File, idx map[string]entry) ([]string, []string, string, error) {
+func layerList(f *os.File, idx map[string]entry) (layers, tags []string, config string, others []string, err error) {
 	if _, ok := idx["manifest.json"]; ok {
 		var m []struct {
 			Config   string
@@ -221,20 +225,25 @@ func layerList(f *os.File, idx map[string]entry) ([]string, []string, string, er
 			Layers   []string
 		}
 		if err := readJSON(f, idx, "manifest.json", &m); err != nil {
-			return nil, nil, "", err
+			return nil, nil, "", nil, err
 		}
 		if len(m) == 0 {
-			return nil, nil, "", errors.New("manifest.json lists no image")
+			return nil, nil, "", nil, errors.New("manifest.json lists no image")
 		}
-		var layers []string
 		for _, l := range m[0].Layers {
 			layers = append(layers, path.Clean(l))
 		}
-		config := ""
 		if m[0].Config != "" {
 			config = path.Clean(m[0].Config)
 		}
-		return layers, m[0].RepoTags, config, nil
+		for _, other := range m[1:] {
+			name := "without a name"
+			if len(other.RepoTags) > 0 {
+				name = other.RepoTags[0]
+			}
+			others = append(others, name)
+		}
+		return layers, m[0].RepoTags, config, others, nil
 	}
 	type desc struct {
 		MediaType   string            `json:"mediaType"`
@@ -251,24 +260,21 @@ func layerList(f *os.File, idx map[string]entry) ([]string, []string, string, er
 		Layers    []desc `json:"layers"`
 	}
 	if err := readJSON(f, idx, "index.json", &ix); err != nil {
-		return nil, nil, "", errors.New("not a saved container image: no manifest.json or index.json")
+		return nil, nil, "", nil, errors.New("not a saved container image: no manifest.json or index.json")
 	}
-	var tags []string
 	//an index can point to another index (several platforms); take linux/amd64, else the first
 	for depth := 0; depth < 4; depth++ {
 		if len(ix.Layers) > 0 {
-			var layers []string
 			for _, l := range ix.Layers {
 				if strings.Contains(l.MediaType, "zstd") {
-					return nil, nil, "", errors.New("zstd compressed layers are not supported: save the image with gzip layers")
+					return nil, nil, "", nil, errors.New("zstd compressed layers are not supported: save the image with gzip layers")
 				}
 				layers = append(layers, blob(l.Digest))
 			}
-			config := ""
 			if ix.Config.Digest != "" {
 				config = blob(ix.Config.Digest)
 			}
-			return layers, tags, config, nil
+			return layers, tags, config, others, nil
 		}
 		if len(ix.Manifests) == 0 {
 			break
@@ -280,17 +286,24 @@ func layerList(f *os.File, idx map[string]entry) ([]string, []string, string, er
 				break
 			}
 		}
+		//the platforms of one image share its name, other images have their own
+		const refName = "org.opencontainers.image.ref.name"
+		for _, m := range ix.Manifests {
+			if n := m.Annotations[refName]; n != "" && n != pick.Annotations[refName] {
+				others = append(others, n)
+			}
+		}
 		if t := pick.Annotations["org.opencontainers.image.ref.name"]; t != "" && tags == nil {
 			tags = []string{t}
 		}
 		next := ix
 		next.Manifests, next.Config, next.Layers = nil, desc{}, nil
 		if err := readJSON(f, idx, blob(pick.Digest), &next); err != nil {
-			return nil, nil, "", err
+			return nil, nil, "", nil, err
 		}
 		ix = next
 	}
-	return nil, nil, "", errors.New("index.json leads to no layers")
+	return nil, nil, "", nil, errors.New("index.json leads to no layers")
 }
 
 func blob(digest string) string {
@@ -343,6 +356,9 @@ func (u *unpacker) layer(r io.Reader) error {
 		case tar.TypeDir:
 			//folders come with the files kept in them
 		case tar.TypeReg:
+			if strings.HasPrefix(rel, "var/lib/dpkg/status") || strings.HasSuffix(rel, "lib/apk/db/installed") {
+				u.info.Packages = true
+			}
 			if !Keep(rel) || h.Size > maxFileBytes {
 				u.info.Skipped++
 				continue
@@ -447,7 +463,9 @@ func (u *unpacker) clearDir(rel string) {
 var (
 	skipTop = map[string]bool{"bin": true, "sbin": true, "lib": true, "lib32": true, "lib64": true, "libx32": true, "boot": true,
 		"dev": true, "proc": true, "sys": true, "run": true, "tmp": true, "mnt": true, "media": true, "usr": true, "var": true}
-	keepUnder = []string{"usr/local/", "usr/src/", "var/www/", "var/lib/dpkg/status", "lib/apk/db/installed"}
+	keepUnder = []string{"usr/local/", "usr/src/", "var/www/", "var/lib/dpkg/status", "lib/apk/db/installed", "usr/lib/apk/db/installed",
+		//code of AWS Lambda images and of older Node images
+		"var/task/", "var/lang/", "var/runtime/", "usr/app/"}
 	//the distribution's CA bundle and package signing keys are the same in every image
 	skipUnder = []string{"usr/local/lib/", "usr/local/include/", "usr/local/share/", "usr/local/go/", "usr/local/man/",
 		"etc/ssl/certs/", "etc/pki/ca-trust/", "etc/pki/tls/certs/", "etc/ca-certificates/", "etc/ssl/cert.pem",

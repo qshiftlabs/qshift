@@ -35,7 +35,9 @@ type Options struct {
 type File struct {
 	// Path is the file path joined to the root, Rel its slash path relative to the root
 	Path, Rel string
-	Entry     fs.DirEntry
+	// At is where the file belongs when Path is a copy of it somewhere else, "" otherwise
+	At    string
+	Entry fs.DirEntry
 }
 
 // folders listed and files read at the same time: on network and shared folders (VM shares, SMB, NFS)

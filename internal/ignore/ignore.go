@@ -31,6 +31,8 @@ type Matcher struct {
 	cache  map[string][]rule
 	// tracked are the files in the git index and trackedDirs their folders, slash paths relative to top
 	tracked, trackedDirs map[string]bool
+	// nested are the repositories below this one (submodules), by folder; nil for a folder that is none
+	nested map[string]*Matcher
 }
 
 // New makes a matcher for root: it reads .git/info/exclude and the .gitignore files from the repository top
@@ -59,13 +61,14 @@ func New(root string) *Matcher {
 	} else {
 		prefix += "/"
 	}
-	m := &Matcher{top: top, prefix: prefix, cache: map[string][]rule{}, tracked: trackedPaths(top), trackedDirs: map[string]bool{}}
+	m := &Matcher{top: top, prefix: prefix, cache: map[string][]rule{}, tracked: trackedPaths(top), trackedDirs: map[string]bool{}, nested: map[string]*Matcher{}}
 	for f := range m.tracked {
 		for d := path.Dir(f); d != "." && !m.trackedDirs[d]; d = path.Dir(d) {
 			m.trackedDirs[d] = true
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(top, ".git", "info", "exclude")); err == nil {
+	_, common := gitDirs(top)
+	if data, err := os.ReadFile(filepath.Join(common, "info", "exclude")); err == nil {
 		m.cache["\x00exclude"] = parse(string(data), "")
 	}
 	return m
@@ -77,7 +80,12 @@ func (m *Matcher) Ignored(rel string, dir bool) bool {
 	if full == ".git" || strings.HasPrefix(full, ".git/") {
 		return false
 	}
-	if dir && m.trackedDirs[full] || !dir && m.tracked[full] {
+	//a submodule has rules and an index of its own
+	if sub, rest := m.below(full); sub != nil {
+		return sub.Ignored(rest, dir)
+	}
+	//the index names the folder of a submodule like a file
+	if dir && m.trackedDirs[full] || m.tracked[full] {
 		return false
 	}
 	//an ignored folder kept open for its tracked files still hides everything else in it
@@ -89,6 +97,34 @@ func (m *Matcher) Ignored(rel string, dir bool) bool {
 		}
 	}
 	return m.ignored(full, dir)
+}
+
+// below gives the repository inside this one that full is in, and its path there
+func (m *Matcher) below(full string) (*Matcher, string) {
+	for i := strings.IndexByte(full, '/'); i > 0; {
+		dir := full[:i]
+		m.mu.Lock()
+		sub, known := m.nested[dir]
+		m.mu.Unlock()
+		if !known {
+			at := filepath.Join(m.top, filepath.FromSlash(dir))
+			if _, err := os.Stat(filepath.Join(at, ".git")); err == nil {
+				sub = New(at)
+			}
+			m.mu.Lock()
+			m.nested[dir] = sub
+			m.mu.Unlock()
+		}
+		if sub != nil {
+			return sub, full[i+1:]
+		}
+		next := strings.IndexByte(full[i+1:], '/')
+		if next < 0 {
+			break
+		}
+		i += 1 + next
+	}
+	return nil, ""
 }
 
 // ignored applies the .gitignore rules to full (slash path relative to the repository top)

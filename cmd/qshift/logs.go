@@ -35,7 +35,7 @@ func cmdLogs(args []string, stdout, stderr io.Writer) int {
 	}
 	files, err := parseInterspersed(fs, args)
 	if err != nil {
-		return exitError
+		return flagExit(err)
 	}
 	if !textOrJSON(*format, stderr) {
 		return exitError
@@ -122,6 +122,10 @@ func writeLogStats(w io.Writer, s *logs.Stats, top int) {
 		fmt.Fprintf(w, "The server picks no post-quantum group although %s of the clients offer one: turn on X25519MLKEM768 (qshift fix, or the guides at qshiftlabs.com/guides). Clients without it keep their classic group, so nothing breaks.\n", pct(s.OfferedPQ, s.Offered))
 	case s.PQ == 0:
 		fmt.Fprintln(w, "The server picks no post-quantum group. Turn on X25519MLKEM768 (qshift fix, or the guides at qshiftlabs.com/guides); clients without it keep their classic group. Log $ssl_curves too to see how many clients offer it.")
+	case s.OfferedPQGotClassic > 0:
+		fmt.Fprintf(w, "%d of the connections that offered a post-quantum group got a classic one: some server behind this log has X25519MLKEM768 off or not first in its list (qshift fix, or the guides at qshiftlabs.com/guides).\n", s.OfferedPQGotClassic)
+	case s.Offered < s.WithTLS:
+		fmt.Fprintln(w, "The server gives post-quantum key exchange. Log $ssl_curves too to see whether the classic connections above came from clients that do not offer it (old browsers, scripts, bots).")
 	default:
 		fmt.Fprintln(w, "The server already gives post-quantum key exchange to every client that offers it; the classic ones above did not offer it (old browsers, scripts, bots). Updating those clients raises the share.")
 	}

@@ -131,3 +131,20 @@ func TestGeneratedFilesAreNamed(t *testing.T) {
 		t.Errorf("%+v %q", c, lines)
 	}
 }
+
+// a file that two scans read is one file
+func TestCoverageCountsFilesOnce(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "setup.py"), []byte("setup(install_requires=[\"cryptography==41.0.0\"])\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	run([]string{"scan", dir, "--format", "json"}, &out, &errOut)
+	var res model.ScanResult
+	if err := json.Unmarshal(out.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.FilesScanned != 1 || res.Coverage.FilesAnalyzed != 1 || res.Coverage.FilesFound != 1 {
+		t.Errorf("%d scanned, %+v", res.FilesScanned, res.Coverage)
+	}
+}

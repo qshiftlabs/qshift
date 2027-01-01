@@ -182,6 +182,7 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 	for i, o := range outs {
 		if o.err != nil {
 			fmt.Fprintf(stderr, "%s://%s: %s\n", targets[i].scheme, text.Clean(targets[i].addr), text.Clean(o.err.Error()))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("not checked: %s://%s (%s)", targets[i].scheme, text.Clean(targets[i].addr), text.Clean(o.err.Error())))
 			failed++
 			continue
 		}
@@ -195,6 +196,9 @@ func cmdProbe(args []string, stdout, stderr io.Writer) int {
 	applyGrade(res, profile)
 	if len(res.Endpoints) == 0 {
 		noGrade(res)
+	}
+	if *rf.cqPath != "" && len(res.Findings) > 0 {
+		fmt.Fprintln(stderr, "note: a Code Quality report lists findings in files only, so it has none of the server findings")
 	}
 	code := emit(res, set, rf.opts(threshold, ""), stdout, stderr)
 	//a server that could not be checked is an error, even when the others hit --fail-on

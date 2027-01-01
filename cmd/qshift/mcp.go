@@ -197,8 +197,9 @@ var mcpTools = []mcpTool{
 				"kind":  map[string]any{"type": "string", "enum": []string{"pq", "classic"}},
 				"count": intProp("connections"),
 			}, "name", "kind", "count")},
-			"offered":            intProp("lines that logged the groups the client offered"),
-			"offeredPostQuantum": intProp("of those, clients that offered a post-quantum group"),
+			"offered":                      intProp("lines that logged the groups the client offered"),
+			"offeredPostQuantum":           intProp("of those, clients that offered a post-quantum group"),
+			"offeredPostQuantumGotClassic": intProp("of those, connections that still got a classic group: the server side is at fault"),
 			"clients": map[string]any{"type": "array", "items": object(map[string]any{
 				"name":        strProp("client family from the User-Agent"),
 				"total":       intProp("connections"),

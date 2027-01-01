@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/qshiftlabs/qshift/internal/model"
@@ -28,7 +29,9 @@ const GoTLSDefaultRule = "go-tls-hybrid-default"
 const GodebugWeakRule = "go-godebug-weak"
 
 var (
-	goLine         = regexp.MustCompile(`^go\s+(\d+(?:\.\d+)*)`)
+	goLine = regexp.MustCompile(`^go\s+(\d+(?:\.\d+)*)`)
+	//replace github.com/a/b v1.2.0 => github.com/c/d v1.3.0
+	goReplace      = regexp.MustCompile(`^(?:replace\s+)?(\S+)(?:\s+(v\S+))?\s+=>\s+(\S+)(?:\s+(v\S+))?`)
 	goRequire      = regexp.MustCompile(`^(?:require\s+)?([A-Za-z0-9._~/-]+\.[A-Za-z0-9._~/-]+)\s+(v[0-9][^\s]*)`)
 	goDebugDefault = regexp.MustCompile(`\bdefault=go(\d+(?:\.\d+)*)\b`)
 	//only tlsmlkem decides X25519MLKEM768; tlssecpmlkem is the SecP256r1 group
@@ -154,6 +157,24 @@ func parseGoMod(f *file, _ []byte) {
 			f.goTLSDefault("godebug tlsmlkem=1", at)
 		}
 	}()
+	//the build takes what stands on the right side; a folder there has no version, and a fork
+	//under another name is still named by what it is a fork of
+	var replaced [][]string
+	defer func() {
+		//one for a single version goes before one for all
+		slices.SortStableFunc(replaced, func(a, b []string) int { return strings.Compare(b[1], a[1]) })
+		done := map[int]bool{}
+		for _, r := range replaced {
+			for i := range f.deps {
+				if done[i] {
+					continue
+				}
+				if d := &f.deps[i]; d.name == r[0] && r[2] == r[0] && (r[1] == "" || r[1] == d.version) && r[3] != "" {
+					d.version, done[i] = r[3], true
+				}
+			}
+		}
+	}()
 	for i, raw := range f.lines {
 		t := strings.TrimSpace(raw)
 		if j := strings.Index(t, "//"); j >= 0 {
@@ -189,6 +210,10 @@ func parseGoMod(f *file, _ []byte) {
 			for _, id := range f.godebugRules(t) {
 				f.godebug(id, i+1)
 			}
+		case block == "replace" || strings.HasPrefix(t, "replace "):
+			if m := goReplace.FindStringSubmatch(t); m != nil {
+				replaced = append(replaced, m[1:])
+			}
 		case block == "require" || strings.HasPrefix(t, "require "):
 			if m := goRequire.FindStringSubmatch(t); m != nil {
 				f.add("golang", m[1], m[2], true, false, i+1)
@@ -218,6 +243,40 @@ func (f *file) godebug(id string, line int) {
 	f.finding(fd, line)
 }
 
+var msbuildRef = regexp.MustCompile(`\$\([\w.-]+\)`)
+
+var (
+	msbuildGroup    = regexp.MustCompile(`(?s)<PropertyGroup\s[^>]*\bCondition\s*=.*?</PropertyGroup>`)
+	msbuildProperty = regexp.MustCompile(`<([\w.-]+)(\s[^<>]*)?>\s*([^<>\s]+)\s*</([\w.-]+)>`)
+)
+
+// msbuildProperties are the values a project or props file sets: the last one without a condition, as MSBuild takes it,
+// else the lowest version of those under a condition
+func msbuildProperties(content []byte) map[string]string {
+	text := xmlComment.ReplaceAllString(string(content), "")
+	out, maybe := map[string]string{}, map[string]string{}
+	read := func(text string, conditional bool) {
+		for _, m := range msbuildProperty.FindAllStringSubmatch(text, -1) {
+			if m[1] != m[4] {
+				continue
+			}
+			if !conditional && !strings.Contains(m[2], "Condition") {
+				out[m[1]] = m[3]
+			} else if old := maybe[m[1]]; old == "" || compareVersions(m[3], old) < 0 {
+				maybe[m[1]] = m[3]
+			}
+		}
+	}
+	read(msbuildGroup.ReplaceAllString(text, ""), false)
+	read(strings.Join(msbuildGroup.FindAllString(text, -1), "\n"), true)
+	for k, v := range maybe {
+		if out[k] == "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // parseMSBuild reads PackageReference / PackageVersion items of project and props files
 func parseMSBuild(f *file, content []byte) {
 	dec := newXML(content)
@@ -227,13 +286,39 @@ func parseMSBuild(f *file, content []byte) {
 		open          bool
 	}
 	var inVersion bool
+	//an MSBuild property such as $(BcVersion): set in this file or in the props files above it
+	var props map[string]string
+	resolve := func(v string) string {
+		if props == nil {
+			props = map[string]string{}
+			for _, b := range append([][]byte{content}, f.above("Directory.Packages.props", "Directory.Build.props", "eng/Versions.props", "Versions.props")...) {
+				for k, x := range msbuildProperties(b) {
+					if k = strings.ToLower(k); props[k] == "" {
+						props[k] = x
+					}
+				}
+			}
+		}
+		for n := 0; n < 5 && strings.Contains(v, "$("); n++ {
+			v = msbuildRef.ReplaceAllStringFunc(v, func(m string) string {
+				if x := props[strings.ToLower(m[2:len(m)-1])]; x != "" {
+					return x
+				}
+				return m
+			})
+		}
+		if strings.Contains(v, "$(") {
+			return ""
+		}
+		return v
+	}
 	flush := func() {
 		if cur.open && cur.name != "" {
-			if strings.Contains(cur.version, "$(") {
-				//an MSBuild property such as $(BcVersion): the version is set elsewhere, so it is unknown here
-				cur.version = ""
+			v, ref := cur.version, ""
+			if strings.Contains(v, "$(") {
+				v, ref = resolve(v), v
 			}
-			f.add("nuget", cur.name, cur.version, isPlainVersion(cur.version), false, cur.line)
+			f.addRef("nuget", cur.name, v, ref, cur.line)
 		}
 		cur.open = false
 	}
@@ -319,6 +404,13 @@ func parseCargoToml(f *file, content []byte) {
 	}
 	var list []tableDep
 	for _, e := range parseTOML(content) {
+		//rustls.version = "0.21" under [dependencies] is a line of [dependencies.rustls]
+		if k, field, ok := strings.Cut(e.key, "."); ok && isDeps(e.table) {
+			if tables[e.table+"."+k] == nil {
+				e.tableLine = e.line
+			}
+			e.table, e.key = e.table+"."+k, field
+		}
 		if isDeps(e.table) {
 			d := tableDep{name: e.key, line: e.line}
 			if v, ok := e.str(); ok {
@@ -442,6 +534,40 @@ func addConan(f *file, ref string, line int) {
 	f.add("conan", m[1], v, exact, false, line)
 }
 
+// conanLocked is "openssl/3.0.8#rev%time" in the lists of conan.lock, or "ref": "openssl/1.1.1k" in version 1
+var conanLocked = regexp.MustCompile(`"([a-z0-9_][a-z0-9_.+-]*)/([^"/@#%\s]+)(?:[@#%][^"]*)?"`)
+
+func parseConanLock(f *file, content []byte) {
+	var lock struct {
+		Requires []string `json:"requires"`
+		Build    []string `json:"build_requires"`
+		Graph    struct {
+			Nodes map[string]struct {
+				Ref string `json:"ref"`
+			} `json:"nodes"`
+		} `json:"graph_lock"`
+	}
+	if !f.readJSON(content, &lock) {
+		return
+	}
+	//what stands under overrides was replaced
+	used := map[string]bool{}
+	for _, r := range append(lock.Requires, lock.Build...) {
+		used[r] = true
+	}
+	for _, n := range lock.Graph.Nodes {
+		used[n.Ref] = true
+	}
+	for i, l := range f.lines {
+		for _, m := range conanLocked.FindAllStringSubmatch(l, -1) {
+			if ref := strings.Trim(m[0], `"`); used[ref] {
+				used[ref] = false
+				f.add("conan", m[1], m[2], true, true, i+1)
+			}
+		}
+	}
+}
+
 func parseConanTxt(f *file, _ []byte) {
 	section := ""
 	for i, raw := range f.lines {
@@ -476,6 +602,7 @@ func parseConanPy(f *file, _ []byte) {
 func parseVcpkg(f *file, content []byte) {
 	var v struct {
 		Dependencies []json.RawMessage `json:"dependencies"`
+		Features     json.RawMessage   `json:"features"`
 		Overrides    []struct {
 			Name    string `json:"name"`
 			Version string `json:"version"`
@@ -494,7 +621,25 @@ func parseVcpkg(f *file, content []byte) {
 		overridden[o.Name] = true
 		f.add("vcpkg", o.Name, ver, ver != "", false, f.lineAt(content, nameOffset(content, o.Name, from)))
 	}
+	//features have dependencies of their own: a map by name, or a list
+	type feature struct {
+		Dependencies []json.RawMessage `json:"dependencies"`
+	}
+	var byName map[string]feature
+	var list []feature
+	if json.Unmarshal(v.Features, &byName) != nil {
+		_ = json.Unmarshal(v.Features, &list)
+	}
+	for _, x := range byName {
+		list = append(list, x)
+	}
+	for _, x := range list {
+		v.Dependencies = append(v.Dependencies, x.Dependencies...)
+	}
 	deps := f.keyOffset(content, "dependencies", 0)
+	if at := f.keyOffset(content, "features", 0); at > 0 && at < deps {
+		deps = at
+	}
 	for _, raw := range v.Dependencies {
 		var name, min string
 		var obj struct {

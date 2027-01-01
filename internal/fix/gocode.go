@@ -26,7 +26,10 @@ var (
 	goFirstCurve = regexp.MustCompile(`^(\s*)(tls\.\w+\s*[,}].*)$`)
 	goGenerated  = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
 	goBranch     = regexp.MustCompile(`^\s*(case\b.*:|default:|if\b.*\{|\}\s*else\b.*\{)\s*(//.*)?$`)
-	goBuildOld   = regexp.MustCompile(`(?m)^//go:build .*!go1\.`)
+	//lines between a condition and what it guards
+	goSkip     = regexp.MustCompile(`^\s*(?://.*)?$`)
+	goInline   = regexp.MustCompile(`^\s*(?:if\b.*\{|case\b[^"]*:|\}\s*else\b.*\{).*\bMinVersion`)
+	goBuildOld = regexp.MustCompile(`(?m)^//go:build .*!go1\.`)
 )
 
 // GoCode raises an old crypto/tls MinVersion to TLS 1.2 and puts X25519MLKEM768 first in a classic-only
@@ -50,10 +53,17 @@ func GoCode(rel string, content []byte, set *rules.Set, hybrid bool) Result {
 				return edit{}, "the file also sets a MaxVersion below TLS 1.2: raise both together"
 			}
 			//under if or case the old version is somebody's setting, not a default
-			if n > 1 && goBranch.MatchString(noEOL(lines[n-2])) {
+			above := n - 2
+			for above >= 0 && goSkip.MatchString(noEOL(lines[above])) {
+				above--
+			}
+			if above >= 0 && goBranch.MatchString(noEOL(lines[above])) || goInline.MatchString(body) {
 				return edit{}, "it is set only on a condition: check what asks for the old version"
 			}
 			if m := goMinVersion.FindStringSubmatch(body); m != nil {
+				if strings.Count(m[1], `"`)%2 == 1 || strings.Count(m[1], "`")%2 == 1 {
+					return edit{}, "it stands in a text, not in code"
+				}
 				return edit{line: n, to: m[1] + "VersionTLS12" + m[2], server: goServer}, ""
 			}
 			return edit{}, notRewritten

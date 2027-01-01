@@ -3,6 +3,7 @@ package deps
 import (
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -31,10 +32,6 @@ var (
 
 	//"node-forge": ["node-forge@1.3.1", "", {...}, "sha512-..."]
 	bunLockPkg = regexp.MustCompile(`^\s*"[^"]+"\s*:\s*\[\s*"((?:@[^@"/]+/)?[^@"]+)@([^"]+)"`)
-
-	//"BouncyCastle.Cryptography": {   then   "resolved": "2.4.0"
-	nugetLockKey      = regexp.MustCompile(`^\s*"([^"]+)"\s*:\s*\{\s*$`)
-	nugetLockResolved = regexp.MustCompile(`^\s*"resolved"\s*:\s*"([^"]+)"`)
 )
 
 func parseGemfileLock(f *file, _ []byte) {
@@ -82,15 +79,24 @@ func parsePackageResolved(f *file, _ []byte) {
 }
 
 func parsePackageSwift(f *file, _ []byte) {
+	//one call often goes over several lines
+	lines := make([]string, len(f.lines))
 	for i, raw := range f.lines {
-		if strings.HasPrefix(strings.TrimSpace(raw), "//") {
-			continue
+		if !strings.HasPrefix(strings.TrimSpace(raw), "//") {
+			lines[i] = raw
 		}
-		for _, m := range swiftPackage.FindAllStringSubmatch(raw, -1) {
-			name := strings.TrimSuffix(path.Base(strings.TrimSuffix(m[1], "/")), ".git")
-			version := firstNonEmpty(m[3], m[4], m[5])
-			f.add("swift", name, version, m[2] == "exact" || strings.Contains(m[0], ".exact"), false, i+1)
+	}
+	text := strings.Join(lines, "\n")
+	for _, at := range swiftPackage.FindAllStringSubmatchIndex(text, -1) {
+		m := make([]string, len(at)/2)
+		for k := range m {
+			if at[2*k] >= 0 {
+				m[k] = text[at[2*k]:at[2*k+1]]
+			}
 		}
+		name := strings.TrimSuffix(path.Base(strings.TrimSuffix(m[1], "/")), ".git")
+		version := firstNonEmpty(m[3], m[4], m[5])
+		f.add("swift", name, version, m[2] == "exact" || strings.Contains(m[0], ".exact"), false, 1+strings.Count(text[:at[2]], "\n"))
 	}
 }
 
@@ -129,14 +135,22 @@ func parseBunLock(f *file, _ []byte) {
 	}
 }
 
-func parseNugetLock(f *file, _ []byte) {
-	name, at := "", 0
-	for i, raw := range f.lines {
-		if m := nugetLockKey.FindStringSubmatch(raw); m != nil {
-			name, at = m[1], i+1
-		} else if m := nugetLockResolved.FindStringSubmatch(raw); m != nil && name != "" {
-			f.add("nuget", name, m[1], true, true, at)
-			name = ""
+func parseNugetLock(f *file, content []byte) {
+	var lock struct {
+		Dependencies map[string]map[string]struct {
+			Resolved string `json:"resolved"`
+		} `json:"dependencies"`
+	}
+	if !f.readJSON(content, &lock) {
+		return
+	}
+	for framework, pkgs := range lock.Dependencies {
+		from := nameOffset(content, framework, 0)
+		for name, p := range pkgs {
+			if p.Resolved != "" {
+				f.add("nuget", name, p.Resolved, true, true, f.lineAt(content, nameOffset(content, name, from)))
+			}
 		}
 	}
+	sort.SliceStable(f.deps, func(i, j int) bool { return f.deps[i].line < f.deps[j].line })
 }

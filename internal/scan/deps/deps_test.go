@@ -278,11 +278,11 @@ func TestParsersEdgeCases(t *testing.T) {
 			t.Fatalf("got %v\nwant %v", got, want)
 		}
 	})
-	t.Run("npm alias skipped", func(t *testing.T) {
+	t.Run("npm alias", func(t *testing.T) {
 		src := []byte(`{"dependencies": {"forge": "npm:node-forge@1.3.1", "x": "file:../x"}}`)
 		f := &file{lines: splitLines(src)}
 		parsePackageJSON(f, src)
-		if len(f.deps) != 0 {
+		if len(f.deps) != 1 || f.deps[0].name != "node-forge" || f.deps[0].version != "1.3.1" {
 			t.Fatalf("got %+v", f.deps)
 		}
 	})

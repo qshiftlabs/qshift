@@ -2,8 +2,6 @@ package deps
 
 import (
 	"encoding/xml"
-	"os"
-	"path"
 	"regexp"
 	"strings"
 )
@@ -73,11 +71,36 @@ func parsePom(f *file, content []byte) {
 			text.Reset()
 		}
 	}
+	//a module takes the properties of its parents; its own win
+	if strings.Contains(string(content), "${") {
+		for _, parent := range f.above("pom.xml") {
+			for k, v := range xmlProperties(parent) {
+				if _, ok := props[k]; !ok {
+					props[k] = v
+				}
+			}
+		}
+	}
 	for _, d := range deps {
 		v := resolveProps(d.version, props)
-		f.add("maven", resolveProps(d.group, props)+":"+resolveProps(d.artifact, props), v, isPlainVersion(v), false, d.line)
+		f.addRef("maven", resolveProps(d.group, props)+":"+resolveProps(d.artifact, props), v, strings.TrimSpace(d.version), d.line)
 	}
 }
+
+// xmlProperties are the values an XML build file sets by element: <bc.version>1.70</bc.version>
+func xmlProperties(content []byte) map[string]string {
+	out := map[string]string{}
+	for _, m := range xmlProperty.FindAllStringSubmatch(xmlComment.ReplaceAllString(string(content), ""), -1) {
+		if _, ok := out[m[1]]; m[1] == m[3] && !ok {
+			out[m[1]] = m[2]
+		}
+	}
+	return out
+}
+
+var xmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+
+var xmlProperty = regexp.MustCompile(`<([\w.-]+)(?:\s[^<>]*)?>\s*([^<>\s]+)\s*</([\w.-]+)>`)
 
 var propRef = regexp.MustCompile(`\$\{([^}]+)\}`)
 
@@ -101,23 +124,47 @@ var (
 	gradleCoord  = regexp.MustCompile(`["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):([^"'\s:@]+)`)
 	gradleMap    = regexp.MustCompile(`group\s*[:=]\s*["']([^"']+)["']\s*,\s*name\s*[:=]\s*["']([^"']+)["']\s*,\s*version\s*[:=]\s*["']([^"']+)["']`)
 	gradleVarDef = regexp.MustCompile(`(?:^|[\s(])(?:val\s+|var\s+|def\s+|set\(\s*["'])?([A-Za-z_][A-Za-z0-9_.]*)["']?\s*[=,]\s*["']([^"'$]+)["']`)
-	gradleVarUse = regexp.MustCompile(`^\$\{?([A-Za-z_][A-Za-z0-9_.]*)\}?$`)
 )
 
-func parseGradle(f *file, content []byte) {
-	vars := map[string]string{}
-	//gradle.properties next to the build file
-	if props, err := os.ReadFile(path.Join(path.Dir(f.absPath()), "gradle.properties")); err == nil {
-		for _, l := range splitLines(props) {
-			if k, v, ok := strings.Cut(l, "="); ok && !strings.HasPrefix(strings.TrimSpace(l), "#") {
-				vars[strings.TrimSpace(k)] = strings.TrimSpace(v)
-			}
+var (
+	//'org.bouncycastle:bcprov-jdk18on:' + bcVersion
+	gradlePlus = regexp.MustCompile(`["']([A-Za-z0-9_.-]+):([A-Za-z0-9_.-]+):["']\s*\+\s*([A-Za-z_][\w.]*)`)
+	//ext.versions = [bouncycastle: '1.70', junit: '5']
+	gradleEntry   = regexp.MustCompile(`[\[,(\s]["']?([A-Za-z_][\w-]*)["']?\s*:\s*["'](\d[^"'$\s]*)["']`)
+	propertyValue = regexp.MustCompile(`^\d[\w.+-]*$`)
+	gradleRef     = regexp.MustCompile(`^(?:\$\{?)?(?:rootProject\.|project\.|ext\.|extra\.)*([A-Za-z_][\w.-]*)\}?$`)
+)
+
+// gradleVars collects the versions a build script or gradle.properties sets; what is known already stays
+func gradleVars(vars map[string]string, lines []string) {
+	set := func(k, v string) {
+		if _, ok := vars[k]; !ok {
+			vars[k] = v
 		}
 	}
-	for _, l := range f.lines {
-		for _, m := range gradleVarDef.FindAllStringSubmatch(l, -1) {
-			vars[strings.TrimPrefix(m[1], "ext.")] = m[2]
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") || strings.HasPrefix(t, "*") {
+			continue
 		}
+		for _, m := range gradleVarDef.FindAllStringSubmatch(l, -1) {
+			set(strings.TrimPrefix(m[1], "ext."), m[2])
+		}
+		for _, m := range gradleEntry.FindAllStringSubmatch(" "+l, -1) {
+			set("."+m[1], m[2])
+		}
+		//gradle.properties: bcVersion=1.70
+		if k, v, ok := strings.Cut(t, "="); ok && propertyValue.MatchString(strings.TrimSpace(v)) && !strings.ContainsAny(strings.TrimSpace(k), " \t\"'(") {
+			set(strings.TrimSpace(k), strings.TrimSpace(v))
+		}
+	}
+}
+
+func parseGradle(f *file, _ []byte) {
+	vars := map[string]string{}
+	gradleVars(vars, f.lines)
+	for _, b := range f.above("gradle.properties", "build.gradle", "build.gradle.kts", "gradle/dependencies.gradle", "gradle/versions.gradle", "dependencies.gradle", "versions.gradle") {
+		gradleVars(vars, splitLines(b))
 	}
 	for i, l := range f.lines {
 		t := strings.TrimSpace(l)
@@ -125,21 +172,40 @@ func parseGradle(f *file, content []byte) {
 			continue
 		}
 		var hits [][]string
-		for _, m := range gradleCoord.FindAllStringSubmatch(l, -1) {
-			hits = append(hits, m[1:])
+		for _, re := range []*regexp.Regexp{gradleCoord, gradleMap} {
+			for _, m := range re.FindAllStringSubmatch(l, -1) {
+				hits = append(hits, m[1:])
+			}
 		}
-		for _, m := range gradleMap.FindAllStringSubmatch(l, -1) {
-			hits = append(hits, m[1:])
+		for _, m := range gradlePlus.FindAllStringSubmatch(l, -1) {
+			hits = append(hits, []string{m[1], m[2], "$" + m[3]})
 		}
 		for _, h := range hits {
-			v := h[2]
-			if m := gradleVarUse.FindStringSubmatch(v); m != nil {
-				v = vars[strings.TrimPrefix(m[1], "ext.")]
+			v, ref := h[2], ""
+			if strings.Contains(v, "$") {
+				ref, v = v, ""
+				if m := gradleRef.FindStringSubmatch(ref); m != nil {
+					v = vars[m[1]]
+					if k := strings.LastIndex(m[1], "."); v == "" && k >= 0 {
+						v = vars[m[1][k:]]
+					}
+				}
 			}
-			if strings.Contains(v, "$") || strings.HasPrefix(v, "latest") {
+			if strings.HasPrefix(v, "latest") {
 				v = ""
 			}
-			f.add("maven", h[0]+":"+h[1], v, isPlainVersion(v), false, i+1)
+			f.addRef("maven", h[0]+":"+h[1], v, ref, i+1)
+		}
+	}
+}
+
+// gradleLocked is org.bouncycastle:bcprov-jdk18on:1.70=compileClasspath,runtimeClasspath
+var gradleLocked = regexp.MustCompile(`^([\w.-]+):([\w.-]+):([^=\s]+)=`)
+
+func parseGradleLock(f *file, _ []byte) {
+	for i, l := range f.lines {
+		if m := gradleLocked.FindStringSubmatch(l); m != nil {
+			f.add("maven", m[1]+":"+m[2], m[3], true, true, i+1)
 		}
 	}
 }
@@ -160,34 +226,86 @@ func parseVersionCatalog(f *file, content []byte) {
 			versions[e.key] = v
 		}
 	}
+	type lib struct {
+		module, group, name, version, ref string
+		line                              int
+	}
+	libs := map[string]*lib{}
+	var order []string
+	get := func(k string, line int) *lib {
+		if libs[k] == nil {
+			libs[k] = &lib{line: line}
+			order = append(order, k)
+		}
+		return libs[k]
+	}
+	set := func(l *lib, field, v string) {
+		switch field {
+		case "module":
+			l.module = v
+		case "group":
+			l.group = v
+		case "name":
+			l.name = v
+		case "version", "version.strictly", "version.require", "version.prefer":
+			l.version = v
+		case "version.ref":
+			l.ref = v
+		}
+	}
 	for _, e := range entries {
-		if e.table != "libraries" && e.table != "plugins" {
+		table, sub, _ := strings.Cut(e.table, ".")
+		if table != "libraries" && table != "plugins" {
 			continue
 		}
-		var module, version string
-		if s, ok := e.str(); ok {
-			parts := strings.Split(s, ":")
+		v, isStr := e.str()
+		switch {
+		//[libraries.bc] with a field per line
+		case sub != "" && isStr:
+			set(get(e.table, e.tableLine), e.key, v)
+		case sub != "":
+			for _, f := range []string{"strictly", "require", "ref"} {
+				if x, ok := e.inlineField(f); ok && e.key == "version" {
+					set(get(e.table, e.tableLine), "version."+f, x)
+				}
+			}
+		//bc.module = "..."
+		case isStr && strings.Contains(e.key, "."):
+			k, field, _ := strings.Cut(e.key, ".")
+			set(get(e.table+"."+k, e.line), field, v)
+		case isStr:
+			parts := strings.Split(v, ":")
 			if len(parts) < 2 {
 				continue
 			}
-			module = parts[0] + ":" + parts[1]
+			l := get(e.table+"."+e.key, e.line)
+			l.module = parts[0] + ":" + parts[1]
 			if len(parts) > 2 {
-				version = parts[2]
+				l.version = parts[2]
 			}
-		} else {
-			if m, ok := e.inlineField("module"); ok {
-				module = m
-			} else {
-				g, _ := e.inlineField("group")
-				n, _ := e.inlineField("name")
-				module = g + ":" + n
+		default:
+			l := get(e.table+"."+e.key, e.line)
+			for _, f := range []string{"module", "group", "name", "version", "version.ref"} {
+				if x, ok := e.inlineField(f); ok {
+					set(l, f, x)
+				}
 			}
-			if ref, ok := e.inlineField("version.ref"); ok {
-				version = versions[ref]
-			} else if v, ok := e.inlineField("version"); ok {
-				version = v
+			//version = { strictly = "1.70" }
+			for _, f := range []string{"ref", "strictly", "require"} {
+				if x, ok := e.inlineField(f); ok && l.version == "" && l.ref == "" {
+					set(l, "version."+f, x)
+				}
 			}
 		}
-		f.add("maven", module, version, isPlainVersion(version), false, e.line)
+	}
+	for _, k := range order {
+		l := libs[k]
+		if l.module == "" {
+			l.module = l.group + ":" + l.name
+		}
+		if l.ref != "" {
+			l.version = versions[l.ref]
+		}
+		f.addRef("maven", l.module, l.version, l.ref, l.line)
 	}
 }

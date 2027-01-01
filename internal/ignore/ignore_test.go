@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -120,5 +121,68 @@ func TestByteOrderMark(t *testing.T) {
 	rs := parse("\xef\xbb\xbf*.key\n", "")
 	if len(rs) != 1 || !rs[0].match("a.key", "a.key") {
 		t.Errorf("rule after a byte order mark: %+v", rs)
+	}
+}
+
+// worktrees, submodules, split indexes and SHA-256 repositories keep their index elsewhere or in another form
+func TestTrackedInOtherLayouts(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	run := func(dir string, args ...string) bool {
+		c := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always", "-c", "commit.gpgsign=false"}, args...)...)
+		c.Dir = dir
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Logf("git %v: %s", args, out)
+		}
+		return err == nil
+	}
+	repo := func(format string, options ...string) string {
+		dir := t.TempDir()
+		if !run(dir, "init", "-q", "--object-format="+format) {
+			t.Skip("git too old")
+		}
+		for i := 0; i+1 < len(options); i += 2 {
+			run(dir, "config", options[i], options[i+1])
+		}
+		long := strings.Repeat("x", 200)
+		for _, f := range []string{"keys/a.py", "keys/" + long + "a.py", "keys/b.py"} {
+			p := filepath.Join(dir, filepath.FromSlash(f))
+			_ = os.MkdirAll(filepath.Dir(p), 0o755)
+			_ = os.WriteFile(p, []byte("x"), 0o644)
+		}
+		_ = os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("keys/\n"), 0o644)
+		run(dir, "add", "-f", ".")
+		run(dir, "commit", "-q", "-m", "x")
+		_ = os.WriteFile(filepath.Join(dir, "keys", "new.py"), []byte("x"), 0o644)
+		return dir
+	}
+	check := func(name, root, prefix string) {
+		m := New(root)
+		if m.Ignored(prefix+"keys", true) || m.Ignored(prefix+"keys/a.py", false) || m.Ignored(prefix+"keys/b.py", false) {
+			t.Errorf("%s: a tracked file is ignored", name)
+		}
+		if !m.Ignored(prefix+"keys/new.py", false) {
+			t.Errorf("%s: a new file in an ignored folder is not ignored", name)
+		}
+	}
+	plain := repo("sha1")
+	check("plain", plain, "")
+	check("version 4", repo("sha1", "index.version", "4"), "")
+	check("sha256", repo("sha256"), "")
+	split := repo("sha1")
+	run(split, "update-index", "--split-index")
+	check("split", split, "")
+	tree := filepath.Join(t.TempDir(), "wt")
+	if run(plain, "worktree", "add", "-q", tree, "-b", "other") {
+		_ = os.WriteFile(filepath.Join(tree, "keys", "new.py"), []byte("x"), 0o644)
+		check("worktree", tree, "")
+	}
+	parent := repo("sha1")
+	if run(parent, "submodule", "--quiet", "add", plain, "sub") {
+		_ = os.WriteFile(filepath.Join(parent, "sub", "keys", "new.py"), []byte("x"), 0o644)
+		check("submodule from above", parent, "sub/")
+		check("submodule itself", filepath.Join(parent, "sub"), "")
 	}
 }

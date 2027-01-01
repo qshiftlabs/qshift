@@ -190,3 +190,26 @@ func TestKeep(t *testing.T) {
 		}
 	}
 }
+
+// further images of an archive are named, code of Lambda images and the package list of Wolfi are kept
+func TestSeveralImages(t *testing.T) {
+	m, _ := json.Marshal([]map[string]any{{"RepoTags": []string{"a:1"}, "Layers": []string{"l1/layer.tar"}}, {"RepoTags": []string{"b:2"}, "Layers": []string{"l1/layer.tar"}}})
+	layer := tarOf(t, []tfile{{name: "var/task/a.py", body: "x"}, {name: "usr/app/b.js", body: "x"}, {name: "usr/lib/apk/db/installed", body: "P:libssl3\n"}, {name: "usr/lib/x.py", body: "x"}})
+	tmp := t.TempDir()
+	p := filepath.Join(tmp, "img.tar")
+	os.WriteFile(p, tarOf(t, []tfile{{name: "manifest.json", body: string(m)}, {name: "l1/layer.tar", body: string(layer)}}), 0o644)
+	dest := filepath.Join(tmp, "root")
+	os.Mkdir(dest, 0o755)
+	info, err := Unpack(p, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Others) != 1 || info.Others[0] != "b:2" || !info.Packages {
+		t.Errorf("info %+v", info)
+	}
+	for name, want := range map[string]bool{"var/task/a.py": true, "usr/app/b.js": true, "usr/lib/apk/db/installed": true, "usr/lib/x.py": false} {
+		if _, err := os.Stat(filepath.Join(dest, filepath.FromSlash(name))); (err == nil) != want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

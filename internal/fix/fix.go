@@ -72,7 +72,7 @@ var rewrites = []rewrite{
 	//(X25519MLKEM768 first from 3.5 on, classic groups before); a list naming X25519MLKEM768 stops older
 	//OpenSSL builds from loading the config at all
 	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*ssl_ecdh_curve\s+)([A-Za-z0-9][^;\s#]*)(\s*;.*)$`), func(m []string) string { return m[1] + "auto" + m[3] }},
-	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*)(ssl_conf_command\s+(?:Groups|Curves|ECDHParameters)\s+[A-Za-z0-9].*)$`), commentOut},
+	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*)(ssl_conf_command\s+(?:Groups|Curves|ECDHParameters)\s+[A-Za-z0-9][^;{}]*;)(\s*(?:#.*)?)$`), commentOut},
 	{"conf-groups-no-pq", "Apache", regexp.MustCompile(`(?i)^(\s*)(SSLOpenSSLConfCmd\s+(?:Groups|Curves|ECDHParameters)\s+[A-Za-z0-9].*)$`), commentOut},
 	{"conf-groups-no-pq", "HAProxy", regexp.MustCompile(`^(\s*)(ssl-default-(?:bind|server)-curves\s+.*)$`), commentOut},
 	{"conf-groups-no-pq", "HAProxy", regexp.MustCompile(`^(\s*(?:bind|server)\s.*?)\s+curves\s+\S+(.*)$`), func(m []string) string { return m[1] + m[2] }},
@@ -90,17 +90,23 @@ var pq35Rewrites = []rewrite{
 	//ECDHParameters names one curve; Groups takes the list in its place
 	{"conf-groups-no-pq", "nginx", regexp.MustCompile(`^(\s*ssl_conf_command\s+)ECDHParameters(\s+)([A-Za-z0-9][^;\s#]*)(.*)$`), func(m []string) string { return m[1] + "Groups" + m[2] + pqGroup + ":" + m[3] + m[4] }},
 	{"conf-groups-no-pq", "Apache", regexp.MustCompile(`(?i)^(\s*SSLOpenSSLConfCmd\s+)ECDHParameters(\s+)([A-Za-z0-9][^\s#]*)(.*)$`), func(m []string) string { return m[1] + "Groups" + m[2] + pqGroup + ":" + m[3] + m[4] }},
-	{"conf-groups-no-pq", "HAProxy", regexp.MustCompile(`^(.*\b(?:ssl-default-(?:bind|server)-)?curves\s+)((?i:X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)[^\s#]*)(.*)$`), func(m []string) string { return m[1] + pqGroup + ":" + m[2] + m[3] }},
+	{"conf-groups-no-pq", "HAProxy", regexp.MustCompile(`^(\s*(?:(?:bind|server|default-server)\s.*?\bcurves|ssl-default-(?:bind|server)-curves)\s+)((?i:X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)[^\s#]*)(.*)$`), func(m []string) string { return m[1] + pqGroup + ":" + m[2] + m[3] }},
 	{"conf-groups-no-pq", "OpenSSL", regexp.MustCompile(`(?i)^(\s*(?:Groups|Curves)\s*=\s*)((?:X25519|X448|P-?256|P-?384|P-?521|prime256v1|secp\d+r1|brainpool|ffdhe)[^\s#]*)(.*)$`), func(m []string) string { return m[1] + pqGroup + ":" + m[2] + m[3] }},
 }
 
 // commentOut keeps the old line as a comment, so the change is easy to see and to undo
 func commentOut(m []string) string {
-	return m[1] + "# " + m[2] + removedNote + ", the server's OpenSSL picks the groups (X25519MLKEM768 first from OpenSSL 3.5)"
+	old := strings.TrimRight(strings.Join(m[2:], ""), " \t")
+	return m[1] + "# " + old + removedNote + ", the server's OpenSSL picks the groups (X25519MLKEM768 first from OpenSSL 3.5)"
 }
 
 // template markers: the real value is filled in later, so the line is left alone
-var templated = regexp.MustCompile(`\{\{|\{%|<%|\$\{|\$[A-Za-z_]`)
+var templated = regexp.MustCompile(`\{\{|\{%|<%|\$\{|\$[A-Za-z_]|%%\w+%%|@@?\w+@|\b__\w+__\b`)
+
+var (
+	//a highest version below TLS 1.2 next to the lowest one: raising one alone leaves no version at all
+	oldMax = regexp.MustCompile(`(?m)^[^#\n]*\b(?:ssl-max-ver\s+(?:SSLv3|TLSv1\.[01])|force-(?:sslv3|tlsv10|tlsv11)\b.*\bssl-m(?:in|ax)-ver|ssl-m(?:in|ax)-ver\b.*\bforce-(?:sslv3|tlsv10|tlsv11))\b|^\s*protocols\s+tls1\.[01]\s+tls1\.[01]\b`)
+)
 
 var levelRank = map[model.Level]int{model.LevelCritical: 0, model.LevelHigh: 1, model.LevelMedium: 2, model.LevelInfo: 3, model.LevelOK: 4}
 
@@ -137,6 +143,12 @@ func Config(rel string, content []byte, set *rules.Set, opts Options) Result {
 			return edit{}, "the line is filled from a template variable"
 		}
 		body := noEOL(lines[n-1])
+		if goesOn(body) || n > 1 && goesOn(noEOL(lines[n-2])) {
+			return edit{}, "the setting goes on over several lines"
+		}
+		if rule == "conf-tls-old" && (haproxyOrCaddy.MatchString(body)) && oldMax.Match(content) {
+			return edit{}, "a highest version below TLS 1.2 is set too: raise both together"
+		}
 		for _, rw := range list {
 			if rw.rule != rule {
 				continue
@@ -148,6 +160,11 @@ func Config(rel string, content []byte, set *rules.Set, opts Options) Result {
 		return edit{}, notRewritten
 	})
 }
+
+var haproxyOrCaddy = regexp.MustCompile(`\bssl-min-ver\b|\bforce-(?:sslv3|tlsv1)|^\s*protocols\s`)
+
+// goesOn reports a line continued on the next one with a backslash
+func goesOn(line string) bool { return strings.HasSuffix(strings.TrimRight(line, " \t"), "\\") }
 
 // noEOL is a line without its line end
 func noEOL(line string) string { return strings.TrimRight(line, "\r\n") }

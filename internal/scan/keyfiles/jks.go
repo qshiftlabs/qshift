@@ -1,12 +1,10 @@
 package keyfiles
 
 import (
-	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"time"
 
-	"github.com/qshiftlabs/qshift/internal/certs"
 	"github.com/qshiftlabs/qshift/internal/model"
 )
 
@@ -20,7 +18,7 @@ const (
 // jksCerts reads the certificates of a JKS or JCEKS keystore: trusted certificate entries and the chains
 // of private key entries are stored in the clear, only the private keys are encrypted. keys counts the
 // private key entries.
-func jksCerts(b []byte) (list []*x509.Certificate, keys int, err error) {
+func jksCerts(b []byte) (list [][]byte, keys int, err error) {
 	r := jksReader{b: b}
 	magic := r.u32()
 	if magic != jksMagic && magic != jceksMagic {
@@ -39,9 +37,7 @@ func jksCerts(b []byte) (list []*x509.Certificate, keys int, err error) {
 		if r.err != nil {
 			return
 		}
-		if c, err := x509.ParseCertificate(der); err == nil {
-			list = append(list, c)
-		}
+		list = append(list, der)
 	}
 	for i := uint32(0); i < n && r.err == nil; i++ {
 		tag := r.u32()
@@ -108,7 +104,7 @@ func jksFindings(loc model.Location, content []byte, now time.Time) ([]model.Fin
 	}
 	var out []model.Finding
 	for _, c := range list {
-		out = append(out, certs.FileFindings(c, loc, "keystore certificate", now)...)
+		out = append(out, certificate(loc, c, "keystore certificate", now)...)
 	}
 	return out, keys, true
 }

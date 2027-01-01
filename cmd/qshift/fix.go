@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -33,7 +35,7 @@ func cmdFix(args []string, stdout, stderr io.Writer) int {
 	goCode := fs.Bool("go", false, "also change Go code: MinVersion below TLS 1.2 becomes tls.VersionTLS12, and tls.X25519MLKEM768 goes first in a classic-only CurvePreferences (only where go.mod asks for Go 1.24 or newer); test files are left alone")
 	pos, err := parseInterspersed(fs, args)
 	if err != nil {
-		return exitError
+		return flagExit(err)
 	}
 	if !textOrJSON(*format, stderr) {
 		return exitError
@@ -44,6 +46,10 @@ func cmdFix(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	} else if len(pos) == 1 {
 		root = pos[0]
+	}
+	onlyFile := ""
+	if st, err := os.Stat(root); err == nil && st.Mode().IsRegular() {
+		root, onlyFile = folderOf(root)
 	}
 	if *write && *backup == "" && !inGitRepo(root) {
 		fmt.Fprintln(stderr, "qshift fix --write changes files in place. "+root+" is not in a git repository, so there is no easy way back: add --backup FOLDER (outside it) to keep a copy of each file first, or run without --write to see the changes")
@@ -78,6 +84,9 @@ func cmdFix(args []string, stdout, stderr io.Writer) int {
 	list, err := walk.List(root, walk.Options{
 		IgnoreDirs: source.DefaultIgnoreDirs,
 		Exclude: func(rel string, dir bool) bool {
+			if onlyFile != "" && rel != onlyFile && !(dir && rel == path.Dir(onlyFile)) {
+				return true
+			}
 			return cfg.ExcludedPath(rel, dir) || (gi != nil && gi.Ignored(rel, dir))
 		},
 	})
@@ -105,17 +114,32 @@ func cmdFix(args []string, stdout, stderr io.Writer) int {
 		}
 		info, err := f.Entry.Info()
 		if err != nil || info.Size() > maxConfigBytes {
+			fmt.Fprintf(stderr, "warning: %s was not looked at: it cannot be read or is too big\n", f.Rel)
 			continue
 		}
-		content, err := os.ReadFile(f.Path)
+		raw, err := os.ReadFile(f.Path)
 		if err != nil {
+			fmt.Fprintf(stderr, "warning: %s was not looked at: %v\n", f.Rel, err)
 			continue
 		}
+		//a byte order mark goes back in front; a file in UTF-16 is only reported
+		content := walk.Decode(raw)
+		mark := []byte{}
+		if rest, ok := bytes.CutPrefix(raw, utf8Mark); ok {
+			mark, content = utf8Mark, rest
+		}
+		otherEncoding := len(mark) == 0 && !bytes.Equal(raw, content)
 		var r fix.Result
 		if lang == "go" {
 			r = fix.GoCode(filepath.ToSlash(f.Rel), content, set, hybridGoModule(filepath.Dir(f.Path)))
 		} else {
 			r = fix.Config(filepath.ToSlash(f.Rel), content, set, fix.Options{OpenSSL35: *openssl35})
+		}
+		if otherEncoding {
+			for _, c := range r.Changes {
+				r.Manual = append(r.Manual, fix.Manual{Path: c.Path, Line: c.Line, RuleID: c.RuleID, Reason: "the file is not in UTF-8"})
+			}
+			r.Changes = nil
 		}
 		out.Manual = append(out.Manual, r.Manual...)
 		if len(r.Changes) == 0 {
@@ -123,11 +147,18 @@ func cmdFix(args []string, stdout, stderr io.Writer) int {
 		}
 		files++
 		out.Changes = append(out.Changes, r.Changes...)
-		writes = append(writes, pending{f.Path, f.Rel, content, r.Content, info.Mode().Perm()})
+		writes = append(writes, pending{f.Path, f.Rel, raw, append(bytes.Clone(mark), r.Content...), info.Mode().Perm()})
 	}
 	if *write {
 		//every copy is made before the first file changes
 		if *backup != "" {
+			for _, w := range writes {
+				dst := filepath.Join(*backup, w.rel)
+				if b, err := os.ReadFile(dst); err == nil && !bytes.Equal(b, w.old) {
+					fmt.Fprintf(stderr, "backup: %s already holds an earlier copy of this file: give another folder (nothing was changed)\n", dst)
+					return exitError
+				}
+			}
 			for _, w := range writes {
 				dst := filepath.Join(*backup, w.rel)
 				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err == nil {
@@ -139,9 +170,13 @@ func cmdFix(args []string, stdout, stderr io.Writer) int {
 				}
 			}
 		}
-		for _, w := range writes {
+		for i, w := range writes {
 			if err := os.WriteFile(w.path, w.new, w.mode); err != nil {
 				fmt.Fprintln(stderr, err)
+				for _, done := range writes[:i] {
+					fmt.Fprintln(stderr, "already changed: "+done.rel)
+				}
+				fmt.Fprintf(stderr, "stopped there: %d of %d files changed\n", i, len(writes))
 				return exitError
 			}
 		}
@@ -220,11 +255,32 @@ func inGitRepo(dir string) bool {
 
 // inside says whether path is dir itself or below it
 func inside(dir, path string) bool {
-	a, err1 := filepath.Abs(dir)
-	b, err2 := filepath.Abs(path)
+	a, err1 := realPath(dir)
+	b, err2 := realPath(path)
 	if err1 != nil || err2 != nil {
 		return true
 	}
 	rel, err := filepath.Rel(a, b)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
+
+// realPath is the absolute path with links followed, also when its last folders are not there yet
+func realPath(p string) (string, error) {
+	p, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	rest := ""
+	for dir := p; ; {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest), nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return p, nil
+		}
+		rest, dir = filepath.Join(filepath.Base(dir), rest), parent
+	}
+}
+
+var utf8Mark = []byte("\xef\xbb\xbf")

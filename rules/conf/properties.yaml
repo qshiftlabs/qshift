@@ -24,6 +24,8 @@ match:
   not_patterns:
     #a list of what is switched off: jdk.tls.disabledAlgorithms=RC4
     - '(?i)^\s*[\w.\-]*(disabled|denied|deny|blocked|banned|forbidden|excluded?)'
+    #the id of the certificate in an openssl ts time stamp, the default of every openssl.cnf
+    - '(?i)^\s*ess_cert_id_alg\b'
 finding:
   algorithm: MD2/MD4/MD5/SHA-1
   primitive: hash

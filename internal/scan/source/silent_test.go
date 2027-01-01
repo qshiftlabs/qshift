@@ -122,6 +122,20 @@ func TestNothingHidesAFinding(t *testing.T) {
 		{"batch comments", "a.bat", "shell-openssl-rsa", nil, "REM\topenssl genrsa 2048\n@ rem openssl genrsa 2048\n:: openssl genrsa 2048\n"},
 		{"redirect is no separator", "a.sh", "shell-openssl-rsa", []int{1}, "openssl genrsa -out k 2048 > l 2>&1\n"},
 		{"c# verbatim with a quote", "a.cs", "cs-weak-hash", []int{4}, "using System.Security.Cryptography;\nvar s = @\"\"\"a\"\" b\n /* c\";\nvar h = MD5.Create();\n/* end */\n"},
+		//one argument per line
+		{"c arguments", "a.c", "c-openssl-groups-no-pq", []int{3}, "#include <openssl/ssl.h>\nvoid f() {\n  SSL_CTX_set1_groups_list(\n    ctx,\n    \"P-256:X25519\"\n  );\n}\n"},
+		{"c arguments, good group", "a.c", "c-openssl-groups-no-pq", nil, "#include <openssl/ssl.h>\nvoid f() {\n  SSL_CTX_set1_groups_list(\n    ctx,\n    \"X25519MLKEM768:P-256\"\n  );\n}\n"},
+		{"php arguments", "a.php", "php-openssl-weak-cipher", []int{2}, "<?php\n$c = openssl_encrypt(\n  $data,\n  'des-ede3-cbc',\n  $key\n);\n"},
+		{"next line matches too", "a.py", "py-stark-ecdsa", []int{3, 7}, "from starkware.crypto.signature.signature import sign, verify\ndef f(msg_hash, priv_key):\n    r, s = sign(\n        msg_hash,\n        priv_key\n    )\n    return verify(msg_hash, r, s, k)\n"},
+		{"password below", "a.php", "php-weak-hash", nil, "<?php\n$pw = md5(\n  $password\n);\n"},
+		{"callback is no argument list", "a.js", "js-node-weak-hash", []int{4}, "const crypto = require('crypto');\napp.get(\n  '/x', (q, r) => {\n  r.send(crypto.createHash('md5').update(q).digest());\n});\n"},
+		{"nginx on one line", "nginx.conf", "conf-tls-old", []int{1}, "http { server { listen 443 ssl; ssl_protocols SSLv3 TLSv1; } }\n"},
+		{"second nginx setting on a line", "nginx.conf", "conf-groups-no-pq", []int{1}, "ssl_session_timeout 5m; ssl_ecdh_curve X25519;\n"},
+		{"ini comment behind a value", "app.ini", "conf-properties-weak-hash", nil, "a = 1 ; hash = MD5\n"},
+		{"another call is not for security", "a.py", "py-hashlib-md5", []int{2}, "import hashlib\nx = f(hashlib.md5(a), hashlib.sha1(b, usedforsecurity=False))\n"},
+		{"hmac in the next argument", "a.py", "py-hashlib-md5", []int{2}, "import hashlib, hmac\nx = f(hashlib.md5(a),\n  hmac.new(k, m, hashlib.md5))\n"},
+		{"an empty option below", "a.js", "js-node-groups-no-pq", []int{2}, "const https = require('https');\nhttps.createServer({ ecdhCurve: 'P-256',\n  passphrase: '' });\n"},
+		{"time stamp setting", "openssl.cnf", "conf-properties-weak-hash", nil, "ess_cert_id_alg = sha1\n"},
 		//rules are picked on joined text too
 		{"only chained", "A.java", "java-keypair-classic", []int{2}, "import java.security.KeyPairGenerator;\nclass A { KeyPairGenerator g = KeyPairGenerator\n  .getInstance(\"RSA\"); }\n"},
 	} {
@@ -232,6 +246,15 @@ func TestPrefixOfThisFile(t *testing.T) {
 	}
 }
 
+// the size is looked for behind a call that takes several lines
+func TestKeySizeBelowArguments(t *testing.T) {
+	body := "import java.security.AlgorithmParameterGenerator;\nclass A { void f() {\n  var g = AlgorithmParameterGenerator.getInstance(\n    \"DH\"\n  );\n  g.init(\n    1024\n  );\n}}\n"
+	fs := ScanFile("A.java", "java", []byte(body), builtinSet(t).ForLanguage("java"))
+	if len(fs) != 1 || fs[0].KeySize != 1024 {
+		t.Errorf("got %+v", fs)
+	}
+}
+
 // sizes of several branches: weak only when all are
 func TestKeySizeOfBranches(t *testing.T) {
 	set := builtinSet(t)
@@ -255,6 +278,7 @@ func TestTwoHashCallsOnALine(t *testing.T) {
 		"x = (hashlib.md5(a), hashlib.md5(b, usedforsecurity=False))":                        "high",
 		"x = (hashlib.md5(a, usedforsecurity=False), hashlib.md5(b, usedforsecurity=False))": "info",
 		"x = hashlib.md5(f(a), usedforsecurity=False).hexdigest()":                           "info",
+		"x = hashlib.md5(\n    a,\n    usedforsecurity=False,\n)":                            "info",
 		"x = getattr(hashlib, \"md5\")(a, usedforsecurity=False)":                            "info",
 	} {
 		fs := ScanFile("a.py", "python", []byte("import hashlib\n"+line+"\n"), set.ForLanguage("python"))

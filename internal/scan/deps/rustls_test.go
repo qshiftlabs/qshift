@@ -26,7 +26,7 @@ func TestSetupFiles(t *testing.T) {
 	py := []byte("setup(\n    install_requires=[\n        \"cryptography>=49.0.0,<52\",\n        \"six\",\n    ],\n)\nprint(\"pycrypto\")\n")
 	f := &file{lines: splitLines(py)}
 	parseSetupPy(f, py)
-	if len(f.deps) != 1 || f.deps[0].name != "cryptography" || f.deps[0].line != 3 {
+	if len(f.deps) != 2 || f.deps[0].name != "cryptography" || f.deps[0].line != 3 || f.deps[1].name != "six" {
 		t.Errorf("setup.py: %+v", f.deps)
 	}
 	cfg := []byte("[metadata]\nname = x\n\n[options]\ninstall_requires =\n    pycryptodome>=3.9\n    requests\npython_requires = >=3.8\n\n[options.extras_require]\nfast = pycryptodomex==4.6.0\n")

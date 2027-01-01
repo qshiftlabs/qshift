@@ -65,7 +65,13 @@ var builtin = map[string]struct {
 	"cert-chrome-root-limit":     {model.LevelHigh, "The certificate chains to a root that Chrome 153 and later trust only for certificates logged in Certificate Transparency on or before a set date (Chrome root store term limits). High when this certificate was logged after the date and Chrome refuses it; info when it still works and only its renewals need a newer root.", "Get your certificates from a chain to a newer root of your CA; most CAs switch by themselves, a pinned chain or an old ACME setting may not.", ""},
 	"key-rsa":                    {model.LevelCritical, "An RSA key file. Quantum-vulnerable; under 2048 bits it is weak today (high).", "Plan ML-DSA-87 or ML-KEM-1024 once your software supports it; keep keys easy to rotate.", ""},
 	"key-ecc":                    {model.LevelCritical, "An elliptic-curve key file (ECDSA, Ed25519, X25519): quantum-vulnerable.", "Plan ML-DSA-87 (signatures) or ML-KEM-1024 (key exchange); keep keys easy to rotate.", ""},
+	"key-dh-params":              {model.LevelHigh, "A file of Diffie-Hellman parameters (openssl dhparam): under 2048 bits weak today (Logjam), larger ones are a note.", "Use a group of RFC 7919 with at least 3072 bits or remove the DHE cipher suites; offer X25519MLKEM768 first.", ""},
+	"key-pgp":                    {model.LevelInfo, "An OpenPGP key file: its algorithm is shown, not graded.", "For a key of your own plan ML-DSA once your OpenPGP software has it; replace RSA under 2048 bits and DSA now.", ""},
+	"cert-unreadable":            {model.LevelInfo, "A certificate whose key could not be read: it is not graded.", "Look at it with openssl x509 -in FILE -noout -text.", ""},
 	"key-dsa":                    {model.LevelHigh, "A DSA key: deprecated today (FIPS 186-5) and quantum-vulnerable.", "Replace with ML-DSA-87 where supported, else ECDSA P-384 or Ed25519.", ""},
+	"cert-sig-weak-hash-self":    {model.LevelInfo, "A self-signed certificate signed with MD5 or SHA-1. Its own signature is not checked when it is trusted, so it is only listed.", "Reissue it with SHA-256 or stronger when you next rotate it.", ""},
+	"key-lms-xmss":               {model.LevelOK, "An LMS or XMSS key: stateful hash-based signatures (NIST SP 800-208), which CNSA 2.0 asks for in firmware and software signing.", "None needed. Keep the signing state in the signing device and never restore it from a copy.", ""},
+	"dep-cargo-rustls-ring-only": {model.LevelMedium, "rustls built with only the ring provider, which has no post-quantum key exchange.", "Add the aws_lc_rs feature (and prefer-post-quantum before 0.23.27), or keep the default features.", ""},
 	"key-slhdsa":                 {model.LevelMedium, "An SLH-DSA key: post-quantum (FIPS 205), but not a CNSA 2.0 algorithm.", "For CNSA 2.0 use ML-DSA-87 (or LMS/XMSS for firmware signing).", ""},
 	"key-mldsa-cnsa2":            {model.LevelOK, "An ML-DSA-87 key.", "None needed.", ""},
 	"key-mldsa-below-cnsa2":      {model.LevelMedium, "An ML-DSA-44 or -65 key, below CNSA 2.0.", "Use ML-DSA-87 where CNSA 2.0 applies.", ""},
@@ -84,6 +90,10 @@ var builtin = map[string]struct {
 }
 
 func cmdExplain(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help" || args[0] == "-help") {
+		fmt.Fprintln(stdout, "usage: qshift explain RULE-ID   (the id in a finding, for example tls-no-pq-kex or py-cryptography-rsa-keygen)")
+		return exitOK
+	}
 	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
 		fmt.Fprintln(stderr, "usage: qshift explain RULE-ID   (the id in a finding, for example tls-no-pq-kex or py-cryptography-rsa-keygen)")
 		return exitError

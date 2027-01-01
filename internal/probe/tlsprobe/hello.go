@@ -57,6 +57,7 @@ var helloRetryRandom = []byte{
 var legacySuites = []uint16{
 	0xc02b, 0xc02f, 0xc02c, 0xc030, 0xcca9, 0xcca8, // ECDHE AEAD
 	0xc009, 0xc013, 0xc00a, 0xc014, // ECDHE CBC
+	0xc023, 0xc024, 0xc027, 0xc028, 0x0067, 0x006b, 0x003c, 0x003d, // CBC with SHA-256 or SHA-384
 	0x009c, 0x009d, 0x002f, 0x0035, // RSA key transport
 	0x009e, 0x009f, 0x0033, 0x0039, // DHE
 	0xc012, 0x000a, // 3DES
@@ -216,6 +217,11 @@ func exchange(opts Options, addr string, h hello) (reply, error) {
 	return readReply(conn)
 }
 
+const (
+	alertWarning          = 1
+	alertUnrecognizedName = 112
+)
+
 func readReply(r io.Reader) (reply, error) {
 	var hs []byte
 	for {
@@ -238,6 +244,10 @@ func readReply(r io.Reader) (reply, error) {
 		case recordAlert:
 			if len(data) < 2 {
 				return reply{}, errors.New("short alert")
+			}
+			//a warning that the name is unknown: the handshake goes on
+			if data[0] == alertWarning && data[1] == alertUnrecognizedName {
+				continue
 			}
 			return reply{alert: true, alertDesc: data[1]}, nil
 		case recordHandshake:

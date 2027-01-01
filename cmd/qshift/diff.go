@@ -87,16 +87,17 @@ func countLevels(fs []model.Finding) map[string]int {
 func compareScans(oldRes, newRes *model.ScanResult) diffResult {
 	oldF, newF := counted(oldRes.Findings), counted(newRes.Findings)
 	oldFP, newFP := baseline.Fingerprints(oldF), baseline.Fingerprints(newF)
-	inOld, inNew := map[string]bool{}, map[string]bool{}
-	for _, fp := range oldFP {
-		inOld[fp] = true
+	inOld, inNew := map[string]baseline.Entry{}, map[string]bool{}
+	for i, fp := range oldFP {
+		inOld[fp] = baseline.EntryOf(oldF[i], fp)
 	}
 	for _, fp := range newFP {
 		inNew[fp] = true
 	}
 	d := diffResult{OldGrade: oldRes.Grade, NewGrade: newRes.Grade, Old: countLevels(oldF), New: countLevels(newF), Added: []model.Finding{}, Fixed: []model.Finding{}}
+	worse := baseline.Worse(newF, newFP, inOld)
 	for i, f := range newF {
-		if !inOld[newFP[i]] {
+		if _, ok := inOld[newFP[i]]; !ok || worse[i] {
 			d.Added = append(d.Added, f)
 		}
 	}

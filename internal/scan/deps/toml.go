@@ -52,6 +52,16 @@ func parseTOML(content []byte) []tomlEntry {
 		}
 		e := tomlEntry{table: table, tableLine: tableLine, block: block, key: unquoteKey(strings.TrimSpace(t[:eq])), line: i + 1}
 		value := strings.TrimSpace(t[eq+1:])
+		//a text over several lines is no list, whatever brackets it has
+		if q := tripleQuote(value); q != "" {
+			for !strings.Contains(value[3:], q) && i+1 < len(lines) {
+				i++
+				value += "\n" + lines[i]
+			}
+			e.value = value
+			out = append(out, e)
+			continue
+		}
 		e.strs = stringsOn(value, i+1)
 		//arrays and inline tables that go on over the next lines
 		open := bracketDepth(value)
@@ -66,6 +76,15 @@ func parseTOML(content []byte) []tomlEntry {
 		out = append(out, e)
 	}
 	return out
+}
+
+func tripleQuote(v string) string {
+	for _, q := range []string{`"""`, `'''`} {
+		if strings.HasPrefix(v, q) {
+			return q
+		}
+	}
+	return ""
 }
 
 func stringsOn(s string, line int) []tomlString {
@@ -91,12 +110,20 @@ func (e tomlEntry) str() (string, bool) {
 
 // inlineField reads "field = value" from an inline table value, quoted or bare (true, false)
 func (e tomlEntry) inlineField(field string) (string, bool) {
-	re := regexp.MustCompile(`(?:^|[{,\s])` + regexp.QuoteMeta(field) + `\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|\[[^\]]*\]|[A-Za-z0-9_.+-]+)`)
-	m := re.FindStringSubmatch(e.value)
-	if m == nil {
+	all := e.inlineFields(field)
+	if len(all) == 0 {
 		return "", false
 	}
-	return strings.Trim(m[1], `"'`), true
+	return all[0], true
+}
+
+func (e tomlEntry) inlineFields(field string) []string {
+	re := regexp.MustCompile(`(?:^|[{,\s])` + regexp.QuoteMeta(field) + `\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|\[[^\]]*\]|[A-Za-z0-9_.+-]+)`)
+	var out []string
+	for _, m := range re.FindAllStringSubmatch(e.value, -1) {
+		out = append(out, strings.Trim(m[1], `"'`))
+	}
+	return out
 }
 
 func stripTOMLComment(s string) string {

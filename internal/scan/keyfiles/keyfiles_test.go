@@ -294,12 +294,12 @@ func TestScanSkipsIgnoredDirs(t *testing.T) {
 }
 
 func TestWanted(t *testing.T) {
-	for _, n := range []string{"ssh_host_ed25519_key", "id_ecdsa", "Server.CRT", "bundle.pfx", "authorized_keys", "authorized_keys2"} {
+	for _, n := range []string{"ssh_host_ed25519_key", "id_ecdsa", "Server.CRT", "bundle.pfx", "authorized_keys", "authorized_keys2", "id_rsa.bak", "keys.txt"} {
 		if !Wanted(n) {
 			t.Errorf("Wanted(%q) false", n)
 		}
 	}
-	for _, n := range []string{"main.go", "keys.txt", "monkey", "id_rsa.bak"} {
+	for _, n := range []string{"main.go", "monkey", "keys.md"} {
 		if Wanted(n) {
 			t.Errorf("Wanted(%q) true", n)
 		}
@@ -340,8 +340,9 @@ func TestJWKFiles(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"package.json", "tsconfig.json"} {
-		if Wanted(name) {
-			t.Errorf("%s wanted", name)
+		//read for a certificate in it, as text
+		if isJWKFile(name) {
+			t.Errorf("%s taken for a key set", name)
 		}
 	}
 	if fs := File("jwks.json", []byte(`{"issuer": "x"}`), time.Now()); len(fs) != 0 {

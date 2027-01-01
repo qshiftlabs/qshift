@@ -4,13 +4,16 @@ package deps
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -86,6 +89,8 @@ type dep struct {
 	text    string
 	//the direct dependency that brings in a package the project does not name itself (npm lock files)
 	via string
+	// unresolved names the variable the version is in when its value was not found
+	unresolved string
 }
 
 // file collects what one manifest gives.
@@ -164,6 +169,44 @@ func (f *file) finding(fd model.Finding, line int) {
 	f.extra = append(f.extra, fd)
 }
 
+// addRef is add for a version written as a variable: ref is its name, version the value when one was found
+func (f *file) addRef(eco, name, version, ref string, line int) {
+	n := len(f.deps)
+	f.add(eco, name, version, isPlainVersion(version), false, line)
+	if version == "" && ref != "" && len(f.deps) > n {
+		f.deps[n].unresolved = ref
+	}
+}
+
+// maxAbove is how many folders up a build file is looked for
+const maxAbove = 8
+
+// above reads the files with these names in the folder of f and the folders above it, up to the scan root, the nearest
+// first: where parent builds keep the versions of their modules
+func (f *file) above(names ...string) [][]byte {
+	var out [][]byte
+	dir, rel := path.Dir(f.absPath()), path.Dir(f.rel)
+	for n := 0; n < maxAbove; n++ {
+		for _, name := range names {
+			p := path.Join(dir, name)
+			if p == f.absPath() {
+				continue
+			}
+			if st, err := os.Lstat(p); err != nil || !st.Mode().IsRegular() || st.Size() > maxFileBytes {
+				continue
+			}
+			if b, err := os.ReadFile(p); err == nil {
+				out = append(out, textOf(b))
+			}
+		}
+		if rel == "." || rel == "/" || rel == "" {
+			break
+		}
+		dir, rel = path.Dir(dir), path.Dir(rel)
+	}
+	return out
+}
+
 func (f *file) absPath() string { return filepath.ToSlash(f.abs) }
 
 type parser func(f *file, content []byte)
@@ -189,7 +232,11 @@ func parserFor(rel string) parser {
 		return parsePipfileLock
 	case lower == "poetry.lock", lower == "uv.lock", lower == "pdm.lock":
 		return parsePackageLockTOML("pypi")
-	case strings.HasSuffix(lower, ".txt") && (strings.HasPrefix(lower, "requirements") || strings.HasPrefix(lower, "constraints") || dir == "requirements"):
+	case lower == "pylock.toml" || strings.HasPrefix(lower, "pylock.") && strings.HasSuffix(lower, ".toml"):
+		return parsePackageLockTOML("pypi")
+	case condaFile.MatchString(lower):
+		return parseConda
+	case (strings.HasSuffix(lower, ".txt") || strings.HasSuffix(lower, ".in")) && (strings.Contains(lower, "requirements") || strings.HasPrefix(lower, "constraints") || dir == "requirements"):
 		return parseRequirements
 	case lower == "package.json":
 		return parsePackageJSON
@@ -201,14 +248,16 @@ func parserFor(rel string) parser {
 		return parsePnpmLock
 	case lower == "pom.xml":
 		return parsePom
-	case lower == "build.gradle", lower == "build.gradle.kts":
+	case lower == "gradle.lockfile":
+		return parseGradleLock
+	case strings.HasSuffix(lower, ".gradle"), strings.HasSuffix(lower, ".gradle.kts"):
 		return parseGradle
 	case strings.HasSuffix(lower, ".versions.toml"):
 		return parseVersionCatalog
 	case lower == "go.mod":
 		return parseGoMod
 	case strings.HasSuffix(lower, ".csproj"), strings.HasSuffix(lower, ".fsproj"), strings.HasSuffix(lower, ".vbproj"),
-		lower == "directory.packages.props", lower == "directory.build.props", lower == "directory.build.targets":
+		strings.HasSuffix(lower, ".props"), lower == "directory.build.targets":
 		return parseMSBuild
 	case lower == "packages.config":
 		return parsePackagesConfig
@@ -220,6 +269,8 @@ func parserFor(rel string) parser {
 		return parseComposerJSON
 	case lower == "composer.lock":
 		return parseComposerLock
+	case lower == "conan.lock":
+		return parseConanLock
 	case lower == "conanfile.txt":
 		return parseConanTxt
 	case lower == "conanfile.py":
@@ -284,6 +335,8 @@ type Options struct {
 	Exclude func(rel string, dir bool) bool
 	// OnSkip is told about folders and files that could not be read or are too big
 	OnSkip func(rel string, err error)
+	// OnRead is told the path of every file read
+	OnRead func(rel string)
 	// Now is the date end of support is judged at; zero means today
 	Now time.Time
 }
@@ -321,12 +374,15 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			parse = parseGodebugEnv
 		}
 		content = textOf(content)
-		f := &file{rel: wf.Rel, abs: wf.Path, lines: splitLines(content), set: set}
+		f := &file{rel: wf.Rel, abs: cmp.Or(wf.At, wf.Path), lines: splitLines(content), set: set}
 		parse(f, content)
 		if f.broken != nil && opts.OnSkip != nil {
 			opts.OnSkip(wf.Rel, f.broken)
 		}
 		files = append(files, f)
+		if opts.OnRead != nil {
+			opts.OnRead(wf.Rel)
+		}
 	})
 	now := opts.Now
 	if now.IsZero() {
@@ -352,7 +408,19 @@ func evaluate(files []*file, libs []*Library, now time.Time) []model.Finding {
 		for _, d := range f.deps {
 			if d.lock {
 				key := d.eco + "\x00" + normName(d.eco, d.name)
-				locked[key] = append(locked[key], lockDir{dir: path.Dir(f.rel), below: below})
+				locked[key] = append(locked[key], lockDir{dir: path.Dir(f.rel), below: below, version: d.version})
+			}
+		}
+	}
+
+	//requirements.txt made from requirements.in decides, like a lock file
+	compiled := map[string]bool{}
+	for _, f := range files {
+		if strings.HasSuffix(f.rel, ".txt") {
+			for _, d := range f.deps {
+				if d.exact {
+					compiled[path.Dir(f.rel)+"\x00"+normName(d.eco, d.name)] = true
+				}
 			}
 		}
 	}
@@ -367,7 +435,10 @@ func evaluate(files []*file, libs []*Library, now time.Time) []model.Finding {
 			if lib == nil {
 				continue
 			}
-			if !d.lock && coveredBy(locked[key], path.Dir(f.rel)) {
+			if !d.lock && coveredBy(locked[key], path.Dir(f.rel), d) {
+				continue
+			}
+			if strings.HasSuffix(f.rel, ".in") && compiled[path.Dir(f.rel)+"\x00"+normName(d.eco, d.name)] {
 				continue
 			}
 			var found []model.Finding
@@ -413,18 +484,62 @@ var workspaceLocks = map[string]bool{"package-lock.json": true, "npm-shrinkwrap.
 	"cargo.lock": true, "uv.lock": true, "bun.lock": true}
 
 type lockDir struct {
-	dir   string
-	below bool
+	dir     string
+	below   bool
+	version string
 }
 
-func coveredBy(locks []lockDir, dir string) bool {
+// coveredBy reports whether a lock file decides the version of a dependency: one in its folder or, for tools with
+// workspaces, above it. A lock that holds only versions the manifest does not allow belongs to another project.
+func coveredBy(locks []lockDir, dir string, d dep) bool {
+	covered := false
 	for _, l := range locks {
-		if l.dir == dir || l.below && (l.dir == "." || strings.HasPrefix(dir, l.dir+"/")) {
+		if l.dir != dir && !(l.below && (l.dir == "." || strings.HasPrefix(dir, l.dir+"/"))) {
+			continue
+		}
+		if allows(d, l.version) {
+			return true
+		}
+		//in its own folder the lock is out of date at most
+		covered = covered || l.dir == dir && !d.exact
+	}
+	return covered
+}
+
+// allows reports whether a manifest entry can mean this version; true when that is not clear
+func allows(d dep, version string) bool {
+	if d.version == "" || version == "" {
+		return true
+	}
+	if d.exact {
+		v := strings.TrimLeft(d.version, "= v")
+		//a plain version is the lowest one for Gradle and NuGet, the lock has what was taken
+		if d.eco == "maven" || d.eco == "nuget" {
+			return compareVersions(v, version) <= 0
+		}
+		return compareVersions(v, version) == 0
+	}
+	if d.eco != "cargo" && d.eco != "npm" {
+		return true
+	}
+	//^1.2, 1.2 (Cargo) and ~1.2 stay within the first number that is not 0
+	m := caretSpec.FindStringSubmatch(strings.TrimSpace(d.version))
+	if m == nil || d.eco == "npm" && m[1] == "" {
+		return true
+	}
+	want, have := strings.Split(m[2], "."), strings.Split(version, ".")
+	for i := 0; i < len(want) && i < len(have); i++ {
+		if want[i] != have[i] {
+			return false
+		}
+		if want[i] != "0" {
 			return true
 		}
 	}
-	return false
+	return true
 }
+
+var caretSpec = regexp.MustCompile(`^([\^~]?)\s*(\d+(?:\.\d+){0,2})$`)
 
 func packageInfo(d dep) *model.PackageInfo {
 	return &model.PackageInfo{Ecosystem: d.eco, Name: d.name, Version: d.version, Exact: d.exact, PURL: purl(d), Via: d.via}
@@ -455,6 +570,11 @@ func check(lib *Library, d dep) (model.Finding, bool) {
 	}
 	if lib.Below == "" {
 		fd.Level, fd.Confidence, fd.Description = lib.level, "high", lib.Problem
+		return fd, true
+	}
+	if d.unresolved != "" {
+		fd.Level, fd.Confidence = model.LevelInfo, "low"
+		fd.Description = "The version is in " + d.unresolved + ", whose value was not found here: versions before " + lib.Below + " " + lib.Problem
 		return fd, true
 	}
 	if d.version == "" {

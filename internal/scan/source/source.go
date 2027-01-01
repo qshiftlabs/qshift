@@ -636,6 +636,8 @@ type Options struct {
 	OnSkip func(rel string, err error)
 	// OnFile is told the display language of every file scanned
 	OnFile func(language string)
+	// OnRead is told the path of every file scanned
+	OnRead func(rel string)
 	// OnWarn is told about suppression comments that name no known rule or give no reason
 	OnWarn func(msg string)
 	// Inventory rules run on the same files; what they match goes to OnInventory, never into the findings
@@ -720,6 +722,9 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			return
 		}
 		files++
+		if opts.OnRead != nil {
+			opts.OnRead(f.Rel)
+		}
 		if opts.OnFile != nil {
 			shown := DisplayLanguage(f.Rel, lang)
 			if lang == K8sLanguage && !IsManifest(content) {
@@ -732,7 +737,11 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			}
 			opts.OnFile(shown)
 		}
-		found := append(ScanFile(f.Rel, lang, content, set.ForLanguage(lang)), keyfiles.Embedded(f.Rel, content, time.Now())...)
+		found := ScanFile(f.Rel, lang, content, set.ForLanguage(lang))
+		//files of these kinds are read for keys anyway
+		if !keyfiles.Wanted(f.Entry.Name()) {
+			found = append(found, keyfiles.Embedded(f.Rel, content, time.Now())...)
+		}
 		if lang == K8sLanguage {
 			found = append(found, scanConfigMap(f.Rel, content, set.ForLanguage(ConfLanguage))...)
 		}
@@ -860,8 +869,10 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 	//a call or setting that goes on over the next line; rules are picked on that text too
 	routerFile := lang == ConfLanguage && strings.HasSuffix(strings.ToLower(rel), ".rsc")
 	var joined map[int]string
+	//of those, calls with their arguments below, and how many lines they take
+	var args map[int]int
 	if leaves == nil {
-		joined = joinedLines(lang, routerFile, see, code, comments)
+		joined, args = joinedLines(lang, routerFile, see, code, comments)
 	}
 	if len(joined) > 0 {
 		var b strings.Builder
@@ -905,6 +916,8 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		}
 		for _, r := range active {
 			col, text, viaConst, via := -1, see[i], false, ""
+			//the argument lines below that belong to the matched call
+			below := args[i]
 			if r.Match.Tunnel && protected[i] {
 				continue
 			}
@@ -917,9 +930,20 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			case lang == ShellLanguage:
 				col = shellMatch(r, see[i], code[i])
 			default:
+				//what cancels a match can stand in the arguments below
 				col = r.MatchCode(see[i], code[i])
+				if col >= 0 && below > 0 {
+					if opensCall(code[i], col) {
+						col = r.MatchCode(see[i], joined[i])
+					} else {
+						below = 0
+					}
+				}
+				if col < 0 && lang == ConfLanguage && leaves == nil {
+					col = statementMatch(r, code[i])
+				}
 				if t := joined[i]; col < 0 && t != "" {
-					if c := r.MatchLine(t); c >= 0 && c < len(strings.TrimRight(line, " \t\r")) {
+					if c := r.MatchLine(t); c >= 0 && !matchesBelow(r, see, comments, i, args[i]) && c < len(strings.TrimRight(line, " \t\r")) {
 						col, text = c, t
 					}
 				}
@@ -955,6 +979,9 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			bare := withoutTail(text, see[i], code[i])
 			if text == see[i] {
 				bare, text = code[i], line
+				if below > 0 {
+					bare = joined[i]
+				}
 			}
 			kind := model.KindSource
 			if lang == ConfLanguage || lang == K8sLanguage {
@@ -974,6 +1001,10 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				FixDocURL:   r.Finding.FixDoc,
 				Via:         r.Finding.Via,
 				Snippet:     Snippet(text),
+			}
+			//the first two lines name a call with many: short, and the form baselines of older versions have
+			if args[i] > 0 && text == joined[i] {
+				f.Snippet = Snippet(strings.TrimRight(line, " \t\r") + strings.TrimSpace(lines[i+1]))
 			}
 			if viaConst {
 				f.Snippet = Snippet(line)
@@ -1005,7 +1036,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			case via != "":
 				f.KeySize = r.KeySize(text)
 			default:
-				f.KeySize = r.KeySize(keySizeWindow(sizeLines, i, r))
+				f.KeySize = r.KeySize(keySizeWindow(sizeLines, i, below, r))
 			}
 			if f.Level == model.LevelCritical && model.WeakKeySize(f.Algorithm, f.KeySize) {
 				f.Level = model.LevelHigh
@@ -1027,8 +1058,8 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 			}
 			reason, ok := suppression(lines, comments, i, r.ID)
 			//a note behind the second line of a call
-			for j := i + 1; !ok && text == joined[i] && j <= i+2 && j < len(lines); j++ {
-				if strings.HasSuffix(text, strings.TrimSpace(code[j])) || j == i+1 {
+			for j := i + 1; !ok && (text == joined[i] || below > 0) && j <= i+noteLines(below) && j < len(lines); j++ {
+				if below > 0 || strings.HasSuffix(text, strings.TrimSpace(code[j])) || j == i+1 {
 					if m := suppressRe.FindStringSubmatch(lines[j]); m != nil && !comments[j] {
 						reason, ok = suppression(lines[j:j+1], comments[j:j+1], 0, r.ID)
 					}
@@ -1069,15 +1100,17 @@ func wrappedValue(lines []string, i int) string {
 
 // joinedLines gives for each line that goes on below the text of both: a call whose arguments start on the next line
 // (Cipher.getInstance(\n "DES")), a chain, a value of a configuration
-func joinedLines(lang string, routerFile bool, lines, code []string, comments []bool) map[int]string {
-	out := map[int]string{}
+func joinedLines(lang string, routerFile bool, lines, code []string, comments []bool) (out map[int]string, args map[int]int) {
+	out, args = map[int]string{}, map[int]int{}
 	isCode := lang != ConfLanguage && lang != K8sLanguage && lang != ShellLanguage
 	for i, line := range lines {
 		if comments[i] {
 			continue
 		}
 		joined := ""
-		if t := strings.TrimRight(code[i], " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
+		if t, n := openArguments(lang, code, comments, i); isCode && t != "" {
+			joined, args[i] = t, n
+		} else if t := strings.TrimRight(code[i], " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
 			joined = t + strings.TrimSpace(code[i+1])
 		} else if t := strings.TrimRight(line, " \t\r"); strings.HasSuffix(t, "(") && i+1 < len(lines) && !comments[i+1] {
 			joined = t + strings.TrimSpace(lines[i+1])
@@ -1093,7 +1126,7 @@ func joinedLines(lang string, routerFile bool, lines, code []string, comments []
 			out[i] = joined
 		}
 	}
-	return out
+	return out, args
 }
 
 // joinedChain is line i with the next ones when they go on with a call on it (MessageDigest\n.getInstance("MD5")),
@@ -1167,6 +1200,83 @@ func isJenkinsfile(name string) bool {
 	return name == "jenkinsfile" || strings.HasPrefix(name, "jenkinsfile.") || strings.HasPrefix(name, "jenkinsfile-") || strings.HasSuffix(name, ".jenkinsfile")
 }
 
+const (
+	//a call with one argument per line, as formatters write it
+	maxArguments     = 12
+	maxArgumentsText = 800
+)
+
+// statementInside is what a list of plain arguments does not have: a function body, the next statement
+var statementInside = regexp.MustCompile(`;|=>|->|\bfunction\b|\bfunc\s*\(|\blambda\b`)
+
+// openArguments is line i with the lines up to the one that closes the bracket it leaves open, or "" when it leaves
+// none open, they are too many, hold more than arguments or are the parameters of a definition; lines counts the others
+func openArguments(lang string, code []string, comments []bool, i int) (text string, lines int) {
+	t := strings.TrimRight(code[i], " \t\r")
+	if !strings.HasSuffix(t, "(") && !strings.HasSuffix(t, ",") || !strings.Contains(t, "(") {
+		return "", 0
+	}
+	depth := openBrackets(t)
+	if depth <= 0 {
+		return "", 0
+	}
+	b := []byte(t)
+	for j := i + 1; j < len(code) && j <= i+maxArguments; j++ {
+		if comments[j] {
+			continue
+		}
+		next := strings.TrimSpace(code[j])
+		depth += openBrackets(next)
+		if depth > 0 && statementInside.MatchString(next) || len(b)+len(next) > maxArgumentsText {
+			return "", 0
+		}
+		if b[len(b)-1] == ',' {
+			b = append(b, ' ')
+		}
+		b = append(b, next...)
+		if depth <= 0 {
+			if f, _ := parseDef(lang, strings.TrimRight(string(b), "; ")); f != nil {
+				return "", 0
+			}
+			return string(b), j - i
+		}
+	}
+	return "", 0
+}
+
+// openBrackets counts ( against ) outside quotes
+func openBrackets(t string) int {
+	n := 0
+	var quote byte
+	for k := 0; k < len(t); k++ {
+		switch c := t[k]; {
+		case quote != 0:
+			if c == '\\' {
+				k++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '(':
+			n++
+		case c == ')':
+			n--
+		}
+	}
+	return n
+}
+
+// matchesBelow reports that one of the n lines with the arguments of line i matches by itself: it is reported there
+func matchesBelow(r *rules.Rule, see []string, comments []bool, i, n int) bool {
+	for j := i + 1; j <= i+n && j < len(see); j++ {
+		if !comments[j] && r.MatchLine(see[j]) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // isDockerfile reports a Dockerfile by its name
 func isDockerfile(rel string) bool {
 	name := strings.ToLower(path.Base(rel))
@@ -1232,7 +1342,41 @@ func otherCallCounts(r *rules.Rule, line string) bool {
 		open = open || !notForSecurity.MatchString(line[from+c:end])
 		from = end
 	}
-	return calls > 1 && open
+	return open
+}
+
+// opensCall reports whether what starts at k opens a bracket that is still open at the end of the line. A call closed on
+// it, or an option in somebody else's brackets, has nothing to do with the lines below.
+func opensCall(line string, k int) bool {
+	depth := 0
+	var quote byte
+	for ; k < len(line); k++ {
+		switch c := line[k]; {
+		case quote != 0:
+			if c == '\\' {
+				k++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'' || c == '`':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			if depth--; depth <= 0 {
+				return false
+			}
+		}
+	}
+	return depth > 0
+}
+
+// noteLines is how many lines below a match a note for it is looked for
+func noteLines(below int) int {
+	if below > 0 {
+		return below
+	}
+	return 2
 }
 
 // callEnd is the place behind the call that starts at k: getattr(hashlib, "md5")(x) has two lists of arguments
@@ -1272,6 +1416,40 @@ func withoutTail(text, line, code string) string {
 		return strings.TrimSuffix(text, tail)
 	}
 	return text
+}
+
+// statementMatch is MatchLine for the statements of a configuration on one line: http { server { ssl_protocols SSLv3; } }
+func statementMatch(r *rules.Rule, line string) int {
+	line = strings.TrimRight(line, " \t\r\n")
+	//two statements at least; "key = value ; comment" of an ini file is none
+	first := strings.IndexByte(line, ';')
+	if first < 0 || len(line) > maxArgumentsText*10 || !strings.Contains(line, "{") &&
+		(first == len(line)-1 || first == 0 || line[first+1] != ' ' || line[first-1] == ' ' || line[first-1] == '\t') {
+		return -1
+	}
+	line += ";"
+	start := 0
+	var quote byte
+	for k := 0; k < len(line); k++ {
+		switch c := line[k]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '{' || c == '}' || c == ';':
+			end := k
+			if c == ';' {
+				end++
+			}
+			if at := r.MatchLine(line[start:end]); at >= 0 {
+				return start + at
+			}
+			start = k + 1
+		}
+	}
+	return -1
 }
 
 // maxContinued bounds how many continued lines make one shell command
@@ -1335,9 +1513,9 @@ func block(lines []string, i int) string {
 }
 
 // keySizeWindow is the matched line plus a few following lines, cut before the next match of the same rule.
-func keySizeWindow(lines []string, i int, r *rules.Rule) string {
-	end := i + 1
-	for end < len(lines) && end <= i+keySizeLookdown && r.MatchLine(lines[end]) < 0 {
+func keySizeWindow(lines []string, i, more int, r *rules.Rule) string {
+	end := min(i+1, len(lines))
+	for end < len(lines) && end <= i+more+keySizeLookdown && r.MatchLine(lines[end]) < 0 {
 		end++
 	}
 	return strings.Join(lines[i:end], "\n")

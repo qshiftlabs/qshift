@@ -138,6 +138,34 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+// folderOf gives the folder to walk for a single file and the file's slash path in it. A file known only by its folder
+// (sites-available/example.com) keeps that folder in its path; a link is followed, as the walk leaves links out.
+func folderOf(file string) (root, rel string) {
+	if real, err := filepath.EvalSymlinks(file); err == nil {
+		file = real
+	}
+	root, rel = filepath.Dir(file), filepath.Base(file)
+	if source.LanguageOf(rel) != "" {
+		return root, rel
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return root, rel
+	}
+	if longer := path.Join(filepath.Base(abs), rel); source.LanguageOf(longer) != "" {
+		return filepath.Dir(abs), longer
+	}
+	return root, rel
+}
+
+// flagExit is the exit code for flags that did not parse: asking for the help is no error
+func flagExit(err error) int {
+	if errors.Is(err, flag.ErrHelp) {
+		return exitOK
+	}
+	return exitError
+}
+
 // parseInterspersed lets flags come before or after the positional arguments
 func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 	var pos []string
@@ -256,7 +284,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "--staged needs a folder, not a file")
 			return exitError
 		}
-		root, onlyFile = filepath.Dir(root), filepath.Base(root)
+		root, onlyFile = folderOf(root)
 	}
 	//a symlinked folder would otherwise be walked as one link and scan nothing
 	if real, err := filepath.EvalSymlinks(root); err == nil {
@@ -342,6 +370,11 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		}
 		if img.RPM {
 			res.Warnings = append(res.Warnings, "container image: the rpm package database is not read, so OpenSSL and OpenSSH of this image were not checked")
+		} else if !img.Packages {
+			res.Warnings = append(res.Warnings, "container image: no list of installed packages found, so libraries such as OpenSSL in the system folders were not checked")
+		}
+		if len(img.Others) > 0 {
+			res.Warnings = append(res.Warnings, fmt.Sprintf("container image: the archive holds %d more, which were not scanned: %s (save each to a file of its own)", len(img.Others), strings.Join(img.Others, ", ")))
 		}
 		if img.NotWritten > 0 {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("container image: %d files could not be unpacked on this system (names it does not allow)", img.NotWritten))
@@ -353,7 +386,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	}
 	var stagedFiles, stagedDirs map[string]bool
 	if onlyFile != "" {
-		stagedFiles, stagedDirs = map[string]bool{onlyFile: true}, map[string]bool{}
+		stagedFiles, stagedDirs = map[string]bool{onlyFile: true}, map[string]bool{path.Dir(onlyFile): true}
 	}
 	if *staged {
 		if stagedFiles, stagedDirs, err = stagedPaths(root); err != nil {
@@ -409,25 +442,40 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		ignoredMu.Unlock()
 	}
 	//one walk for the three scans
-	list, err := walk.List(root, walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip, OnIgnoredDir: onIgnoredDir})
+	walkOpts := walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip, OnIgnoredDir: onIgnoredDir}
+	list, err := walk.List(root, walkOpts)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
+	if *staged {
+		tmp, err := os.MkdirTemp("", "qshift-staged-")
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+		defer os.RemoveAll(tmp)
+		if list, err = stagedContent(root, tmp, list, stagedFiles, walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip}); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+	}
 	onInventory := func(inv []model.Finding) { res.Inventory = append(res.Inventory, inv...) }
-	findings, files := source.ScanFiles(list, set, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn,
+	//a file two scans read counts once
+	read := map[string]bool{}
+	onRead := func(rel string) { read[rel] = true }
+	findings, _ := source.ScanFiles(list, set, source.Options{OnRead: onRead, NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip, OnFile: onFile, OnWarn: onWarn,
 		Inventory: inventory, OnInventory: onInventory})
 	findings = append(findings, source.ConfigAlgorithms(list, source.Options{NoDefaultIgnores: *noIgnores, Tests: *tests, OnSkip: onSkip})...)
 	source.MarkHybrid(findings, list, onSkip)
-	keyOpts := keyfiles.Options{OnSkip: onSkip}
+	keyOpts := keyfiles.Options{OnSkip: onSkip, OnRead: onRead}
 	if inventory != nil {
 		keyOpts.OnInventory = onInventory
 	}
-	keyFindings, keyFiles := keyfiles.ScanFiles(list, keyOpts)
+	keyFindings, _ := keyfiles.ScanFiles(list, keyOpts)
 	findings = append(findings, keyFindings...)
-	files += keyFiles
 	if !*noDeps {
-		depFindings, depFiles, err := deps.ScanFiles(list, set, deps.Options{OnSkip: onSkip})
+		depFindings, _, err := deps.ScanFiles(list, set, deps.Options{OnSkip: onSkip, OnRead: onRead})
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitError
@@ -435,8 +483,8 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		deps.MarkUsage(depFindings, list, onSkip)
 		findings = append(findings, depFindings...)
 		findings = deps.MarkGoTLSDefault(findings, list, onSkip)
-		files += depFiles
 	}
+	files := len(read)
 	if img != nil {
 		for i := range findings {
 			if f := &findings[i]; f.RuleID == "key-private-in-repo" {
@@ -703,7 +751,7 @@ func cmdRules(args []string, stdout, stderr io.Writer) int {
 	rulesDir := fs.String("rules", "", "folder with extra rule files (*.yaml)")
 	lang := fs.String("language", "", "only this language")
 	if _, err := parseInterspersed(fs, args[1:]); err != nil {
-		return exitError
+		return flagExit(err)
 	}
 	set, err := loadRules(*rulesDir)
 	if err != nil {
@@ -731,7 +779,7 @@ func cmdRulesTest(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	rulesDir := fs.String("rules", "", "folder with the rule files (*.yaml) to test; without it the built-in rules")
 	if _, err := parseInterspersed(fs, args); err != nil {
-		return exitError
+		return flagExit(err)
 	}
 	set, err := loadRules(*rulesDir)
 	if err != nil {

@@ -2,6 +2,7 @@ package deps
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -93,7 +94,13 @@ func parsePackageJSON(f *file, content []byte) {
 				continue
 			}
 			spec = strings.TrimSpace(spec)
-			//aliases, files, links, git and workspace references have no registry version
+			key := name
+			if real, ok := strings.CutPrefix(spec, "npm:"); ok {
+				if at := strings.LastIndex(real, "@"); at > 0 {
+					name, spec = real[:at], real[at+1:]
+				}
+			}
+			//files, links, git and workspace references have no registry version
 			if strings.Contains(spec, ":") || strings.Contains(spec, "/") {
 				continue
 			}
@@ -101,7 +108,7 @@ func parsePackageJSON(f *file, content []byte) {
 				spec = ""
 			}
 			exact := isPlainVersion(strings.TrimPrefix(spec, "="))
-			f.add("npm", name, strings.TrimPrefix(spec, "="), exact, false, f.lineAt(content, f.keyOffset(content, name, from)))
+			f.add("npm", name, strings.TrimPrefix(spec, "="), exact, false, f.lineAt(content, f.keyOffset(content, key, from)))
 		}
 	}
 }
@@ -187,6 +194,10 @@ func parseYarnLock(f *file, _ []byte) {
 
 // npmName takes the package name from "name@range" or "@scope/name@npm:range"
 func npmName(spec string) string {
+	//an alias: old-elliptic@npm:elliptic@^6
+	if _, real, ok := strings.Cut(spec, "@npm:"); ok && strings.LastIndex(real, "@") > 0 {
+		spec = real
+	}
 	at := strings.LastIndex(spec, "@")
 	if at <= 0 {
 		return ""
@@ -196,7 +207,10 @@ func npmName(spec string) string {
 
 func parsePnpmLock(f *file, content []byte) {
 	var doc yaml.Node
-	if yaml.Unmarshal(content, &doc) != nil || len(doc.Content) == 0 {
+	if err := yaml.Unmarshal(content, &doc); err != nil || len(doc.Content) == 0 {
+		if err != nil {
+			f.broken = fmt.Errorf("not valid YAML: %w", err)
+		}
 		return
 	}
 	root := doc.Content[0]

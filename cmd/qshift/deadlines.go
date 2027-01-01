@@ -5,7 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +23,7 @@ func cmdDeadlines(args []string, stdout, stderr io.Writer) int {
 	all := fs.Bool("all", false, "also list dates that have passed")
 	format := fs.String("format", "text", "text or json")
 	if err := fs.Parse(args); err != nil {
-		return exitError
+		return flagExit(err)
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintln(stderr, "deadlines takes no arguments, only flags")
@@ -33,6 +35,14 @@ func cmdDeadlines(args []string, stdout, stderr io.Writer) int {
 	items, checked := deadlines.Everything()
 	today := time.Now().UTC().Format("2006-01-02")
 	k := strings.ToLower(*kind)
+	kinds := map[string]bool{}
+	for _, it := range items {
+		kinds[strings.ToLower(it.Kind)] = true
+	}
+	if k != "" && !kinds[k] {
+		fmt.Fprintf(stderr, "unknown kind %q: use %s\n", *kind, strings.Join(slices.Sorted(maps.Keys(kinds)), ", "))
+		return exitError
+	}
 	//whole words, so NIST does not match Ministry
 	whereRe := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(strings.TrimSpace(*where)) + `\b`)
 	var out []deadlines.Item

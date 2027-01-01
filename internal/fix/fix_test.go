@@ -159,3 +159,44 @@ func TestChecklistComment(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// lines where changing one setting would break or switch off something else are left to the reader
+func TestLeavesWhatItWouldBreak(t *testing.T) {
+	for _, c := range []struct{ name, in string }{
+		{"two directives", "ssl_conf_command Groups P-256; ssl_verify_client on;\n"},
+		{"closing brace", "location / { ssl_conf_command Groups P-256; }\n"},
+		{"apache lines", "SSLCipherSuite ECDHE+AESGCM:RC4-SHA:\\\n  AES128-SHA\n"},
+		{"apache protocol lines", "SSLProtocol TLSv1 \\\n  +TLSv1.2\n"},
+		{"openssl lines", "Groups = X25519:\\\nP-256\n"},
+		{"haproxy max", "  ssl-default-bind-options ssl-min-ver TLSv1.0 ssl-max-ver TLSv1.1\n"},
+		{"caddy max", "tls {\n  protocols tls1.0 tls1.1\n}\n"},
+		{"placeholder", "ssl_protocols TLSv1 %%PROTOCOLS%%;\n"},
+	} {
+		for _, o := range []Options{{}, {OpenSSL35: true}} {
+			if o.OpenSSL35 && c.name == "two directives" {
+				continue
+			}
+			r := Config("site.conf", []byte(c.in), testSet(t), o)
+			if string(r.Content) != c.in || len(r.Changes) != 0 {
+				t.Errorf("%s: changed to %q", c.name, r.Content)
+			}
+			if len(r.Manual) == 0 {
+				t.Errorf("%s: not listed for the reader", c.name)
+			}
+		}
+	}
+	//a Caddyfile has other names for the groups
+	in := "tls {\n  curves x25519 secp256r1\n}\n"
+	if r := Config("Caddyfile", []byte(in), testSet(t), Options{OpenSSL35: true}); string(r.Content) != in || len(r.Manual) != 1 {
+		t.Errorf("caddy curves: %q %+v", r.Content, r.Manual)
+	}
+	//with the list kept the other directive on the line stays as it is
+	r := Config("site.conf", []byte("ssl_conf_command Groups P-256; ssl_verify_client on;\n"), testSet(t), Options{OpenSSL35: true})
+	if got := string(r.Content); got != "ssl_conf_command Groups X25519MLKEM768:P-256; ssl_verify_client on;\n" {
+		t.Errorf("openssl35: %q", got)
+	}
+	code := "package a\n\nimport \"crypto/tls\"\n\nfunc f(c *tls.Config, old bool) {\n\tif old {\n\t\t//for the old device\n\t\tc.MinVersion = tls.VersionTLS10\n\t}\n\tif old { c.MinVersion = tls.VersionTLS10 }\n}\n"
+	if r := GoCode("a.go", []byte(code), testSet(t), true); string(r.Content) != code || len(r.Manual) != 2 {
+		t.Errorf("go under a condition: %q %+v", r.Content, r.Manual)
+	}
+}

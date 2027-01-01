@@ -20,12 +20,12 @@ var usageLangs = map[string]struct {
 	exts    []string
 	pattern string
 }{
-	"pypi":     {[]string{".py"}, `(?m)^[ \t]*(?:from[ \t]+|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*)(?:%s)\b`},
+	"pypi":     {[]string{".py", ".pyx", ".ipynb"}, `(?m)(?:import_module|__import__)\(\s*["'](?:%s)\b|^[ \t"]*(?:from[ \t]+|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*)(?:%s)\b`},
 	"npm":      {[]string{".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".vue", ".svelte"}, `(?:require\(\s*|from\s+|import\s*\(?\s*)['"](?:%s)['"/]`},
 	"maven":    {[]string{".java", ".kt", ".kts", ".scala", ".groovy"}, `(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?(?:%s)\.|(?:^|[^\w.])(?:%s)(?:\.[a-z]\w*)*\.[A-Z]`},
-	"nuget":    {[]string{".cs", ".vb", ".fs", ".razor", ".cshtml"}, `(?m)^[ \t]*@?(?:global[ \t]+)?(?:using|Imports|open)[ \t]+(?:static[ \t]+)?(?:\w+[ \t]*=[ \t]*)?(?:%s)\b|(?:new[ \t]+|[=(:<,.!][ \t]*)(?:global::)?(?:%s)\.[A-Z]`},
+	"nuget":    {[]string{".cs", ".vb", ".fs", ".razor", ".cshtml"}, `(?m)^[ \t]*@?(?:global[ \t]+)?(?:using|Imports|open)[ \t]+(?:static[ \t]+)?(?:\w+[ \t]*=[ \t]*)?(?:%s)\b|(?:^[ \t]*(?:(?:public|private|protected|internal|static|readonly)[ \t]+)*|new[ \t]+|[=(:<,.!][ \t]*)(?:global::)?(?:%s)\.[A-Z]`},
 	"golang":   {[]string{".go"}, `"(?:%s)(?:/[^"]*)?"`},
-	"cargo":    {[]string{".rs"}, `\b(?:%s)(?:::|\s+as\s+\w+\s*;)`},
+	"cargo":    {[]string{".rs"}, `\b(?:%s)(?:::|\s+as\s+\w+\s*;)|\bextern\s+crate\s+(?:%s)\b`},
 	"composer": {[]string{".php"}, `(?:^|[\s\\(])(?:%s)\\`},
 	"conan":    {cExts, `(?m)^[ \t]*#[ \t]*include[ \t]*[<"](?:%s)[/.]`},
 	"vcpkg":    {cExts, `(?m)^[ \t]*#[ \t]*include[ \t]*[<"](?:%s)[/.]`},
@@ -109,6 +109,10 @@ func MarkUsage(fs []model.Finding, list []walk.File, onSkip func(string, error))
 		if re == nil {
 			continue
 		}
+		//Bouncy Castle is often used by the name of its provider only: Cipher.getInstance("AES", "BC")
+		if strings.HasPrefix(w.lib.ID, "dep-maven-bouncycastle") {
+			re = regexp.MustCompile(re.String() + `|["'](?:BC|BCFIPS|BCJSSE)["']`)
+		}
 		matchers[k] = &matcher{re: re, exts: lang.exts}
 		for _, e := range lang.exts {
 			extWanted[e] = true
@@ -154,8 +158,8 @@ func MarkUsage(fs []model.Finding, list []walk.File, onSkip func(string, error))
 		}
 		f.Usage = UsageNotImported
 		origin := ": it comes in with another package"
-		if f.Package.Via != "" {
-			//evaluate already named it
+		if f.Package.Via != "" || !isLockFile(f.Location.Path) {
+			//evaluate already named it, or the project's own manifest asks for it
 			origin = ""
 		}
 		if f.Level.Rank() > model.LevelMedium.Rank() {
@@ -165,6 +169,12 @@ func MarkUsage(fs []model.Finding, list []walk.File, onSkip func(string, error))
 		addSentence(f, "Nothing in the code imports it directly"+origin+", so it does not count for the grade.")
 		f.Level = model.LevelInfo
 	}
+}
+
+// isLockFile reports a file that also lists what comes in with other packages
+func isLockFile(rel string) bool {
+	n := strings.ToLower(path.Base(rel))
+	return strings.Contains(n, "lock") || n == "npm-shrinkwrap.json" || n == "package.resolved" || n == "packages.config"
 }
 
 var regexpQuote = regexp.QuoteMeta

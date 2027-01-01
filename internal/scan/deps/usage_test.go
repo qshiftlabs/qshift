@@ -112,6 +112,10 @@ func TestUsagePatterns(t *testing.T) {
 		{"dep-nuget-bouncycastle", "nuget", "var r = new Org.BouncyCastle.Security.SecureRandom();", true},
 		{"dep-nuget-bouncycastle", "nuget", "@using Org.BouncyCastle.Crypto", true},
 		{"dep-nuget-bouncycastle", "nuget", "//Org.BouncyCastle is nice", false},
+		{"dep-pypi-cryptography", "pypi", "   \"from cryptography.fernet import Fernet\\n\",", true},
+		{"dep-pypi-cryptography", "pypi", "m = importlib.import_module(\"cryptography.fernet\")", true},
+		{"dep-cargo-rustls", "cargo", "extern crate rustls;", true},
+		{"dep-nuget-bouncycastle", "nuget", "    private Org.BouncyCastle.Crypto.IDigest d;", true},
 		{"dep-pypi-cryptography", "pypi", "# cryptography is great", false},
 		{"dep-maven-bouncycastle", "maven", "import org.bouncycastle.jce.provider.BouncyCastleProvider;", true},
 		{"dep-nuget-bouncycastle", "nuget", "using Org.BouncyCastle.Crypto;", true},
@@ -165,5 +169,18 @@ func TestUsageNamesDirectDependency(t *testing.T) {
 	f := got["node-forge"]
 	if f.Package == nil || f.Package.Via != "server" || !strings.Contains(f.Description, ". It comes in with server (npm ls node-forge shows every path).") {
 		t.Errorf("%+v", f)
+	}
+}
+
+// a library the project asks for itself is not called one that came in with another; the name of the provider is a use
+func TestUsageOwnManifest(t *testing.T) {
+	got := scanUsage(t, map[string]string{"requirements.txt": "cryptography==42.0.0\n", "a.py": "import os\n",
+		"pom.xml": "<project><dependencies><dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.70</version></dependency></dependencies></project>",
+		"A.java":  "class A { Object c = Cipher.getInstance(\"AES/GCM/NoPadding\", \"BC\"); }\n"})
+	if f := got["cryptography"]; f.Usage != UsageNotImported || strings.Contains(f.Description, "another package") {
+		t.Errorf("cryptography: %s %q", f.Usage, f.Description)
+	}
+	if f := got["org.bouncycastle:bcprov-jdk18on"]; f.Usage != UsageImported {
+		t.Errorf("bouncy castle: %s", f.Usage)
 	}
 }

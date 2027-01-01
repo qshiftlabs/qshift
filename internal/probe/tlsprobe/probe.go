@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/qshiftlabs/qshift/internal/certs"
@@ -22,6 +23,7 @@ const (
 	maxParallel    = 4
 	defaultTimeout = 8 * time.Second
 	retryPause     = 300 * time.Millisecond
+	settlePause    = 30 * time.Millisecond
 )
 
 // Group kinds.
@@ -167,19 +169,7 @@ func Probe(addr string, opts Options) (*Result, error) {
 	c.Close()
 
 	res := &Result{Address: addr, StartTLS: opts.StartTLS, versions: map[uint16]bool{}}
-	var mu sync.Mutex
 	var wg sync.WaitGroup
-	var firstErr error
-	tests, unanswered := 0, 0
-	note := func(err error) {
-		tests++
-		if err != nil && !isRefusal(err) {
-			unanswered++
-			if firstErr == nil {
-				firstErr = err
-			}
-		}
-	}
 	//a few connections at a time, and a second try, so servers that limit connections per client still answer every test
 	parallel := maxParallel
 	if opts.StartTLS != "" {
@@ -187,16 +177,27 @@ func Probe(addr string, opts Options) (*Result, error) {
 		parallel = 2
 	}
 	sem := make(chan struct{}, parallel)
-	exchange := func(addr string, h hello) (reply, error) {
+	//a server that answers nothing at all is not asked everything
+	var answered, silent atomic.Int32
+	try := func(h hello, times int) (reply, error) {
 		var r reply
 		var err error
-		for try := 0; try < 2; try++ {
-			if try > 0 {
+		for n := 0; n < times; n++ {
+			if n > 0 {
 				time.Sleep(retryPause)
 			}
 			sem <- struct{}{}
+			if answered.Load() == 0 && silent.Load() >= maxSilent {
+				<-sem
+				return r, errSilent
+			}
 			r, err = exchange(opts, addr, h)
 			<-sem
+			if err == nil || isRefusal(err) {
+				answered.Add(1)
+			} else {
+				silent.Add(1)
+			}
 			if err == nil {
 				break
 			}
@@ -204,80 +205,81 @@ func Probe(addr string, opts Options) (*Result, error) {
 		return r, err
 	}
 
-	for _, v := range []uint16{VersionSSL30, VersionTLS10, VersionTLS11, VersionTLS12} {
-		wg.Go(func() {
-			r, err := exchange(addr, hello{host: opts.ServerName, version: v, groups: classicGroups, suites: legacySuites})
-			mu.Lock()
-			defer mu.Unlock()
-			note(err)
-			if err == nil && !r.alert && r.version == v {
-				res.versions[v] = true
-			}
-		})
-	}
-	wg.Go(func() {
-		r, err := exchange(addr, hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: rsaKexSuites})
-		mu.Lock()
-		defer mu.Unlock()
-		note(err)
-		if err == nil && !r.alert && r.version == VersionTLS12 {
-			res.RSAKex = true
-		}
-	})
-	wg.Go(func() {
-		r, err := exchange(addr, hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: weakSuiteList})
-		mu.Lock()
-		defer mu.Unlock()
-		note(err)
-		if err == nil && !r.alert && r.version >= VersionSSL30 && r.version <= VersionTLS12 {
-			res.WeakCipher = weakSuites[r.cipherSuite]
-		}
-	})
 	//CNSA 1.0 and 2.0 both ask for AES-256: TLS_AES_256_GCM_SHA384 offered alone, with every group so a server
 	//that takes only ML-KEM-1024 still answers (the empty key share brings a HelloRetryRequest that names the suite)
 	allGroups := make([]uint16, len(Groups))
 	for i, g := range Groups {
 		allGroups[i] = g.ID
 	}
-	wg.Go(func() {
-		r, err := exchange(addr, hello{host: opts.ServerName, tls13: true, groups: allGroups, suites: []uint16{suiteAES256}})
-		mu.Lock()
-		defer mu.Unlock()
-		note(err)
-		switch {
-		case err == nil && !r.alert && r.version == VersionTLS13:
-			ok := r.cipherSuite == suiteAES256
-			res.AES256 = &ok
-		case err == nil && r.alert, err != nil && isRefusal(err):
-			no := false
-			res.AES256 = &no
-		}
-	})
-	supported := make([]bool, len(Groups))
-	groupErr := make([]error, len(Groups))
-	for i, g := range Groups {
-		wg.Go(func() {
-			r, err := exchange(addr, hello{host: opts.ServerName, tls13: true, groups: []uint16{g.ID}, suites: tls13Suites})
-			mu.Lock()
-			defer mu.Unlock()
-			note(err)
-			groupErr[i] = err
-			if err == nil && !r.alert && r.version == VersionTLS13 && r.group == g.ID {
-				supported[i] = true
-				res.versions[VersionTLS13] = true
-			}
-		})
+	oldVersions := []uint16{VersionSSL30, VersionTLS10, VersionTLS11, VersionTLS12}
+	var hellos []hello
+	for _, v := range oldVersions {
+		hellos = append(hellos, hello{host: opts.ServerName, version: v, groups: classicGroups, suites: legacySuites})
+	}
+	rsaTest, weakTest, aesTest, groupTest := len(hellos), len(hellos)+1, len(hellos)+2, len(hellos)+3
+	hellos = append(hellos,
+		hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: rsaKexSuites},
+		hello{host: opts.ServerName, version: VersionTLS12, groups: classicGroups, suites: weakSuiteList},
+		hello{host: opts.ServerName, tls13: true, groups: allGroups, suites: []uint16{suiteAES256}})
+	for _, g := range Groups {
+		hellos = append(hellos, hello{host: opts.ServerName, tls13: true, groups: []uint16{g.ID}, suites: tls13Suites})
+	}
+	replies, errs := make([]reply, len(hellos)), make([]error, len(hellos))
+	for i, h := range hellos {
+		wg.Go(func() { replies[i], errs[i] = try(h, 2) })
 	}
 	wg.Wait()
+	cutOff := settleResets(hellos, replies, errs, func(h hello) (reply, error) { return try(h, 1) })
+
+	//said is the answer to a test when it was a ServerHello
+	said := func(i int) (reply, bool) { return replies[i], errs[i] == nil && !replies[i].alert }
+	for i, v := range oldVersions {
+		if r, ok := said(i); ok && r.version == v {
+			res.versions[v] = true
+		}
+	}
+	if r, ok := said(rsaTest); ok && r.version == VersionTLS12 {
+		res.RSAKex = true
+	}
+	if r, ok := said(weakTest); ok && r.version >= VersionSSL30 && r.version <= VersionTLS12 {
+		res.WeakCipher = weakSuites[r.cipherSuite]
+	}
+	groupErr := errs[groupTest:]
+	for i, g := range Groups {
+		if r, ok := said(groupTest + i); ok && r.version == VersionTLS13 && r.group == g.ID {
+			res.Groups = append(res.Groups, g)
+			res.versions[VersionTLS13] = true
+		}
+	}
+	if r, ok := said(aesTest); ok && r.version == VersionTLS13 {
+		has := r.cipherSuite == suiteAES256
+		res.AES256 = &has
+	} else if errs[aesTest] == nil && r.alert || errs[aesTest] != nil && isRefusal(errs[aesTest]) && !cutOff {
+		no := false
+		res.AES256 = &no
+	}
+	//with TLS 1.3 refused in every test the one for AES-256 says nothing
 	if !res.versions[VersionTLS13] {
 		res.AES256 = nil
 	}
-	for i, ok := range supported {
-		if ok {
-			res.Groups = append(res.Groups, Groups[i])
+	tests, unanswered := len(hellos), 0
+	var firstErr error
+	for _, err := range errs {
+		if err != nil && !isRefusal(err) {
+			unanswered++
+			if firstErr == nil || errors.Is(firstErr, errSilent) {
+				firstErr = err
+			}
 		}
 	}
-	for _, v := range []uint16{VersionSSL30, VersionTLS10, VersionTLS11, VersionTLS12, VersionTLS13} {
+	if len(res.versions) == 0 && unanswered < tests {
+		//a server or middlebox that refuses every test hello can still take a normal client
+		fetchChain(res, addr, opts)
+	}
+	if len(res.versions) > 0 && res.ChainVersion == "" {
+		fetchChain(res, addr, opts)
+	}
+	for _, v := range append(oldVersions, VersionTLS13) {
 		if res.versions[v] {
 			res.Versions = append(res.Versions, VersionName(v))
 		}
@@ -292,8 +294,10 @@ func Probe(addr string, opts Options) (*Result, error) {
 	if unanswered > 0 {
 		res.Notes = append(res.Notes, fmt.Sprintf("%d of %d tests got no answer (%v): the server may limit connections, so the result can be incomplete", unanswered, tests, firstErr))
 	}
+	if cutOff {
+		res.Notes = append(res.Notes, "the server cuts off connections it took before, so what it seems to refuse was not settled: old TLS versions, RSA key exchange and AES-256 may be on although they are not listed. Check again later, or from an address without a limit")
+	}
 
-	fetchChain(res, addr, opts)
 	//a group a real client got cannot be unsupported: the test for it was cut off
 	if res.defaultID != 0 {
 		for _, g := range Groups {
@@ -318,6 +322,60 @@ func Probe(addr string, opts Options) (*Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// maxSilent is how many connections may end without any answer before a server counts as silent:
+// more than the tests of old versions alone, which a server with TLS 1.3 only may leave without an answer
+const maxSilent = 8
+
+var errSilent = errors.New("the server takes connections but does not answer")
+
+// settleResets asks again, one at a time, what ended with a reset or close while the server answered other tests: a
+// limit on connections looks the same as a refusal. cutOff says a test that worked before is cut off now too, so
+// nothing was settled.
+func settleResets(hellos []hello, replies []reply, errs []error, ask func(hello) (reply, error)) (cutOff bool) {
+	//a test the server answered, best with a ServerHello
+	works := func() int {
+		at := -1
+		for i, err := range errs {
+			if err == nil && !replies[i].alert {
+				return i
+			}
+			if err == nil && at < 0 {
+				at = i
+			}
+		}
+		return at
+	}
+	//the later rounds are slower, for a server that takes a moment to let go of old connections; they come only when
+	//something showed a limit: an answer where a reset was before, or a reset where an answer was
+	for _, pause := range []time.Duration{settlePause, retryPause, retryPause} {
+		left, changed := false, false
+		for i, err := range errs {
+			if err == nil || !isRefusal(err) {
+				continue
+			}
+			time.Sleep(pause)
+			if r, err := ask(hellos[i]); err == nil {
+				replies[i], errs[i], changed = r, nil, true
+			} else {
+				left = true
+			}
+		}
+		if !left {
+			return false
+		}
+		cutOff = false
+		if at := works(); at >= 0 {
+			time.Sleep(pause)
+			_, err := ask(hellos[at])
+			cutOff = err != nil && isRefusal(err)
+		}
+		if !cutOff && !changed {
+			return false
+		}
+	}
+	return cutOff
 }
 
 // uncheckedGroups names the post-quantum groups whose test ended without an alert or a ServerHello (errs by index of Groups).
@@ -353,7 +411,7 @@ func isRefusal(err error) bool {
 		return true
 	}
 	s := err.Error()
-	return strings.Contains(s, "connection reset") || strings.Contains(s, "broken pipe")
+	return strings.Contains(s, "connection reset") || strings.Contains(s, "broken pipe") || strings.Contains(s, "forcibly closed")
 }
 
 // browserHelloSize is the record a browser-like client sends with an X25519MLKEM768 key share
@@ -433,6 +491,7 @@ func fetchChain(res *Result, addr string, opts Options) {
 			res.defaultID = uint16(st.CurveID)
 		}
 	}
+	res.versions[st.Version] = true
 	res.ChainVersion, res.ChainCipher = VersionName(st.Version), tls.CipherSuiteName(st.CipherSuite)
 	res.chain = st.PeerCertificates
 	for _, c := range st.PeerCertificates {
