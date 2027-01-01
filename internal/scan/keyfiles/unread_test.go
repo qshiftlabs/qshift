@@ -90,10 +90,16 @@ func TestKeysInOtherFiles(t *testing.T) {
 		{"rows2.txt", "x = '" + strings.ReplaceAll(text, "\n", "' .\n  '") + "';\n", []int{1}},
 		{"rows3.txt", "x = \"" + strings.ReplaceAll(text, "\n", "\\n\\\n") + "\";\n", []int{1}},
 		{"twice.yaml", "a: |\n" + indented + "\nb: |\n" + indented + "\nc: " + b64 + "\n", []int{2}},
+		{"data_test.json", "{\"cert\": \"" + written + "\"}\n", nil},
+		{"license-key-test.txt", text, nil},
+		{"attest.txt", text, []int{1}},
+		{"docs/api.txt", text, nil},
+		{"openapi.yaml", "# the API\nopenapi: 3.0.0\nexample: |\n" + indented + "\n", nil},
+		{"swagger.json", "{\n \"swagger\": \"2.0\", \"example\": \"" + written + "\"}\n", nil},
 		{"notes.txt", "put -----BEGIN CERTIFICATE----- here\n", nil},
 		{"values.yaml", "cert: |\n  -----BEGIN CERTIFICATE-----\n  ...\n  -----END CERTIFICATE-----\n", nil},
 	} {
-		if !Wanted(c.name) {
+		if !Wanted(filepath.Base(c.name)) {
 			t.Errorf("%s is not read", c.name)
 			continue
 		}

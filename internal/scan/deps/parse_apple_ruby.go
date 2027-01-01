@@ -1,6 +1,7 @@
 package deps
 
 import (
+	"bytes"
 	"path"
 	"regexp"
 	"sort"
@@ -135,6 +136,17 @@ func parseBunLock(f *file, _ []byte) {
 	}
 }
 
+// entryOffset finds "name": { at or after from; the same name with a version is only what another package asks for
+func entryOffset(content []byte, name string, from int) int {
+	for at := nameOffset(content, name, from); at >= 0; at = nameOffset(content, name, at+1) {
+		rest := bytes.TrimLeft(content[at+len(name)+2:], " \t\r\n")
+		if bytes.HasPrefix(rest, []byte(":")) && bytes.HasPrefix(bytes.TrimLeft(rest[1:], " \t\r\n"), []byte("{")) {
+			return at
+		}
+	}
+	return nameOffset(content, name, from)
+}
+
 func parseNugetLock(f *file, content []byte) {
 	var lock struct {
 		Dependencies map[string]map[string]struct {
@@ -148,7 +160,7 @@ func parseNugetLock(f *file, content []byte) {
 		from := nameOffset(content, framework, 0)
 		for name, p := range pkgs {
 			if p.Resolved != "" {
-				f.add("nuget", name, p.Resolved, true, true, f.lineAt(content, nameOffset(content, name, from)))
+				f.add("nuget", name, p.Resolved, true, true, f.lineAt(content, entryOffset(content, name, from)))
 			}
 		}
 	}

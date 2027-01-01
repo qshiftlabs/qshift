@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -238,8 +239,30 @@ func (g *grader) findings() []model.Finding {
 	return g.out
 }
 
+// TestName matches "test" or "tests" as a word of a file name: test-crypto.c, license-key-test.txt, not attest.txt
+var TestName = regexp.MustCompile(`(?i)(^|[-_.])tests?([-_.]|$)`)
+
+var apiDescription = regexp.MustCompile(`^\s*(?:#[^\n]*\s+)*(?:\{\s*)?"?(?:swagger|openapi)"?\s*:`)
+
+// onlyExample reports a text file whose keys are nobody's: data of tests, the description of an API, a page of documentation
+func onlyExample(rel string, content []byte) bool {
+	lower := strings.ToLower(filepath.ToSlash(rel))
+	dir, name := path.Split(lower)
+	ext := path.Ext(name)
+	if ext != ".yaml" && ext != ".yml" && TestName.MatchString(name) {
+		return true
+	}
+	if ext == ".txt" && (strings.HasPrefix(dir, "doc/") || strings.HasPrefix(dir, "docs/") || strings.Contains(dir, "/doc/") || strings.Contains(dir, "/docs/")) {
+		return true
+	}
+	return apiDescription.Match(content[:min(len(content), 4096)])
+}
+
 // secretFile grades the certificates and keys in a text file: PEM blocks and base64 of them, at the line of each
 func secretFile(rel string, content []byte, now time.Time) []model.Finding {
+	if onlyExample(rel, content) {
+		return nil
+	}
 	var g grader
 	eachPEM(content, func(block *pem.Block, line int) {
 		g.add(model.Location{Path: rel, Line: line}, block, now)
