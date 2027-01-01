@@ -10,8 +10,8 @@ match:
     - 'ike {'
     - 'ipsec {'
   patterns:
-    - '^\s*(set\s+(\S+\s+)*)?encryption-algorithm\s+(des-cbc|3des-cbc)(;|\s|$)'
-    - '^\s*(set\s+(\S+\s+)*)?authentication-algorithm\s+(md5|hmac-md5-96)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?encryption-algorithm\s+(des-cbc|3des-cbc)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?authentication-algorithm\s+(md5|hmac-md5-96)(;|\s|$)'
 finding:
   algorithm: DES/3DES/MD5
   primitive: cipher
@@ -41,8 +41,8 @@ match:
     - 'ike {'
     - 'ipsec {'
   patterns:
-    - '^\s*(set\s+(\S+\s+)*)?(dh-group|keys)\s+group(1|2|5)(;|\s|$)'
-    - '^\s*(set\s+(\S+\s+)*)?proposal-set\s+(basic|compatible|standard)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?(dh-group|keys)\s+group(1|2|5)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?proposal-set\s+(basic|compatible|standard)(;|\s|$)'
 finding:
   algorithm: MODP-768/1024/1536
   primitive: key-agreement
@@ -74,8 +74,8 @@ match:
   not_in_file:
     - 'ppk-profile'
   patterns:
-    - '^\s*(set\s+(\S+\s+)*)?(dh-group|keys)\s+group(1[4-9]|2[0-9]|3[12])(;|\s|$)'
-    - '^\s*(set\s+(\S+\s+)*)?proposal-set\s+(suiteb-gcm-(128|256)|prime-(128|256))(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?(dh-group|keys)\s+group(1[4-9]|2[0-9]|3[12])(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?proposal-set\s+(suiteb-gcm-(128|256)|prime-(128|256))(;|\s|$)'
 finding:
   algorithm: classic IKE key exchange
   primitive: key-agreement
@@ -103,8 +103,8 @@ match:
     - 'ike {'
     - 'ipsec {'
   patterns:
-    - '^\s*(set\s+(\S+\s+)*)?authentication-algorithm\s+(sha1|hmac-sha1-96)(;|\s|$)'
-    - '^\s*(set\s+(\S+\s+)*)?prf-algorithm\s+prf-hmac-sha1(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?authentication-algorithm\s+(sha1|hmac-sha1-96)(;|\s|$)'
+    - '^\s*(set\s+(\S+\s+)*(ike|ipsec)\s+(proposal|policy)\s+(\S+\s+)+)?prf-algorithm\s+prf-hmac-sha1(;|\s|$)'
 finding:
   algorithm: HMAC-SHA-1 (IPsec)
   primitive: mac

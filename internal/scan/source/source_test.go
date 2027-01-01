@@ -687,8 +687,8 @@ func TestCloudFormationJSON(t *testing.T) {
 		"old.template":        tmpl,
 		"yaml.template":       "Resources:\n  K:\n    Type: AWS::KMS::Key\n    Properties:\n      KeySpec: ECC_NIST_P256\n",
 		"test/stack.json":     tmpl,
-		"settings.json":       "{\"KeySpec\": \"RSA_2048\"}",
-		"page.template":       "KeySpec: RSA_2048",
+		"settings.json":       "{\"KeySpec\": \"fast\"}",
+		"page.template":       "Size: RSA_2048",
 		"package-lock.json":   tmpl,
 		"data/big.json":       "{\"a\": \"" + strings.Repeat("x", maxFileBytes) + "\"}",
 		"data/utf16-bom.json": "\xff\xfe{\x00}\x00",
@@ -728,6 +728,13 @@ func TestDeviceAndCloudKeyFiles(t *testing.T) {
 		"desktop.scf":    "[Shell]\nCommand=2\n",
 		"kms.json":       "{\n  \"versionTemplate\": {\n    \"algorithm\": \"RSA_DECRYPT_OAEP_2048_SHA256\"\n  }\n}\n",
 		"arm.json":       "{\n  \"type\": \"Microsoft.KeyVault/vaults/keys\",\n  \"properties\": {\n    \"kty\": \"RSA\",\n    \"keySize\": 2048\n  }\n}\n",
+		"panos.xml":      "<config>\n<ike-crypto-profiles>\n<member>3des</member>\n</ike-crypto-profiles>\n<ike-crypto-profile>default</ike-crypto-profile>\n</config>\n",
+		"novpn.xml":      "<config>\n<ike-crypto-profiles>\n<member>3des</member>\n</ike-crypto-profiles>\n</config>\n",
+		"layout.xml":     "<list>\n<member>3des</member>\n</list>\n",
+		"pom.xml":        "<ike-crypto-profiles>\n<member>3des</member>\n",
+		"vault.bicep":    "resource k 'Microsoft.KeyVault/vaults/keys@2024-11-01' = {\n  //kty: 'RSA'\n  properties: {\n    kty: 'RSA'\n    keySize: 3072\n  }\n}\n",
+		"other.bicep":    "param kind string = 'RSA'\n",
+		"aws.json":       "{\n  \"KeySpec\": \"RSA_2048\"\n}\n",
 		"discovery.json": "{\"algorithm\": {\"enum\": [\"RSA_SIGN_PSS_2048_SHA256\"]}}",
 		"public.json":    "{\"kty\": \"RSA\", \"note\": \"not an Azure request\"}",
 	} {
@@ -746,10 +753,11 @@ func TestDeviceAndCloudKeyFiles(t *testing.T) {
 			t.Errorf("secret in the snippet %q", f.Snippet)
 		}
 	}
-	want := []string{"arm.json:4 json-azure-key-rsa 2048", "kms.json:3 json-gcp-kms-rsa 2048", "router.rsc:3 conf-mikrotik-ike-weak 0",
-		"router.rsc:4 conf-mikrotik-ike-weak 0", "unit.scf:2 conf-f5-dh-groups-no-pq 0"}
+	want := []string{"arm.json:4 json-azure-key-rsa 2048", "aws.json:2 json-aws-kms-rsa 2048", "kms.json:3 json-gcp-kms-rsa 2048",
+		"panos.xml:3 conf-panos-ike-weak 0", "router.rsc:3 conf-mikrotik-ike-weak 0",
+		"router.rsc:4 conf-mikrotik-ike-weak 0", "unit.scf:2 conf-f5-dh-groups-no-pq 0", "vault.bicep:4 json-azure-key-rsa 3072"}
 	slices.Sort(got)
-	if !slices.Equal(got, want) || files != 4 {
+	if !slices.Equal(got, want) || files != 8 {
 		t.Errorf("findings %v, files %d", got, files)
 	}
 }
@@ -779,7 +787,13 @@ func TestRuleExamplesAreReadByAScan(t *testing.T) {
 			name = exampleFile[r.Language]
 		}
 		for _, code := range r.Examples.Finds {
-			if lang := LanguageOf(name); lang != r.Language || !hasTLSSettings(name, lang, []byte(code)) {
+			lang := LanguageOf(name)
+			known := true
+			if lang == "" {
+				lang = maybeByContent(name)
+				known = knownContent(lang, []byte(code))
+			}
+			if lang != r.Language || !known || !hasTLSSettings(name, lang, []byte(code)) {
 				t.Errorf("rule %s: a scan does not read %s (language %q) with\n%s", r.ID, name, lang, code)
 			}
 		}

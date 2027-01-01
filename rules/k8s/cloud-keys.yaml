@@ -1,10 +1,13 @@
-# Keys made in Google Cloud and Azure with a JSON or YAML request body, an ARM template or a Config Connector resource
+# Keys made in Google Cloud, Azure and AWS with a JSON or YAML request body, an ARM template, a Bicep file or a Kubernetes operator's resource.
+# CloudFormation templates have their own rules in cloudformation.yaml
 id: json-gcp-kms-rsa
 language: k8s
 description: Google Cloud KMS key with an RSA algorithm in a JSON or YAML request
 match:
   patterns:
     - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?RSA_(SIGN|DECRYPT)_'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
 finding:
   algorithm: RSA
   primitive: signature-or-kem
@@ -27,6 +30,8 @@ description: Google Cloud KMS key with an elliptic-curve algorithm in a JSON or 
 match:
   patterns:
     - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(EC_SIGN_|KEM_ECDH_)'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
 finding:
   algorithm: ECC
   primitive: signature-or-key-agree
@@ -48,6 +53,8 @@ description: Google Cloud KMS key with ML-DSA-44/65, SLH-DSA, ML-KEM-768 or X-Wi
 match:
   patterns:
     - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_(44|65)|PQ_SIGN_(HASH_)?SLH_DSA_|ML_KEM_768|KEM_XWING)'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
 finding:
   algorithm: ML-DSA-44/65, SLH-DSA, ML-KEM-768 or X-Wing
   primitive: kem-or-signature
@@ -67,6 +74,8 @@ description: Google Cloud KMS key with ML-DSA-87 or ML-KEM-1024 in a JSON or YAM
 match:
   patterns:
     - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(PQ_SIGN_ML_DSA_87|ML_KEM_1024)'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
 finding:
   algorithm: ML-KEM-1024 or ML-DSA-87
   primitive: kem-or-signature
@@ -87,6 +96,8 @@ match:
     - 'keySpec'
   patterns:
     - '(^\s*|[{,]\s*)["'']?algorithm["'']?\s*:\s*["'']?(RSA_(PSS|PKCS1)_\d{4}_SHA|EC_P\d{3}_SHA)'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
 finding:
   algorithm: RSA/ECDSA
   primitive: signature
@@ -105,7 +116,7 @@ examples:
 ---
 id: json-azure-key-rsa
 language: k8s
-description: Azure Key Vault key or certificate of type RSA in a JSON request or ARM template
+description: Azure Key Vault key or certificate of type RSA in a JSON request, ARM template or Bicep file
 match:
   requires_import:
     - 'Microsoft.KeyVault/vaults/keys'
@@ -119,6 +130,9 @@ match:
     - '"x":'
   patterns:
     - '(^\s*|[{,]\s*)["'']?(kty|keyType|defaultValue)["'']?\s*:\s*["'']?RSA(-HSM)?\b'
+    - '^\s*param\s+\w+\s+string\s*=\s*''RSA(-HSM)?'''
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
 finding:
   algorithm: RSA
   primitive: signature-or-kem
@@ -139,7 +153,7 @@ examples:
 ---
 id: json-azure-key-ec
 language: k8s
-description: Azure Key Vault key or certificate of type EC in a JSON request or ARM template
+description: Azure Key Vault key or certificate of type EC in a JSON request, ARM template or Bicep file
 match:
   requires_import:
     - 'Microsoft.KeyVault/vaults/keys'
@@ -153,6 +167,9 @@ match:
     - '"x":'
   patterns:
     - '(^\s*|[{,]\s*)["'']?(kty|keyType|defaultValue)["'']?\s*:\s*["'']?EC(-HSM)?\b'
+    - '^\s*param\s+\w+\s+string\s*=\s*''EC(-HSM)?'''
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
 finding:
   algorithm: ECC
   primitive: signature-or-key-agree
@@ -167,3 +184,143 @@ examples:
     - "{\"resources\": [{\"type\": \"Microsoft.KeyVault/vaults/keys\", \"properties\": {\"kty\": \"EC-HSM\", \"curveName\": \"P-384\"}}]}"
   skips:
     - "{\"keys\": [{\"kty\": \"EC\", \"crv\": \"P-256\", \"x\": \"a\", \"y\": \"b\", \"use\": \"sig\"}]}"
+---
+id: json-azure-bicep-key
+language: k8s
+description: Azure Key Vault key of type RSA or EC picked by a condition in a Bicep file
+match:
+  requires_import:
+    - 'Microsoft.KeyVault'
+  patterns:
+    - '^\s*kty:\s[^''\"]*\?\s*''(RSA|EC)(-HSM)?'''
+finding:
+  algorithm: RSA/ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "Key Vault makes only RSA and EC keys today: set a rotation policy so the key can change without code changes, keep the key type a parameter, and plan ML-DSA once Key Vault offers it."
+examples:
+  file: key.bicep
+  finds:
+    - "resource k 'Microsoft.KeyVault/vaults/keys@2024-11-01' = {\n  properties: {\n    kty: premium ? 'RSA-HSM' : 'RSA'\n  }\n}\n"
+---
+id: json-aws-kms-rsa
+language: k8s
+description: AWS KMS key with an RSA key spec in a JSON or YAML request
+match:
+  not_in_file:
+    - 'AWS::'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?RSA_\d+'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
+finding:
+  algorithm: RSA
+  primitive: signature-or-kem
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "AWS KMS offers ML_DSA_87 (signing) and ML_KEM_1024 (key establishment) as key specs: make new keys with them where the other side supports them."
+  key_size_capture: 'RSA_(\d{4})'
+examples:
+  file: key.yaml
+  finds:
+    - "{\n  \"KeySpec\": \"RSA_3072\",\n  \"KeyUsage\": \"SIGN_VERIFY\"\n}\n"
+    - "apiVersion: kms.services.k8s.aws/v1alpha1\nkind: Key\nspec:\n  keySpec: RSA_2048\n"
+  skips:
+    - "{\"KeySpec\": \"SYMMETRIC_DEFAULT\"}"
+---
+id: json-aws-kms-ecc
+language: k8s
+description: AWS KMS key with an elliptic-curve key spec in a JSON or YAML request
+match:
+  not_in_file:
+    - 'AWS::'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ECC_(NIST|SECG)_|SM2\b)'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
+finding:
+  algorithm: ECC
+  primitive: signature-or-key-agree
+  level: critical
+  confidence: high
+  cnsa2: "Quantum-vulnerable key: a large quantum computer could take the private key from the public key. CNSA 2.0: ML-DSA-87 (signatures), ML-KEM-1024 (key establishment)."
+  fix: "AWS KMS offers ML_DSA_87 (signing) and ML_KEM_1024 (key establishment) as key specs: make new keys with them where the other side supports them."
+examples:
+  file: key.yaml
+  finds:
+    - "{\"KeySpec\": \"ECC_NIST_P384\", \"KeyUsage\": \"SIGN_VERIFY\"}"
+  skips:
+    - "{\"KeySpec\": \"HMAC_384\"}"
+---
+id: json-aws-kms-pq-below-cnsa2
+language: k8s
+description: AWS KMS key with ML-DSA-44/65 or ML-KEM-512/768 in a JSON or YAML request
+match:
+  not_in_file:
+    - 'AWS::'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ML_DSA_(44|65)|ML_KEM_(512|768))\b'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
+finding:
+  algorithm: ML-KEM-512/768 or ML-DSA-44/65
+  primitive: kem-or-signature
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but CNSA 2.0 requires ML-DSA-87 for signatures and ML-KEM-1024 for key establishment."
+  fix: "Use the key spec ML_DSA_87 or ML_KEM_1024 when CNSA 2.0 applies to you."
+examples:
+  file: key.yaml
+  finds:
+    - "{\"KeySpec\": \"ML_DSA_65\"}"
+---
+id: json-aws-kms-pq-cnsa2
+language: k8s
+description: AWS KMS key with ML-DSA-87 or ML-KEM-1024 in a JSON or YAML request
+match:
+  not_in_file:
+    - 'AWS::'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?([Kk]eySpec|[Kk]eyPairSpec)["'']?\s*:\s*["'']?(ML_DSA_87|ML_KEM_1024)\b'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
+finding:
+  algorithm: ML-KEM-1024 or ML-DSA-87
+  primitive: kem-or-signature
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 algorithm."
+  fix: "None needed."
+examples:
+  file: key.yaml
+  finds:
+    - "{\"KeySpec\": \"ML_DSA_87\"}"
+---
+id: json-aws-cert-classic
+language: k8s
+description: AWS ACM or AWS Private CA certificate with an RSA or elliptic-curve key in a JSON or YAML request
+match:
+  not_in_file:
+    - 'AWS::'
+  patterns:
+    - '(^\s*|[{,]\s*)["'']?[Kk]eyAlgorithm["'']?\s*:\s*["'']?(RSA[_-]\d{4}|EC[_-](prime256v1|secp\d+r1))\b'
+  not_patterns:
+    - '^\s*-\s+["''].*\{'
+finding:
+  algorithm: RSA/ECDSA
+  primitive: signature
+  level: critical
+  confidence: high
+  cnsa2: "Certificates with RSA or ECDSA keys are quantum-vulnerable signatures."
+  fix: "A private CA takes KeyAlgorithm ML_DSA_87 today, for clients that can check it. Public ACM certificates are RSA or ECDSA only: keep renewal automatic, so moving later is a normal renewal."
+  key_size_capture: 'RSA[_-](\d{4})'
+examples:
+  file: cert.yaml
+  finds:
+    - "{\n  \"KeyAlgorithm\": \"RSA_2048\",\n  \"SigningAlgorithm\": \"SHA256WITHRSA\"\n}\n"
+    - "{\"DomainName\": \"a.example\", \"KeyAlgorithm\": \"EC_prime256v1\"}"
+  skips:
+    - "{\"KeyAlgorithm\": \"ML_DSA_87\"}"

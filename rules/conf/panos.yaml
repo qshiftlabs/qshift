@@ -1,0 +1,214 @@
+# Palo Alto Networks PAN-OS: exported XML configurations (running-config.xml) and set commands saved as .conf or .cfg
+id: conf-panos-ike-weak
+language: conf
+description: DES, 3DES or MD5 in a VPN crypto profile of a Palo Alto Networks firewall
+match:
+  requires_import:
+    - '<ike-crypto-profile>'
+    - '<ipsec-crypto-profile>'
+    - 'network ike crypto-profiles'
+  patterns:
+    - '<member>\s*(des|3des|md5)\s*</member>'
+    - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(encryption|hash|authentication)\s+(\[\s*)?([\w-]+\s+)*(des|3des|md5)(\s|$)'
+finding:
+  algorithm: DES/3DES/MD5
+  primitive: cipher
+  level: high
+  confidence: medium
+  cnsa2: "Weak today (RFC 8221 and RFC 8247 retire them). CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use encryption aes-256-gcm with hash sha384 and dh-group group20. A profile that no gateway or tunnel uses can be deleted."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <encryption><member>3des</member></encryption>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P encryption [ aes-256-cbc 3des ]\n"
+  skips:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <encryption><member>aes-256-gcm</member></encryption>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P encryption aes-256-gcm\n"
+    - "<ike-crypto-profiles>\n<member>3des</member>\n</ike-crypto-profiles>\n"
+---
+id: conf-panos-ike-sha1
+language: conf
+description: SHA-1 integrity in a VPN crypto profile of a Palo Alto Networks firewall
+match:
+  requires_import:
+    - '<ike-crypto-profile>'
+    - '<ipsec-crypto-profile>'
+    - 'network ike crypto-profiles'
+  patterns:
+    - '<member>\s*(sha1)\s*</member>'
+    - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(hash|authentication)\s+(\[\s*)?([\w-]+\s+)*(sha1)(\s|$)'
+finding:
+  algorithm: HMAC-SHA-1 (IPsec)
+  primitive: mac
+  level: medium
+  confidence: medium
+  cnsa2: "Still allowed by RFC 8221, but below CNSA 2.0, which wants SHA-384."
+  fix: "Use hash sha384, or aes-256-gcm with authentication none in the IPsec profile. A profile that no gateway or tunnel uses can be deleted."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <hash><member>sha1</member></hash>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P hash sha1\n"
+  skips:
+    - "set network ike crypto-profiles ike-crypto-profiles P hash sha384\n"
+---
+id: conf-panos-dh-weak
+language: conf
+description: Diffie-Hellman group 1, 2 or 5 in a VPN crypto profile of a Palo Alto Networks firewall
+match:
+  requires_import:
+    - '<ike-crypto-profile>'
+    - '<ipsec-crypto-profile>'
+    - 'network ike crypto-profiles'
+  patterns:
+    - '<member>\s*(group(1|2|5))\s*</member>'
+    - '<dh-group>\s*group(1|2|5)\s*</dh-group>'
+    - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(dh-group)\s+(\[\s*)?([\w-]+\s+)*(group(1|2|5))(\s|$)'
+finding:
+  algorithm: MODP-768/1024/1536
+  primitive: key-agreement
+  level: high
+  confidence: medium
+  cnsa2: "Weak today: groups of 1536 bits and less are too small, and quantum-vulnerable."
+  fix: "Use group20 or group21 now, and add ML-KEM as an additional key exchange (PAN-OS 12.1+) where both sides support it. A profile that no gateway or tunnel uses can be deleted."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <dh-group><member>group2</member></dh-group>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "<ipsec-crypto-profiles><entry name=\"d\"><dh-group>group2</dh-group></entry></ipsec-crypto-profiles>\n<ipsec-crypto-profile>d</ipsec-crypto-profile>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P dh-group group5\n"
+  skips:
+    - "set network ike crypto-profiles ike-crypto-profiles P dh-group group14\n"
+---
+id: conf-panos-ike-no-pq
+language: conf
+description: Classic key exchange only in the VPN crypto profiles of a Palo Alto Networks firewall (no ML-KEM and no post-quantum preshared key)
+match:
+  requires_import:
+    - '<ike-crypto-profile>'
+    - '<ipsec-crypto-profile>'
+    - 'network ike crypto-profiles'
+  not_in_file:
+    - 'ml-kem-'
+    - 'kyber-'
+    - 'pq-ppk enabled yes'
+    - 'pq-kem enable yes'
+  patterns:
+    - '<member>\s*(group(1[4-9]|2[01]))\s*</member>'
+    - '<dh-group>\s*group(1[4-9]|2[01])\s*</dh-group>'
+    - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(dh-group)\s+(\[\s*)?([\w-]+\s+)*(group(1[4-9]|2[01]))(\s|$)'
+finding:
+  algorithm: classic IKE key exchange
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: recorded IPsec traffic can be decrypted later. CNSA 2.0 wants ML-KEM-1024."
+  fix: "Add ML-KEM-1024 as an additional key exchange in the IKE and IPsec crypto profiles and switch on PQ KEM in the gateway (PAN-OS 12.1+, IKEv2), or a post-quantum preshared key (PAN-OS 11.1+)."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <dh-group><member>group20</member></dh-group>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\n"
+  skips:
+    - "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset network ike crypto-profiles ike-crypto-profiles P ake ake-1 ml-kem-1024\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset network ike gateway G protocol ikev2 pq-ppk enabled yes\n"
+---
+id: conf-panos-mlkem-below-cnsa2
+language: conf
+description: ML-KEM-512 or ML-KEM-768 in a VPN crypto profile of a Palo Alto Networks firewall (hybrid)
+match:
+  requires_import:
+    - '<ike-crypto-profile>'
+    - '<ipsec-crypto-profile>'
+    - 'network ike crypto-profiles'
+  patterns:
+    - '<member>\s*(ml-kem-(512|768))\s*</member>'
+    - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(ake-[1-7])\s+(\[\s*)?([\w-]+\s+)*(ml-kem-(512|768))(\s|$)'
+finding:
+  algorithm: ML-KEM-512/768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "For National Security Systems use ml-kem-1024."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <ake><ake-1><member>ml-kem-768</member></ake-1></ake>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P ake ake-1 [ ml-kem-768 ml-kem-1024 ]\n"
+---
+id: conf-panos-mlkem-1024
+language: conf
+description: ML-KEM-1024 in a VPN crypto profile of a Palo Alto Networks firewall
+match:
+  requires_import:
+    - '<ike-crypto-profile>'
+    - '<ipsec-crypto-profile>'
+    - 'network ike crypto-profiles'
+  patterns:
+    - '<member>\s*(ml-kem-1024)\s*</member>'
+    - '^\s*set\s+(.*\s)?(ike|ipsec)-crypto-profiles\s+.*\b(ake-[1-7])\s+(\[\s*)?([\w-]+\s+)*(ml-kem-1024)(\s|$)'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment."
+  fix: "None needed."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ike>\n  <crypto-profiles>\n    <ike-crypto-profiles>\n      <entry name=\"p\">\n        <ake><ake-1><member>ml-kem-1024</member></ake-1></ake>\n      </entry>\n    </ike-crypto-profiles>\n  </crypto-profiles>\n  <gateway><entry name=\"g\"><ike-crypto-profile>p</ike-crypto-profile></entry></gateway>\n</ike>\n"
+    - "set network ike crypto-profiles ike-crypto-profiles P ake ake-1 ml-kem-1024\n"
+---
+id: conf-panos-tls-old
+language: conf
+description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed on a Palo Alto Networks firewall
+match:
+  requires_import:
+    - 'ssl-tls-service-profile'
+    - '<decryption>'
+    - 'profiles decryption'
+  patterns:
+    - '<min-version>\s*(sslv3|tls1-[01])\s*</min-version>'
+    - '^\s*set\s+.*\bmin-version\s+(sslv3|tls1-[01])(\s|$)'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Set min-version to tls1-2 or tls1-3."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ssl-tls-service-profile><entry name=\"m\"><protocol-settings><min-version>tls1-0</min-version></protocol-settings></entry></ssl-tls-service-profile>\n"
+    - "set shared ssl-tls-service-profile M protocol-settings min-version tls1-1\n"
+  skips:
+    - "set shared ssl-tls-service-profile M protocol-settings min-version tls1-2\n"
+---
+id: conf-panos-tls12-cap
+language: conf
+description: TLS 1.2 or older as the newest version on a Palo Alto Networks firewall
+match:
+  requires_import:
+    - 'ssl-tls-service-profile'
+    - '<decryption>'
+    - 'profiles decryption'
+  patterns:
+    - '<max-version>\s*tls1-[0-2]\s*</max-version>'
+    - '^\s*set\s+.*\bmax-version\s+tls1-[0-2](\s|$)'
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so recorded traffic can be decrypted later."
+  fix: "Set max-version to max or tls1-3."
+examples:
+  file: firewall.conf
+  finds:
+    - "<ssl-tls-service-profile><entry name=\"m\"><protocol-settings><max-version>tls1-2</max-version></protocol-settings></entry></ssl-tls-service-profile>\n"
+  skips:
+    - "<ssl-tls-service-profile><entry name=\"m\"><protocol-settings><max-version>max</max-version></protocol-settings></entry></ssl-tls-service-profile>\n"

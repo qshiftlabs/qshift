@@ -1,0 +1,280 @@
+# Fortinet FortiGate: configuration backups and show output saved as .conf or .cfg
+id: conf-fortios-ike-weak
+language: conf
+description: DES, 3DES or MD5 in the VPN settings of a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config vpn ipsec'
+  patterns:
+    - '^\s*set\s+proposal\s+(\S+\s+)*((des|3des)-\w+|\w+-md5)(\s|$)'
+finding:
+  algorithm: DES/3DES/MD5
+  primitive: cipher
+  level: high
+  confidence: high
+  cnsa2: "Weak today (RFC 8221 and RFC 8247 retire them). CNSA 2.0: AES-256 and SHA-384."
+  fix: "Use set proposal aes256gcm-prfsha384 in phase 1 and aes256gcm in phase 2, with IKEv2."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set proposal 3des-sha256\n    next\nend\n"
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set proposal aes256-sha256 aes128-md5\n    next\nend\n"
+  skips:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set proposal aes256gcm-prfsha384\n    next\nend\n"
+---
+id: conf-fortios-ike-sha1
+language: conf
+description: SHA-1 integrity in the VPN settings of a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config vpn ipsec'
+  patterns:
+    - '^\s*set\s+proposal\s+(\S+\s+)*\w+-(prf)?sha1(\s|$)'
+finding:
+  algorithm: HMAC-SHA-1 (IPsec)
+  primitive: mac
+  level: medium
+  confidence: high
+  cnsa2: "Still allowed by RFC 8221, but below CNSA 2.0, which wants SHA-384."
+  fix: "Use aes256gcm-prfsha384 in phase 1 and aes256gcm in phase 2."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set proposal aes128-sha1 aes256-sha256\n    next\nend\n"
+  skips:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set proposal aes256-sha384\n    next\nend\n"
+---
+id: conf-fortios-dh-weak
+language: conf
+description: Diffie-Hellman group 1, 2 or 5 in the VPN settings of a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config vpn ipsec'
+  patterns:
+    - '^\s*set\s+dhgrp\s+(\d+\s+)*(1|2|5)(\s|$)'
+finding:
+  algorithm: MODP-768/1024/1536
+  primitive: key-agreement
+  level: high
+  confidence: high
+  cnsa2: "Weak today: groups of 1536 bits and less are too small, and quantum-vulnerable."
+  fix: "Use set dhgrp 20 or 21 now, and add ML-KEM with set addke1 (FortiOS 7.6.1+, IKEv2) where both sides support it."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 14 5\n    next\nend\n"
+  skips:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 14 15 21\n    next\nend\n"
+---
+id: conf-fortios-ike-no-pq
+language: conf
+description: Classic key exchange only in the VPN settings of a Fortinet FortiGate (no ML-KEM and no post-quantum preshared key)
+match:
+  requires_import:
+    - 'config vpn ipsec'
+  not_in_file:
+    - 'set addke'
+    - 'set ppk require'
+    - 'set ppk allow'
+  patterns:
+    - '^\s*set\s+dhgrp\s+(\d+\s+)*(1[4-9]|2[0-9]|3[0-2])(\s|$)'
+finding:
+  algorithm: classic IKE key exchange
+  primitive: key-agreement
+  level: critical
+  confidence: medium
+  cnsa2: "Quantum-vulnerable key exchange: recorded IPsec traffic can be decrypted later. CNSA 2.0 wants ML-KEM-1024."
+  fix: "Add ML-KEM as an additional key exchange in phase 1 and phase 2: set addke1 37 (ML-KEM-1024, written ml-kem-1024 in newer releases), FortiOS 7.6.1+ with IKEv2. FortiOS 8.0 also takes a post-quantum preshared key (set ppk require)."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 20 21\n    next\nend\n"
+  skips:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 21\n        set addke1 ml-kem-1024\n    next\nend\n"
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set dhgrp 20\n        set ppk require\n    next\nend\n"
+---
+id: conf-fortios-mlkem-below-cnsa2
+language: conf
+description: ML-KEM-512 or ML-KEM-768 in the VPN settings of a Fortinet FortiGate (hybrid)
+match:
+  requires_import:
+    - 'config vpn ipsec'
+  patterns:
+    - '^\s*set\s+addke[1-7]\s+([\w-]+\s+)*(35|36|ml-kem-(512|768))(\s|$)'
+finding:
+  algorithm: ML-KEM-512/768
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "For National Security Systems use ML-KEM-1024 (set addke1 37 or ml-kem-1024)."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set addke1 36\n    next\nend\n"
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set addke1 ml-kem-768\n    next\nend\n"
+  skips:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set addke1 37\n    next\nend\n"
+---
+id: conf-fortios-mlkem-1024
+language: conf
+description: ML-KEM-1024 in the VPN settings of a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config vpn ipsec'
+  patterns:
+    - '^\s*set\s+addke[1-7]\s+([\w-]+\s+)*(37|ml-kem-1024)(\s|$)'
+finding:
+  algorithm: ML-KEM-1024
+  primitive: kem
+  level: ok
+  confidence: high
+  cnsa2: "CNSA 2.0 key establishment."
+  fix: "None needed."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set addke1 37\n    next\nend\n"
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set addke1 ml-kem-1024\n    next\nend\n"
+---
+id: conf-fortios-kem-draft
+language: conf
+description: Draft or unstandardized post-quantum key exchange (Kyber, BIKE, FrodoKEM, HQC) in the VPN settings of a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config vpn ipsec'
+  patterns:
+    - '^\s*set\s+addke[1-7]\s+([\w-]+\s+)*(108[0-5]|1089|109[0-4]|(kyber|bike|frodo|hqc)[\w-]*)(\s|$)'
+finding:
+  algorithm: Kyber draft, BIKE, FrodoKEM or HQC
+  primitive: kem
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum, but not the NIST standard ML-KEM. CNSA 2.0 requires ML-KEM-1024."
+  fix: "Use ML-KEM: set addke1 37 (ML-KEM-1024)."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set addke1 1080\n    next\nend\n"
+    - "config vpn ipsec phase1-interface\n    edit \"a\"\n        set ike-version 2\n        set addke1 frodo-l5\n    next\nend\n"
+---
+id: conf-fortios-tls-old
+language: conf
+description: SSL 3.0, TLS 1.0 or TLS 1.1 allowed on a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config '
+  patterns:
+    - '^\s*set\s+(ssl-min-proto-ver(sion)?|ssl-min-version|ssl-server-min-version)\s+(tls1-[01]|SSLv3|TLSv1|TLSv1-1|ssl-3\.0|tls-1\.[01])(\s|$)'
+    - '^\s*set\s+admin-https-ssl-versions\s+(\S+\s+)*tlsv1-[01](\s|$)'
+finding:
+  algorithm: TLS 1.0/1.1
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Deprecated today. Hybrid ML-KEM key exchange needs TLS 1.3."
+  fix: "Set the lowest version to TLS 1.2 or 1.3."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ssl settings\n    set ssl-min-proto-ver tls1-0\nend\n"
+    - "config system global\n    set ssl-min-proto-version TLSv1-1\nend\n"
+    - "config system global\n    set admin-https-ssl-versions tlsv1-1 tlsv1-2\nend\n"
+  skips:
+    - "config system global\n    set ssl-min-proto-version TLSv1-2\nend\n"
+    - "config system global\n    set admin-https-ssl-versions tlsv1-2 tlsv1-3\nend\n"
+---
+id: conf-fortios-tls12-cap
+language: conf
+description: TLS 1.2 or older as the newest version on a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config '
+  patterns:
+    - '^\s*set\s+(ssl-max-proto-ver|ssl-max-version|ssl-server-max-version)\s+(tls1-[0-2]|ssl-3\.0|tls-1\.[0-2])(\s|$)'
+finding:
+  algorithm: TLS 1.2 only
+  primitive: protocol
+  level: critical
+  confidence: high
+  cnsa2: "Classic key exchange only: post-quantum key exchange exists only in TLS 1.3, so recorded traffic can be decrypted later."
+  fix: "Allow TLS 1.3."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config vpn ssl settings\n    set ssl-max-proto-ver tls1-2\nend\n"
+  skips:
+    - "config vpn ssl settings\n    set ssl-max-proto-ver tls1-3\nend\n"
+---
+id: conf-fortios-weak-crypto
+language: conf
+description: Weak settings for administration of a Fortinet FortiGate (strong-crypto off, SSH version 1, or weak SSH algorithms)
+match:
+  requires_import:
+    - 'config system'
+  patterns:
+    - '^\s*set\s+strong-crypto\s+disable(\s|$)'
+    - '^\s*set\s+admin-ssh-v1\s+enable(\s|$)'
+    - '^\s*set\s+ssh-enc-algo\s+(\S+\s+)*(3des-cbc|arcfour(128|256)?|blowfish-cbc|cast128-cbc)(\s|$)'
+    - '^\s*set\s+ssh-mac-algo\s+(\S+\s+)*hmac-md5'
+    - '^\s*set\s+ssh-kex-algo\s+(\S+\s+)*diffie-hellman-(group1|group14|group-exchange)-sha1(\s|$)'
+finding:
+  algorithm: weak SSH and TLS algorithms
+  primitive: protocol
+  level: high
+  confidence: high
+  cnsa2: "Weak today. CNSA 2.0 requires AES-256 and SHA-384."
+  fix: "Set strong-crypto enable, leave admin-ssh-v1 off, and remove the weak names from the SSH lists."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config system global\n    set strong-crypto disable\nend\n"
+    - "config system global\n    set admin-ssh-v1 enable\nend\n"
+    - "config system ssh-config\n    set ssh-kex-algo curve25519-sha256@libssh.org diffie-hellman-group14-sha1\nend\n"
+  skips:
+    - "config system global\n    set strong-crypto enable\nend\n"
+    - "config system global\n    set admin-ssh-v1 disable\nend\n"
+---
+id: conf-fortios-ssh-kex-no-pq
+language: conf
+description: SSH key exchange list with classic methods only on a Fortinet FortiGate
+match:
+  requires_import:
+    - 'config system'
+  patterns:
+    - '^\s*set\s+ssh-kex-algo\s+\S'
+  not_patterns:
+    - 'mlkem'
+finding:
+  algorithm: classic key exchange only
+  primitive: key-agreement
+  level: critical
+  confidence: high
+  cnsa2: "Sessions recorded today can be decrypted later. CNSA 2.0 key establishment: ML-KEM-1024."
+  fix: "Add mlkem768x25519-sha256 (FortiOS 8.0) to ssh-kex-algo."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config system ssh-config\n    set ssh-kex-algo curve25519-sha256@libssh.org\nend\n"
+  skips:
+    - "config system ssh-config\n    set ssh-kex-algo mlkem768x25519-sha256 curve25519-sha256@libssh.org\nend\n"
+---
+id: conf-fortios-ssh-kex-pq
+language: conf
+description: Post-quantum hybrid SSH key exchange on a Fortinet FortiGate (not the CNSA 2.0 parameter set)
+match:
+  requires_import:
+    - 'config system'
+  patterns:
+    - '^\s*set\s+ssh-kex-algo\s+(\S+\s+)*mlkem768x25519-sha256'
+finding:
+  algorithm: mlkem768x25519-sha256
+  primitive: key-agreement
+  level: medium
+  confidence: high
+  cnsa2: "Post-quantum hybrid, but CNSA 2.0 requires ML-KEM-1024."
+  fix: "Fine against recorded traffic. For National Security Systems use an ML-KEM-1024 method once your release has one."
+examples:
+  file: fortigate.conf
+  finds:
+    - "config system ssh-config\n    set ssh-kex-algo mlkem768x25519-sha256\nend\n"

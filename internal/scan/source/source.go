@@ -222,7 +222,7 @@ func LanguageOf(rel string) string {
 	if confNames[name] || confExts[ext] || (confDirs[dir] && !notConfExts[ext]) || dotnetConfig(name) || sshConfig(name, ext) {
 		return ConfLanguage
 	}
-	if ext == ".yaml" || ext == ".yml" {
+	if ext == ".yaml" || ext == ".yml" || ext == ".bicep" {
 		return K8sLanguage
 	}
 	//Traefik settings and App Transport Security, read only when hasTLSSettings finds them
@@ -239,7 +239,8 @@ var (
 	cfnTemplate = regexp.MustCompile(`(?m)(?:^\s*|[{,]\s*)["']?Type["']?\s*:\s*["']?AWS::\w`)
 	//Google Cloud KMS and Certificate Authority Service keys, Azure Key Vault keys: request bodies and templates
 	gcpKey   = regexp.MustCompile(`algorithm["']?\s*:\s*["']?(RSA_(SIGN|DECRYPT|PSS|PKCS1)_|EC_(SIGN_|P\d)|KEM_(XWING|ECDH)|ML_KEM_|PQ_SIGN_)`)
-	azureKey = regexp.MustCompile(`(kty|keyType|defaultValue)["']?\s*:\s*["']?(RSA|EC)(-HSM)?\b`)
+	azureKey = regexp.MustCompile(`(kty|keyType|defaultValue)["']?\s*:\s*["']?(RSA|EC)(-HSM)?\b|(kty:\s[^'"\n]*\?|string\s*=)\s*'(RSA|EC)(-HSM)?'`)
+	awsKey   = regexp.MustCompile(`[kK]ey(Spec|PairSpec|Algorithm)["']?\s*:\s*["']?(RSA[_-]\d|ECC?[_-][a-zN]|ECC_SECG|SM2\b|ML_)`)
 	//Traefik TLS options in TOML
 	routerOS    = regexp.MustCompile(`(?m)^\s*(:\w+|/(ip|ipv6|interface|system|certificate|routing|tool|ppp|user|queue|file|import|log|snmp|radius)\b)`)
 	traefikTOML = regexp.MustCompile(`(?m)^\s*(curvePreferences\s*=|(min|max)Version\s*=\s*"VersionTLS1)`)
@@ -271,9 +272,12 @@ func isCFN(content []byte) bool {
 // cloudKeyMarks are words of a file that asks Azure for a key; kty alone is also in every JSON Web Key
 var cloudKeyMarks = [][]byte{[]byte("Microsoft.KeyVault/"), []byte("key_props"), []byte("keyProperties"), []byte("key_size"), []byte("key_ops")}
 
-// isCloudKey reports a Google Cloud or Azure request body or template that makes a key
+// isCloudKey reports a Google Cloud, Azure or AWS request body or template that makes a key
 func isCloudKey(content []byte) bool {
 	if bytes.Contains(content, []byte("algorithm")) && gcpKey.Match(content) {
+		return true
+	}
+	if (bytes.Contains(content, []byte("eySpec")) || bytes.Contains(content, []byte("eyPairSpec")) || bytes.Contains(content, []byte("eyAlgorithm"))) && awsKey.Match(content) {
 		return true
 	}
 	for _, m := range cloudKeyMarks {
@@ -284,9 +288,34 @@ func isCloudKey(content []byte) bool {
 	return false
 }
 
-// maybeTemplate reports a file that can be a CloudFormation template or a cloud key request by its lower-case name; only the content tells
-func maybeTemplate(name string) bool {
-	return (strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".template")) && name != "package-lock.json" && name != "npm-shrinkwrap.json"
+// panosMarks are elements of a PAN-OS configuration in XML
+var panosMarks = [][]byte{[]byte("<ike-crypto-profiles>"), []byte("<ipsec-crypto-profiles>"), []byte("<ssl-tls-service-profile>")}
+
+// maybeByContent is the rule language a file can have by its lower-case name when only its content tells whether the
+// rules read it: CloudFormation templates and cloud key requests (.json, .template), PAN-OS configurations (.xml); "" for others
+func maybeByContent(name string) string {
+	switch {
+	case name == "package-lock.json" || name == "npm-shrinkwrap.json" || name == "pom.xml":
+		return ""
+	case strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".template"):
+		return K8sLanguage
+	case strings.HasSuffix(name, ".xml"):
+		return ConfLanguage
+	}
+	return ""
+}
+
+// knownContent reports whether the rules read a file that maybeByContent names
+func knownContent(lang string, content []byte) bool {
+	if lang != ConfLanguage {
+		return isCFN(content) || isCloudKey(content)
+	}
+	for _, m := range panosMarks {
+		if bytes.Contains(content, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // dotnetConfig reports a .NET config file: Web.Release.config, MyApp.exe.config, MyLib.dll.config
@@ -361,13 +390,20 @@ var lineComment = map[string][]string{
 	"zig":         {"//"},
 	//Elixir files take the erlang rules but comment with #; % starts a map there (%{...}), iex> lines are doc examples
 	elixirComments: {"#", "iex>", "...>"},
+	bicepComments:  {"//", "/*", "#"},
 }
 
 // elixirComments is the comment key of Elixir files, which share the erlang rule language
 const elixirComments = "elixir"
 
-// commentKey is the lineComment key of a file: its rule language, except for Elixir files
+// bicepComments is the comment key of Azure Bicep files, which take the cloud key rules among the k8s ones
+const bicepComments = "bicep"
+
+// commentKey is the lineComment key of a file: its rule language, except for Elixir and Bicep files
 func commentKey(rel, lang string) string {
+	if strings.EqualFold(path.Ext(rel), ".bicep") {
+		return bicepComments
+	}
 	if lang == "erlang" {
 		if ext := strings.ToLower(path.Ext(rel)); ext == ".ex" || ext == ".exs" {
 			return elixirComments
@@ -586,9 +622,10 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 				byContent[f.Rel] = lang
 			}
 		}
-		maybe := lang == "" && maybeTemplate(strings.ToLower(name))
-		if maybe {
-			lang = K8sLanguage
+		maybe := false
+		if lang == "" {
+			lang = maybeByContent(strings.ToLower(name))
+			maybe = lang != ""
 		}
 		if lang == "" || hasIgnoredSuffix(name) || (!opts.NoDefaultIgnores && !opts.Tests && IsTestSource(f.Rel)) || len(set.ForLanguage(lang)) == 0 {
 			continue
@@ -599,10 +636,10 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 		}
 		wanted = append(wanted, f)
 	}
-	//most .json files are no templates: only the ones that are count as scanned or get a warning
+	//most .json and .xml files are nothing the rules read: only the ones that are count as scanned or get a warning
 	walk.Read(templates, maxFileBytes, nil, func(f walk.File, content []byte) {
-		if content = Decode(content); isCFN(content) || isCloudKey(content) {
-			byContent[f.Rel] = K8sLanguage
+		if lang := maybeByContent(strings.ToLower(f.Entry.Name())); knownContent(lang, Decode(content)) {
+			byContent[f.Rel] = lang
 			wanted = append(wanted, f)
 		}
 	})
