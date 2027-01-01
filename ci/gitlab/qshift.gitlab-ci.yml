@@ -4,7 +4,7 @@
 # Add to .gitlab-ci.yml:
 #
 #   include:
-#     - remote: https://raw.githubusercontent.com/qshiftlabs/qshift/v0.2.72/ci/gitlab/qshift.gitlab-ci.yml
+#     - remote: https://raw.githubusercontent.com/qshiftlabs/qshift/v0.2.73/ci/gitlab/qshift.gitlab-ci.yml
 #
 # and change any variable below on the qshift job, for example:
 #
@@ -20,7 +20,7 @@ qshift:
   image: alpine:3
   variables:
     # qshift release to use (vX.Y.Z), or latest
-    QSHIFT_VERSION: v0.2.72
+    QSHIFT_VERSION: v0.2.73
     # folder to scan, relative to the repository root
     QSHIFT_PATH: "."
     # grading profile: cnsa2, nist, eu or sa
