@@ -34,8 +34,15 @@ type bom struct {
 	Version      int         `json:"version"`
 	Metadata     metadata    `json:"metadata"`
 	Components   []component `json:"components"`
+	// Dependencies names the algorithms a hybrid combines
+	Dependencies []dependency `json:"dependencies,omitempty"`
 	// Compositions says the list of crypto assets is incomplete when code went unread
 	Compositions []composition `json:"compositions,omitempty"`
+}
+
+type dependency struct {
+	Ref       string   `json:"ref"`
+	DependsOn []string `json:"dependsOn"`
 }
 
 type composition struct {
@@ -287,6 +294,8 @@ func Write(w io.Writer, res *model.ScanResult, version string, about Subject) er
 	for _, f := range res.Inventory {
 		b.listed(f)
 	}
+	//last, so a part never takes the place of a component a finding grades by name
+	deps := b.hybridParts()
 
 	out := bom{
 		BOMFormat:    "CycloneDX",
@@ -299,7 +308,8 @@ func Write(w io.Writer, res *model.ScanResult, version string, about Subject) er
 			Tools: tools{Components: []component{{Type: "application", Name: res.Tool, Version: res.Version,
 				ExtRefs: []extRef{{Type: "website", URL: infoURI}}}}},
 		},
-		Components: []component{},
+		Components:   []component{},
+		Dependencies: deps,
 	}
 	if res.Root != "" && res.FilesScanned > 0 {
 		out.Metadata.Component = &component{Type: "application", Name: filepath.Base(res.Root)}
@@ -322,6 +332,7 @@ func Write(w io.Writer, res *model.ScanResult, version string, about Subject) er
 			c.PURL = about.ID
 		case about.ID != "":
 			c.BOMRef = about.ID
+			c.Properties = append(c.Properties, property{"pkic:profile:subjectIdentifier", about.ID})
 		}
 	}
 	//a scanner cannot claim a complete list, so only the known gap is stated
@@ -431,7 +442,7 @@ func (b *builder) finding(f model.Finding) {
 	}
 	if f.Primitive == "protocol" {
 		for _, name := range strings.Split(f.Algorithm, ", ") {
-			ref := b.protocol(name, protoType(name), "")
+			ref := b.protocol(name, protoType(name), protoVersion(name))
 			b.occur(ref, occ)
 			b.grade(ref, f.Level, f.RuleID)
 		}
@@ -746,7 +757,7 @@ func (b *builder) tls(r *tlsprobe.Result) {
 		groupRefs = append(groupRefs, ref)
 	}
 	for _, v := range r.Versions {
-		ref := b.protocol(v, "tls", strings.TrimPrefix(strings.TrimPrefix(v, "TLS "), "SSLv"))
+		ref := b.protocol(v, "tls", protoVersion(v))
 		b.occur(ref, occurrence{Location: loc})
 		if v == "TLS 1.3" {
 			p := b.comps[ref].Crypto.Protocol
@@ -817,6 +828,16 @@ func protoType(name string) string {
 		return "ssh"
 	}
 	return "other"
+}
+
+var protoVersionRe = regexp.MustCompile(`^(?:TLS |SSLv|SSH )(\d(?:\.\d)?)(?: only)?$`)
+
+// protoVersion is the version in a protocol name, empty when it names none or several ("TLS 1.0/1.1")
+func protoVersion(name string) string {
+	if m := protoVersionRe.FindStringSubmatch(name); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // cdxPrimitive maps a qshift primitive to the CycloneDX enum (the 1.6 list, which 1.7 keeps)
@@ -929,6 +950,65 @@ var families = []struct {
 }
 
 var hybridName = regexp.MustCompile(`(x25519|x448|secp|p-?256|p-?384).*ml-?kem|ml-?kem.*(x25519|nistp|secp)`)
+
+var mlkemSize = regexp.MustCompile(`ml-?kem-?(512|768|1024)`)
+
+// classicParts are the classic halves of the hybrids: the name a part gets, and other names the same one can have in a scan
+var classicParts = []struct {
+	re    *regexp.Regexp
+	names []string
+}{
+	{regexp.MustCompile(`x25519`), []string{"X25519"}},
+	{regexp.MustCompile(`x448`), []string{"X448"}},
+	{regexp.MustCompile(`secp256|nistp256|p-?256`), []string{"ECDH P-256", "secp256r1"}},
+	{regexp.MustCompile(`secp384|nistp384|p-?384`), []string{"ECDH P-384", "secp384r1"}},
+}
+
+// hybridParts links every hybrid key exchange to the two it combines. A part the scan did not list itself is added,
+// with the places of the hybrid and no level: it is not a finding
+func (b *builder) hybridParts() []dependency {
+	var out []dependency
+	for _, ref := range append([]string{}, b.order...) {
+		c := b.comps[ref]
+		l := strings.ToLower(c.Name)
+		//"A or B" names a choice, not one hybrid
+		if c.Crypto == nil || c.Crypto.Algorithm == nil || c.Crypto.Algorithm.Primitive != "combiner" || strings.Contains(l, " or ") {
+			continue
+		}
+		dep := dependency{Ref: ref}
+		if m := mlkemSize.FindStringSubmatch(l); m != nil {
+			dep.DependsOn = append(dep.DependsOn, b.part(c, "kem", "ML-KEM-"+m[1], "MLKEM"+m[1]))
+		}
+		for _, p := range classicParts {
+			if p.re.MatchString(l) {
+				dep.DependsOn = append(dep.DependsOn, b.part(c, "key-agree", p.names...))
+				break
+			}
+		}
+		if len(dep.DependsOn) > 0 {
+			out = append(out, dep)
+		}
+	}
+	return out
+}
+
+// part finds the component of one half of a hybrid under any of its names, or adds it under the first
+func (b *builder) part(hybrid *component, primitive string, names ...string) string {
+	for _, n := range names {
+		ref := "crypto/algorithm/" + slug(n)
+		if have, ok := b.comps[ref]; ok && have.Crypto.Algorithm.Primitive == primitive {
+			return ref
+		}
+	}
+	ref := b.algorithm(names[0], primitive, 0)
+	if c := b.comps[ref]; c.Evidence == nil && hybrid.Evidence != nil {
+		for _, o := range hybrid.Evidence.Occurrences {
+			o.Context = "part of " + hybrid.Name
+			b.occur(ref, o)
+		}
+	}
+	return ref
+}
 
 // familyOf is the CycloneDX 1.7 algorithmFamily of an algorithm name (ML-KEM for the hybrids, the post-quantum half
 // that makes them count); RSA without a padding is a signature family only when the primitive says so

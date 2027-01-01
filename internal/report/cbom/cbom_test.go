@@ -585,7 +585,8 @@ func TestSubjectAndPhase(t *testing.T) {
 		t.Errorf("product: %+v", out.Metadata)
 	}
 	read(code, Subject{Type: "service", ID: "tag:acme.com,2027:app"})
-	if c := out.Metadata.Component; c.Name != "app" || c.PURL != "" || c.BOMRef != "tag:acme.com,2027:app" {
+	if c := out.Metadata.Component; c.Name != "app" || c.PURL != "" || c.BOMRef != "tag:acme.com,2027:app" ||
+		len(c.Properties) != 2 || c.Properties[1] != (property{"pkic:profile:subjectIdentifier", "tag:acme.com,2027:app"}) {
 		t.Errorf("service: %+v", c)
 	}
 	read(code, Subject{Image: true})
@@ -599,6 +600,85 @@ func TestSubjectAndPhase(t *testing.T) {
 	for _, s := range []Subject{{ID: "pkg:x"}, {Type: "thing"}, {Type: "product", ID: "tag:x"}, {Type: "system", ID: "pkg:x"}} {
 		if s.Check() == nil {
 			t.Errorf("%+v: no error", s)
+		}
+	}
+}
+
+func TestProtoVersion(t *testing.T) {
+	for name, want := range map[string]string{"TLS 1.3": "1.3", "TLS 1.2 only": "1.2", "TLS 1.0": "1.0", "SSLv3": "3", "SSH 2.0": "2.0", "SSH 1": "1",
+		"TLS 1.0/1.1": "", "TLS": "", "TLS cipher suites": "", "weak legacy crypto (GODEBUG)": "", "any key size (security level 0)": ""} {
+		if got := protoVersion(name); got != want {
+			t.Errorf("%s: version %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestHybridParts(t *testing.T) {
+	at := func(rule, alg, prim string, line int, level model.Level) model.Finding {
+		return model.Finding{RuleID: rule, Kind: model.KindSource, Location: model.Location{Path: "a.go", Line: line}, Algorithm: alg, Primitive: prim, Level: level}
+	}
+	res := sample()
+	res.Findings = append(res.Findings,
+		at("x", "SecP384r1MLKEM1024", "kem", 1, model.LevelOK),
+		at("x", "SecP256r1MLKEM768", "key-agreement", 2, model.LevelMedium),
+		at("x", "X448MLKEM1024", "kem", 3, model.LevelMedium),
+		at("x", "ML-DSA-87+Ed448 or ML-KEM-1024+X448 (OpenPGP)", "kem", 4, model.LevelOK),
+		at("x", "TLS 1.3", "protocol", 5, model.LevelOK))
+	for _, v := range Versions {
+		var buf bytes.Buffer
+		if err := Write(&buf, res, v, Subject{Type: "deployment", ID: "tag:acme.com,2027:web"}); err != nil {
+			t.Fatal(err)
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := schema(t, v).Validate(doc); err != nil {
+			t.Fatalf("not valid CycloneDX %s: %v", v, err)
+		}
+		var out struct {
+			Components   []outComp
+			Dependencies []dependency
+		}
+		if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		name, comp := map[string]string{}, map[string]outComp{}
+		for _, c := range out.Components {
+			name[c.BOMRef], comp[c.Name] = c.Name, c
+		}
+		got := map[string]string{}
+		for _, d := range out.Dependencies {
+			var parts []string
+			for _, r := range d.DependsOn {
+				parts = append(parts, name[r])
+			}
+			got[name[d.Ref]] = strings.Join(parts, " + ")
+		}
+		want := map[string]string{
+			"X25519MLKEM768":        "ML-KEM-768 + x25519",
+			"mlkem768x25519-sha256": "ML-KEM-768 + x25519",
+			"SecP384r1MLKEM1024":    "ML-KEM-1024 + ECDH P-384",
+			"SecP256r1MLKEM768":     "ML-KEM-768 + ECDH P-256",
+			"X448MLKEM1024":         "ML-KEM-1024 + X448",
+		}
+		if len(got) != len(want) {
+			t.Errorf("%s: hybrids %v", v, got)
+		}
+		for h, parts := range want {
+			if got[h] != parts {
+				t.Errorf("%s: %s combines %q, want %q", v, h, got[h], parts)
+			}
+		}
+		//a part the scan found itself keeps its own places and level, an added one has the hybrid's place and none
+		if l := prop(comp["x25519"], "qshift:level"); l != "critical" {
+			t.Errorf("x25519 level %q", l)
+		}
+		if c := comp["ML-KEM-1024"]; len(c.Evidence.Occurrences) != 1 || c.Evidence.Occurrences[0].Location != "e.go" {
+			t.Errorf("ML-KEM-1024 places %+v", c.Evidence.Occurrences)
+		}
+		if c := comp["ECDH P-384"]; prop(c, "qshift:level") != "" || len(c.Evidence.Occurrences) != 1 || c.Evidence.Occurrences[0].Line != 1 {
+			t.Errorf("added part %+v", c)
 		}
 	}
 }
