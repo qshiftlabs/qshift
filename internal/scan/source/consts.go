@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -238,7 +239,17 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				others = append(others, one.value)
 			}
 		}
-		return mine[0].value, mine[0].line, others, true
+		//of several key sizes the largest: too small only when all of them are
+		best := mine[0].value
+		if n, err := strconv.Atoi(best); err == nil {
+			for _, o := range others {
+				if m, err := strconv.Atoi(o); err == nil && m > n {
+					best, n = o, m
+				}
+			}
+			others = nil
+		}
+		return best, mine[0].line, others, true
 	}
 	//types declared in this file
 	var types map[string]bool
@@ -267,7 +278,7 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 	once := func(from map[string]*def, all bool) []string {
 		var names []string
 		for n, d := range from {
-			if all || d.same {
+			if all || d.count == 1 {
 				names = append(names, regexp.QuoteMeta(n))
 			}
 		}

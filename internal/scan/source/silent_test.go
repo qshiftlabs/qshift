@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qshiftlabs/qshift/internal/model"
 )
 
 // each of these once made the scanner say nothing about a use that is there
@@ -100,6 +102,7 @@ func TestNothingHidesAFinding(t *testing.T) {
 		{"else of the outer if", "a.py", "py-hashlib-md5", []int{8}, "import hashlib\ndef f(x, a, b):\n    if a:\n        if b:\n            alg = \"md5\"\n    else:\n        alg = \"sha256\"\n    return hashlib.new(alg, x)\n"},
 		{"jasypt in properties", "A.java", "java-jasypt-default-des", []int{3}, "import org.jasypt.encryption.pbe.StandardPBEStringEncryptor;\nclass A { void f() {\n  StandardPBEStringEncryptor a = new StandardPBEStringEncryptor();\n  Properties p = new EncryptableProperties(a);\n  b.setAlgorithm(\"PBEWITHHMACSHA512ANDAES_256\");\n}}"},
 		{"stack without the template", "p.conf", "conf-panos-ike-no-pq", []int{2}, "set template T1 config network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset template T2 config network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset template-stack S1 templates [ T1 ]\nset template-stack S1 config network ike gateway G protocol ikev2 ike-crypto-profile P\nset template-stack S1 config network ike gateway G protocol ikev2 pq-ppk enabled yes\nset template-stack S1 config network ike gateway G protocol version ikev2\n"},
+		{"common property name", "a.ts", "js-webcrypto-classic", nil, "const a = {\n  name: \"ECDSA\",\n};\nconst b = {\n  name: \"ECDSA\",\n};\nconst c = { name: shape.signingAlgorithm.name, hash } as Algorithm;\n"},
 		//rules are picked on joined text too
 		{"only chained", "A.java", "java-keypair-classic", []int{2}, "import java.security.KeyPairGenerator;\nclass A { KeyPairGenerator g = KeyPairGenerator\n  .getInstance(\"RSA\"); }\n"},
 	} {
@@ -207,5 +210,20 @@ func TestPrefixOfThisFile(t *testing.T) {
 	out, _, _ := withConstants("c", SplitLines([]byte(body)), make([]bool, 6))
 	if len(out) < 5 || !strings.Contains(out[4], `("md5")`) {
 		t.Errorf("got %q", out)
+	}
+}
+
+// sizes of several branches: weak only when all are
+func TestKeySizeOfBranches(t *testing.T) {
+	set := builtinSet(t)
+	for _, c := range []struct {
+		a, b  string
+		level model.Level
+	}{{"3072", "1024", "critical"}, {"512", "1024", "high"}} {
+		body := "package a\nimport \"crypto/rsa\"\nfunc f(alg string, bits int) {\n\tswitch alg {\n\tcase \"a\":\n\t\tbits = " + c.a + "\n\tcase \"b\":\n\t\tbits = " + c.b + "\n\t}\n\trsa.GenerateKey(rand.Reader, bits)\n}\n"
+		fs := ScanFile("a.go", "go", []byte(body), set.ForLanguage("go"))
+		if len(fs) != 1 || fs[0].Level != c.level {
+			t.Errorf("%s/%s: got %+v", c.a, c.b, fs)
+		}
 	}
 }
