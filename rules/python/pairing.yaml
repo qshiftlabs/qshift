@@ -40,7 +40,7 @@ match:
     - '^\s*(from|import)\s'
 finding:
   algorithm: BN254/BLS12-381
-  primitive: key-agreement
+  primitive: signature-or-key-agreement
   level: critical
   confidence: high
   cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."
@@ -59,7 +59,7 @@ match:
     - '\bPairingGroup\s*\(\s*["''](SS|MNT|BN|BLS)\w+'
 finding:
   algorithm: pairing (elliptic curve)
-  primitive: key-agreement
+  primitive: signature-or-key-agreement
   level: critical
   confidence: high
   cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. Data encrypted with it and recorded today can be opened later."

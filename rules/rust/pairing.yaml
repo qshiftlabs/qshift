@@ -16,7 +16,7 @@ match:
     - '^\s*(pub\s+)?use\s'
 finding:
   algorithm: Groth16/BN254/BLS12-381
-  primitive: signature
+  primitive: signature-or-key-agreement
   level: critical
   confidence: high
   cnsa2: "Quantum-vulnerable: pairing-based cryptography rests on elliptic curves. A large quantum computer could take the private key from a public key, or make false proofs."

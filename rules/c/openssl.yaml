@@ -28,7 +28,7 @@ match:
     - '\bEVP_PKEY_EC\b'
     - '\b(EVP_PKEY_CTX_new_from_name|EVP_PKEY_Q_keygen)\s*\([^)]*"EC"'
   not_patterns:
-    - '^\s*(const\s+)?EC_(GROUP|KEY)\s*\*\s*EC_\w+\s*\(\s*int\b'
+    - '\bEC_\w+\s*\(\s*int\b'
 finding:
   algorithm: ECDSA/ECDH
   primitive: signature-or-key-agreement
@@ -326,7 +326,7 @@ match:
   patterns:
     - '\bPEM_read(_bio)?_(RSA|DSA)PrivateKey\s*\('
   not_patterns:
-    - '^\s*(extern\s+)?(RSA|DSA)\s*\*\s*PEM_read'
+    - '\bPEM_read\w*\s*\(\s*(BIO|FILE)\s*\*'
 finding:
   algorithm: RSA/DSA
   primitive: signature-or-kem
@@ -348,6 +348,8 @@ match:
     - 'openssl/'
   patterns:
     - '\bEVP_PKEY_CTX_set_(dh_nid|dhx_rfc5114|dh_paramgen_prime_len|dsa_paramgen_bits)\s*\('
+  not_patterns:
+    - '\bEVP_PKEY_CTX_\w+\s*\(\s*EVP_PKEY_CTX\s*\*'
 finding:
   algorithm: DH/DSA
   primitive: signature-or-key-agreement
