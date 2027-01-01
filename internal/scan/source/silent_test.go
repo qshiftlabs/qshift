@@ -103,6 +103,25 @@ func TestNothingHidesAFinding(t *testing.T) {
 		{"jasypt in properties", "A.java", "java-jasypt-default-des", []int{3}, "import org.jasypt.encryption.pbe.StandardPBEStringEncryptor;\nclass A { void f() {\n  StandardPBEStringEncryptor a = new StandardPBEStringEncryptor();\n  Properties p = new EncryptableProperties(a);\n  b.setAlgorithm(\"PBEWITHHMACSHA512ANDAES_256\");\n}}"},
 		{"stack without the template", "p.conf", "conf-panos-ike-no-pq", []int{2}, "set template T1 config network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset template T2 config network ike crypto-profiles ike-crypto-profiles P dh-group group20\nset template-stack S1 templates [ T1 ]\nset template-stack S1 config network ike gateway G protocol ikev2 ike-crypto-profile P\nset template-stack S1 config network ike gateway G protocol ikev2 pq-ppk enabled yes\nset template-stack S1 config network ike gateway G protocol version ikev2\n"},
 		{"common property name", "a.ts", "js-webcrypto-classic", nil, "const a = {\n  name: \"ECDSA\",\n};\nconst b = {\n  name: \"ECDSA\",\n};\nconst c = { name: shape.signingAlgorithm.name, hash } as Algorithm;\n"},
+		//text over several lines with a comment mark in it
+		{"rust raw", "a.rs", "rust-rsa", []int{4}, "use rsa::RsaPrivateKey;\nconst S: &str = r#\"a \"x\"\n b /* c\"#;\nfn f() { RsaPrivateKey::new(&mut r, 2048); }\n/* end */\n"},
+		{"rust string", "a.rs", "rust-rsa", []int{4}, "use rsa::RsaPrivateKey;\nconst S: &'static str = \"a \\\" x\n b /* c\";\nfn f() { RsaPrivateKey::new(&mut r, 2048); }\n/* end */\n"},
+		{"c++ raw", "a.cpp", "c-openssl-weak-hash", []int{4}, "#include <openssl/md5.h>\nauto s = R\"sql(a \"\n /* b )sql\";\nvoid f() { MD5_Init(&c); }\n/* end */\n"},
+		{"php string", "a.php", "php-weak-hash", []int{4}, "<?php\n$q = 'SELECT a\n /* b';\n$h = md5($x);\n/* end */\n"},
+		{"dart string", "a.dart", "dart-weak-hash", []int{4}, "import 'package:crypto/crypto.dart';\nvar s = '''a\n /* b''';\nvar h = md5.convert(x);\n/* end */\n"},
+		{"php apostrophe in html", "a.php", "php-weak-hash", []int{4}, "<p>don't</p>\n<?php\n/* md5($x) */\n$h = md5($x);\n/* it's md5($x) */\n"},
+		//nested comments
+		{"kotlin nested", "a.kt", "java-weak-hash", nil, "import java.security.MessageDigest\n/* a /* b */ MessageDigest.getInstance(\"MD5\") */\n"},
+		{"kotlin after nested", "a.kt", "java-weak-hash", []int{5}, "import java.security.MessageDigest\n/* a\n /* b */\n MessageDigest.getInstance(\"MD5\") */\nval m = MessageDigest.getInstance(\"MD5\")\n"},
+		{"rust, count that does not close", "a.rs", "rust-rsa", []int{3}, "use rsa::RsaPrivateKey;\n/* a /* b */\nfn f() { RsaPrivateKey::new(&mut r, 2048); }\n"},
+		//files that were not read
+		{"windows batch", "a.bat", "shell-openssl-rsa", []int{3}, "@echo off\nREM openssl genrsa -out old 1024\nopenssl genrsa ^\n  -out k 2048\n"},
+		{"jenkinsfile", "Jenkinsfile", "shell-openssl-rsa", []int{4, 7}, "pipeline {\n // openssl genrsa 1024\n steps {\n  sh 'openssl genrsa -out k 2048'\n  sh '''\n   ls /*\n   openssl genrsa -out k 4096\n  '''\n }\n}\n/* end */\n"},
+		{"jenkins label", "Jenkinsfile", "shell-keytool-classic", []int{1}, "sh label: 'make key', script: 'keytool -genkeypair -keyalg RSA -alias a'\n"},
+		{"batch &", "a.cmd", "shell-keytool-classic", []int{1}, "keytool -genkeypair -keyalg RSA -alias a & echo \"done\"\n"},
+		{"batch comments", "a.bat", "shell-openssl-rsa", nil, "REM\topenssl genrsa 2048\n@ rem openssl genrsa 2048\n:: openssl genrsa 2048\n"},
+		{"redirect is no separator", "a.sh", "shell-openssl-rsa", []int{1}, "openssl genrsa -out k 2048 > l 2>&1\n"},
+		{"c# verbatim with a quote", "a.cs", "cs-weak-hash", []int{4}, "using System.Security.Cryptography;\nvar s = @\"\"\"a\"\" b\n /* c\";\nvar h = MD5.Create();\n/* end */\n"},
 		//rules are picked on joined text too
 		{"only chained", "A.java", "java-keypair-classic", []int{2}, "import java.security.KeyPairGenerator;\nclass A { KeyPairGenerator g = KeyPairGenerator\n  .getInstance(\"RSA\"); }\n"},
 	} {
@@ -224,6 +243,23 @@ func TestKeySizeOfBranches(t *testing.T) {
 		fs := ScanFile("a.go", "go", []byte(body), set.ForLanguage("go"))
 		if len(fs) != 1 || fs[0].Level != c.level {
 			t.Errorf("%s/%s: got %+v", c.a, c.b, fs)
+		}
+	}
+}
+
+// usedforsecurity=False counts for its own call only
+func TestTwoHashCallsOnALine(t *testing.T) {
+	set := builtinSet(t)
+	for line, want := range map[string]model.Level{
+		"x = (hashlib.md5(a, usedforsecurity=False), hashlib.md5(b))":                        "high",
+		"x = (hashlib.md5(a), hashlib.md5(b, usedforsecurity=False))":                        "high",
+		"x = (hashlib.md5(a, usedforsecurity=False), hashlib.md5(b, usedforsecurity=False))": "info",
+		"x = hashlib.md5(f(a), usedforsecurity=False).hexdigest()":                           "info",
+		"x = getattr(hashlib, \"md5\")(a, usedforsecurity=False)":                            "info",
+	} {
+		fs := ScanFile("a.py", "python", []byte("import hashlib\n"+line+"\n"), set.ForLanguage("python"))
+		if len(fs) != 1 || fs[0].Level != want {
+			t.Errorf("%s: got %+v, want %s", line, fs, want)
 		}
 	}
 }

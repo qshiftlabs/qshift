@@ -1843,3 +1843,12 @@ func TestTLSSettingsFiles(t *testing.T) {
 		t.Errorf("files %d, shown %v, findings %v", n, shown, got)
 	}
 }
+
+func TestJenkinsfileNames(t *testing.T) {
+	for name, want := range map[string]string{"Jenkinsfile": ShellLanguage, "ci/Jenkinsfile.release": ShellLanguage, "deploy.jenkinsfile": ShellLanguage,
+		"Jenkinsfile.md": "", "jenkinsfile-guide.md": ""} {
+		if got := LanguageOf(name); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+	}
+}

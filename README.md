@@ -325,7 +325,7 @@ JSON and YAML files that ask Google Cloud, Azure or AWS for a key are read too: 
 | `json-azure-key-*` | `kty` or `keyType` RSA or EC of an Azure Key Vault key or certificate |
 | `json-aws-*` | `KeySpec` of an AWS KMS key and `KeyAlgorithm` of a certificate outside CloudFormation, with the same levels as `cfn-*` |
 
-Shell scripts (`.sh`, `.bash`, `.zsh`, scripts with a `sh` or `bash` shebang), Dockerfiles, Makefiles and CI workflows (`.github/workflows/*.yml`, `.gitlab-ci.yml`) are read for the commands that make keys, in `rules/shell/`:
+Shell scripts (`.sh`, `.bash`, `.zsh`, scripts with a `sh` or `bash` shebang), Windows `.bat` and `.cmd` files, Dockerfiles, Makefiles, Jenkinsfiles and CI workflows (`.github/workflows/*.yml`, `action.yml`, `.circleci/`, `.gitlab-ci.yml`) are read for the commands that make keys, in `rules/shell/`:
 
 | Rule | Finds |
 |---|---|

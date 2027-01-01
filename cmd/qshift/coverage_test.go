@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/qshiftlabs/qshift/internal/model"
+	"github.com/qshiftlabs/qshift/internal/walk"
 )
 
 func coverageProject(t *testing.T, other bool) string {
@@ -121,5 +122,12 @@ func TestScanCoverageComplete(t *testing.T) {
 	b, _ := os.ReadFile(cbomFile)
 	if strings.Contains(string(b), "compositions") {
 		t.Error("a complete scan must not state compositions")
+	}
+}
+
+func TestGeneratedFilesAreNamed(t *testing.T) {
+	c := coverageOf([]walk.File{{Rel: "a.min.js"}, {Rel: "b.pb.go"}, {Rel: "c.go"}}, 1, 0, nil, true)
+	if lines := c.Lines(); c.GeneratedFiles != 2 || len(lines) != 2 || !strings.HasPrefix(lines[1], "not scanned: 2 minified or generated files") {
+		t.Errorf("%+v %q", c, lines)
 	}
 }

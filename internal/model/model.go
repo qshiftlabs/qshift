@@ -205,6 +205,8 @@ type Coverage struct {
 	SkippedFolders []CoverageCount `json:"skippedFolders,omitempty"`
 	// TestFiles are test files left out of the scan (--tests scans them without grading them)
 	TestFiles int `json:"testFiles,omitempty"`
+	// GeneratedFiles are minified and generated source files (.min.js, .pb.go), which are never scanned
+	GeneratedFiles int `json:"generatedFiles,omitempty"`
 	// Partial is true when code was found that no rule could read, or files could not be read
 	Partial bool `json:"partial"`
 }
@@ -240,6 +242,9 @@ func (c *Coverage) Lines() []string {
 			parts = append(parts, fmt.Sprintf("%d test %s", c.TestFiles, plural(c.TestFiles, "file", "files")))
 		}
 		out = append(out, "left out on purpose: "+strings.Join(parts, ", ")+" (--tests or --no-default-ignores to include)")
+	}
+	if c.GeneratedFiles > 0 {
+		out = append(out, fmt.Sprintf("not scanned: %d minified or generated %s (such as .min.js, .pb.go)", c.GeneratedFiles, plural(c.GeneratedFiles, "file", "files")))
 	}
 	return out
 }

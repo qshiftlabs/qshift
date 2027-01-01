@@ -76,6 +76,8 @@ var extLang = map[string]string{
 	".sh":   "shell",
 	".bash": "shell",
 	".zsh":  "shell",
+	".bat":  "shell",
+	".cmd":  "shell",
 	".ksh":  "shell",
 	".mk":   "shell",
 	//PowerShell runs the same openssl and ssh-keygen commands, plus its own cmdlets (rules/shell/powershell.yaml)
@@ -136,6 +138,8 @@ const ShellLanguage = "shell"
 // isShellFile reports a Dockerfile, Makefile or CI workflow by its lower-case name and slash path.
 func isShellFile(rel, name string) bool {
 	switch {
+	case isJenkinsfile(name):
+		return true
 	case name == "dockerfile" || name == "containerfile" || strings.HasPrefix(name, "dockerfile.") || strings.HasSuffix(name, ".dockerfile"),
 		strings.HasPrefix(name, "containerfile."), strings.HasPrefix(name, "dockerfile-") && path.Ext(name) == "", strings.HasPrefix(name, "dockerfile_") && path.Ext(name) == "":
 		return true
@@ -188,12 +192,16 @@ func DisplayLanguage(rel, lang string) string {
 		return "Java properties"
 	case ".ps1", ".psm1":
 		return "PowerShell"
+	case ".bat", ".cmd":
+		return "Windows batch"
 	case ".ex", ".exs":
 		return "Elixir"
 	}
 	if lang == ShellLanguage {
 		name := strings.ToLower(path.Base(rel))
 		switch {
+		case isJenkinsfile(name):
+			return "Jenkinsfile"
 		case strings.Contains(name, "dockerfile") || name == "containerfile":
 			return "Dockerfile"
 		case name == "makefile" || name == "gnumakefile" || name == "justfile" || strings.HasSuffix(name, ".mk"):
@@ -390,8 +398,20 @@ var lineComment = map[string][]string{
 	elixirComments: {"#", "iex>", "...>"},
 	bicepComments:  {"//", "/*", "#"},
 	//commentLines knows the block form <!-- -->
-	xmlComments: {"<!--"},
+	xmlComments:     {"<!--"},
+	kotlinComments:  {"//", "/*"},
+	jenkinsComments: {"//", "/*", "#"},
+	batchComments:   {"::", "rem "},
 }
+
+// kotlinComments is the comment key of Kotlin and Scala files, which take the java rules: their comments nest
+const kotlinComments = "kotlin"
+
+// jenkinsComments is the comment key of a Jenkinsfile, Groovy with shell commands in strings
+const jenkinsComments = "jenkins"
+
+// batchComments is the comment key of Windows command files
+const batchComments = "batch"
 
 // elixirComments is the comment key of Elixir files, which share the erlang rule language
 const elixirComments = "elixir"
@@ -407,6 +427,12 @@ func commentKey(rel, lang string) string {
 	switch ext := strings.ToLower(path.Ext(rel)); {
 	case ext == ".bicep":
 		return bicepComments
+	case ext == ".kt" || ext == ".kts" || ext == ".scala":
+		return kotlinComments
+	case ext == ".bat" || ext == ".cmd":
+		return batchComments
+	case lang == ShellLanguage && isJenkinsfile(strings.ToLower(path.Base(rel))):
+		return jenkinsComments
 	case lang == ConfLanguage && (ext == ".xml" || ext == ".config" || ext == ".plist"):
 		return xmlComments
 	}
@@ -874,8 +900,8 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 		//a shell or PowerShell command continued with \ or a backtick is matched as one line
 		command, commandCode := "", ""
 		if lang == ShellLanguage {
-			command = continuedCommand(see, comments, i, isDockerfile(rel))
-			commandCode = continuedCommand(code, comments, i, isDockerfile(rel))
+			command = continuedCommand(see, comments, i, rel)
+			commandCode = continuedCommand(code, comments, i, rel)
 		}
 		for _, r := range active {
 			col, text, viaConst, via := -1, see[i], false, ""
@@ -995,7 +1021,7 @@ func ScanFile(rel, lang string, content []byte, rs []*rules.Rule) []model.Findin
 				f.Function = names[i]
 			}
 			//downgrade patterns are written for the bare name, without a method's type
-			if lvl, note, ok := r.DowngradeFor(bare, bareName(names[i])); ok {
+			if lvl, note, ok := r.DowngradeFor(bare, bareName(names[i])); ok && !(lang == "python" && otherCallCounts(r, bare)) {
 				f.Level = lvl
 				f.Description += " (" + note + ")"
 			}
@@ -1133,14 +1159,23 @@ func joinedDirective(lines []string, comments []bool, i int) string {
 	return ""
 }
 
+func isJenkinsfile(name string) bool {
+	switch path.Ext(name) {
+	case ".md", ".txt", ".rst", ".adoc", ".html", ".json", ".yml", ".yaml", ".xml":
+		return false
+	}
+	return name == "jenkinsfile" || strings.HasPrefix(name, "jenkinsfile.") || strings.HasPrefix(name, "jenkinsfile-") || strings.HasSuffix(name, ".jenkinsfile")
+}
+
 // isDockerfile reports a Dockerfile by its name
 func isDockerfile(rel string) bool {
 	name := strings.ToLower(path.Base(rel))
 	return strings.Contains(name, "dockerfile") || strings.Contains(name, "containerfile")
 }
 
-// labelOption is an option of a command that only describes something: --description "RSA signing key"
-var labelOption = regexp.MustCompile(`(?i)\s--?(?:description|label|title|message|comment|help|tags?)[= ]\s*(?:"[^"]*"|'[^']*'|[^\s"']+)`)
+// labelOption is an option of a command that only describes something: --description "RSA signing key", or a step of a
+// Jenkinsfile: sh label: 'make key', script: '...'
+var labelOption = regexp.MustCompile(`(?i)(?:\s--?(?:description|label|title|message|comment|help|tags?)[= ]\s*|\b(?:label|description|title|message)\s*:\s*)(?:"[^"]*"|'[^']*'|[^\s"']+)`)
 
 // shellMatch is MatchLine for a line with several commands: what one of them prints (keytool ... && echo "done")
 // says nothing about the others
@@ -1169,7 +1204,7 @@ func shellMatch(r *rules.Rule, line, code string) int {
 			k++
 		case c == '"' || c == '\'':
 			quote = c
-		case c == ';' || c == '|' || c == '&' && k+1 < len(line) && line[k+1] == '&':
+		case c == ';' || c == '|' || c == '&' && line[max(k-1, 0)] != '>' && (k+1 >= len(line) || line[k+1] != '>'):
 			if at := try(k); at >= 0 {
 				return at
 			}
@@ -1177,6 +1212,53 @@ func shellMatch(r *rules.Rule, line, code string) int {
 		}
 	}
 	return try(len(line))
+}
+
+var notForSecurity = regexp.MustCompile(`usedforsecurity\s*=\s*False`)
+
+// otherCallCounts reports a line with several calls of which one is not marked usedforsecurity=False
+func otherCallCounts(r *rules.Rule, line string) bool {
+	if !strings.Contains(line, "usedforsecurity") {
+		return false
+	}
+	calls, open := 0, false
+	for from := 0; from < len(line) && calls < maxScope; {
+		c := r.MatchLine(line[from:])
+		if c < 0 {
+			break
+		}
+		calls++
+		end := callEnd(line, from+c)
+		open = open || !notForSecurity.MatchString(line[from+c:end])
+		from = end
+	}
+	return calls > 1 && open
+}
+
+// callEnd is the place behind the call that starts at k: getattr(hashlib, "md5")(x) has two lists of arguments
+func callEnd(line string, k int) int {
+	depth := 0
+	var quote byte
+	for ; k < len(line); k++ {
+		switch c := line[k]; {
+		case quote != 0:
+			if c == '\\' {
+				k++
+			} else if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+			if depth <= 0 && (k+1 >= len(line) || line[k+1] != '(') {
+				return k + 1
+			}
+		}
+	}
+	return len(line)
 }
 
 // matchVariant is MatchCode for a line with a value put in
@@ -1196,8 +1278,13 @@ func withoutTail(text, line, code string) string {
 const maxContinued = 20
 
 // continuedCommand is line i joined with the lines it continues to (a trailing \ in shell, Dockerfiles and
-// Makefiles, a trailing backtick in PowerShell), or "" when line i is not continued
-func continuedCommand(lines []string, comments []bool, i int, docker bool) string {
+// Makefiles, a trailing backtick in PowerShell, ^ in a .bat file), or "" when line i is not continued
+func continuedCommand(lines []string, comments []bool, i int, rel string) string {
+	docker := isDockerfile(rel)
+	mark := "`"
+	if commentKey(rel, ShellLanguage) == batchComments {
+		mark = "^"
+	}
 	var b strings.Builder
 	for j := i; j < len(lines) && j < i+maxContinued; j++ {
 		if j > i && comments[j] {
@@ -1208,7 +1295,7 @@ func continuedCommand(lines []string, comments []bool, i int, docker bool) strin
 			break
 		}
 		t := strings.TrimRight(lines[j], " \t\r")
-		next := strings.HasSuffix(t, "\\") || strings.HasSuffix(t, "`")
+		next := mark != "^" && strings.HasSuffix(t, "\\") || strings.HasSuffix(t, mark)
 		if j == i && !next {
 			return ""
 		}
@@ -1256,6 +1343,11 @@ func keySizeWindow(lines []string, i int, r *rules.Rule) string {
 	return strings.Join(lines[i:end], "\n")
 }
 
+// IsGenerated reports a minified or generated source file, which is not scanned.
+func IsGenerated(rel string) bool {
+	return LanguageOf(rel) != "" && hasIgnoredSuffix(path.Base(rel))
+}
+
 func hasIgnoredSuffix(name string) bool {
 	lower := strings.ToLower(name)
 	for _, s := range ignoreSuffixes {
@@ -1268,6 +1360,9 @@ func hasIgnoredSuffix(name string) bool {
 
 func isCommentLine(lang, line string) bool {
 	t := strings.TrimSpace(line)
+	if lang == batchComments {
+		t = strings.ReplaceAll(strings.ToLower(strings.TrimLeft(t, "@ \t")), "\t", " ") + " "
+	}
 	if d := directivePrefix[lang]; d != "" && strings.HasPrefix(t, d) {
 		return false
 	}
@@ -1296,7 +1391,7 @@ func readComments(lang string, lines []string, cut func(i int, spans []span)) []
 	var pp ifStack
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
-		if lang == "c" && !scanner.inBlock {
+		if lang == "c" && !scanner.inBlock && scanner.raw == "" {
 			//code that never compiles (#if 0) is not a use
 			if pp.directive(t) || pp.dead() {
 				out[i] = true
@@ -1309,7 +1404,8 @@ func readComments(lang string, lines []string, cut func(i int, spans []span)) []
 		case lang == "lua":
 			out[i], luaClose = luaCommentLine(t, luaClose)
 		case blocks:
-			free := !scanner.inBlock
+			//#endif in a C++ raw string is text
+			free := !scanner.inBlock && !(lang == "c" && scanner.raw != "")
 			out[i] = scanner.line(i, t) || free && !strings.HasPrefix(t, "/*") && isCommentLine(lang, line)
 			if d := directivePrefix[lang]; !out[i] && len(scanner.cut) > 0 && (d == "" || !strings.HasPrefix(t, d)) {
 				cut(i, scanner.cut)

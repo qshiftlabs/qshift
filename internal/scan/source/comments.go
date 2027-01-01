@@ -13,8 +13,17 @@ type blockScanner struct {
 	//lastClose is the last line with */; a comment that opens after it is none
 	lastClose int
 	inBlock   bool
-	//raw is the closing quote of a string that goes over several lines: ` or """
-	raw string
+	//depth counts the open comments of a language where they nest (Rust, Swift, Kotlin, Scala)
+	nested bool
+	depth  int
+	//raw is the end of a string that goes over several lines: `, """, )" or "#; escapes says that \ hides a quote in
+	//it, doubled that "" does
+	raw     string
+	escapes bool
+	doubled bool
+	lines   []string
+	//last line with each of those ends
+	lastEnd map[string]int
 	//heredoc is the word that ends a PHP or Terraform text block
 	heredoc string
 	//cut are the places of comments on the last line read
@@ -22,13 +31,82 @@ type blockScanner struct {
 }
 
 func newBlockScanner(lang string, lines []string) *blockScanner {
-	s := &blockScanner{lang: lang, lastClose: -1}
+	s := &blockScanner{lang: lang, lastClose: -1, lines: lines, lastEnd: map[string]int{}}
 	for i, l := range lines {
 		if strings.Contains(l, "*/") {
 			s.lastClose = i
 		}
 	}
+	if nestedComments[lang] && s.lastClose >= 0 {
+		//only when all of them close: a count that is wrong would hide the rest of the file
+		try := &blockScanner{lang: lang, lastClose: s.lastClose, lines: lines, lastEnd: s.lastEnd, nested: true}
+		for i, l := range lines {
+			try.line(i, strings.TrimSpace(l))
+		}
+		s.nested = !try.inBlock
+	}
 	return s
+}
+
+// nestedComments are the languages where /* in a comment opens another one
+var nestedComments = map[string]bool{"rust": true, "swift": true, kotlinComments: true}
+
+// blockEnd is the place behind the comment that t is in from k on, or -1 when it goes on
+func (s *blockScanner) blockEnd(t string, k int) int {
+	if !s.nested {
+		if end := strings.Index(t[k:], "*/"); end >= 0 {
+			return k + end + 2
+		}
+		return -1
+	}
+	for ; k+1 < len(t); k++ {
+		switch t[k : k+2] {
+		case "/*":
+			s.depth++
+			k++
+		case "*/":
+			s.depth--
+			k++
+			if s.depth <= 0 {
+				return k + 1
+			}
+		}
+	}
+	return -1
+}
+
+// open starts a string over several lines, when its end is further down; a stray quote is none
+func (s *blockScanner) open(i int, end string, escapes, doubled bool) {
+	last, ok := s.lastEnd[end]
+	if !ok {
+		last = -1
+		for k, l := range s.lines {
+			if strings.Contains(l, end) {
+				last = k
+			}
+		}
+		s.lastEnd[end] = last
+	}
+	if last > i {
+		s.raw, s.escapes, s.doubled = end, escapes, doubled
+	}
+}
+
+// rawEnd is the place behind the string over several lines that t is in from k on, or -1 when it goes on
+func (s *blockScanner) rawEnd(t string, k int) int {
+	for ; k < len(t); k++ {
+		switch {
+		case s.escapes && t[k] == '\\':
+			k++
+		case strings.HasPrefix(t[k:], s.raw):
+			if s.doubled && k+1 < len(t) && t[k+1] == '"' {
+				k++
+				continue
+			}
+			return k + len(s.raw)
+		}
+	}
+	return -1
 }
 
 // line reads line i and reports whether it holds nothing but block comment
@@ -45,24 +123,23 @@ func (s *blockScanner) line(i int, t string) bool {
 	noClose, noQuote := false, false
 	for k := 0; k < len(t); {
 		if s.inBlock {
-			end := strings.Index(t[k:], "*/")
+			end := s.blockEnd(t, k)
 			if end < 0 {
 				s.cut = append(s.cut, span{k, len(t)})
 				return !code
 			}
 			s.inBlock = false
-			s.cut = append(s.cut, span{k, k + end + len("*/")})
-			k += end + len("*/")
+			s.cut = append(s.cut, span{k, end})
+			k = end
 			continue
 		}
 		if s.raw != "" {
 			code = true
-			end := strings.Index(t[k:], s.raw)
+			end := s.rawEnd(t, k)
 			if end < 0 {
 				return false
 			}
-			k += end + len(s.raw)
-			s.raw = ""
+			k, s.raw = end, ""
 			continue
 		}
 		c := t[k]
@@ -72,13 +149,14 @@ func (s *blockScanner) line(i int, t string) bool {
 		case strings.HasPrefix(t[k:], "/*"):
 			end := -1
 			if !noClose {
-				end = strings.Index(t[k+2:], "*/")
+				s.depth = 1
+				end = s.blockEnd(t, k+2)
 				noClose = end < 0
 			}
 			if end >= 0 {
 				comment = true
-				s.cut = append(s.cut, span{k, k + 2 + end + 2})
-				k += 2 + end + 2
+				s.cut = append(s.cut, span{k, end})
+				k = end
 				continue
 			}
 			if i >= s.lastClose || !opensHere(t, k) {
@@ -111,8 +189,9 @@ func (s *blockScanner) line(i int, t string) bool {
 				k++
 				continue
 			}
-			next := s.quoted(t, k)
-			noQuote = noQuote || c == '\'' && next == k+1
+			next := s.quoted(i, t, k)
+			//a lifetime in Rust says nothing about the next '
+			noQuote = noQuote || c == '\'' && next == k+1 && s.lang != "rust"
 			k = next
 		default:
 			code = true
@@ -133,20 +212,62 @@ func opensHere(t string, k int) bool {
 
 // quoted returns the place after the string that starts at k. One that does not end on this line is the rest of the
 // line, and goes on over the next lines when the language has such strings.
-func (s *blockScanner) quoted(t string, k int) int {
-	if strings.HasPrefix(t[k:], `"""`) && s.lang != "javascript" && s.lang != "php" && s.lang != "go" && s.lang != "c" {
-		if end := strings.Index(t[k+3:], `"""`); end >= 0 {
-			return k + 3 + end + 3
+func (s *blockScanner) quoted(i int, t string, k int) int {
+	q := t[k]
+	//strings with an end of their own
+	end, width := "", 1
+	switch triple := strings.Repeat(string(q), 3); {
+	case s.lang == "c" && q == '"' && k > 0 && t[k-1] == 'R':
+		if m := cppRaw.FindStringSubmatch(t[k:]); m != nil {
+			end, width = ")"+m[1]+`"`, len(m[0])
 		}
-		s.raw = `"""`
+	case q == '"' && (s.lang == "rust" || s.lang == "swift"):
+		h := 0
+		for h < k && t[k-1-h] == '#' {
+			h++
+		}
+		marks := strings.Repeat("#", h)
+		if s.lang == "rust" && h < k && t[k-1-h] == 'r' {
+			end = `"` + marks
+		} else if s.lang == "swift" && strings.HasPrefix(t[k:], triple) {
+			end, width = triple+marks, 3
+		} else if s.lang == "swift" && h > 0 {
+			end = `"` + marks
+		}
+	case s.lang == "csharp" && q == '"' && k > 0 && (t[k-1] == '@' || k > 1 && t[k-1] == '$' && t[k-2] == '@'):
+		//@"""a"" b": a verbatim string that starts with a quote
+	case strings.HasPrefix(t[k:], triple) && (q == '"' && !noTriple[s.lang] || q == '\'' && (s.lang == "dart" || s.lang == jenkinsComments)):
+		end, width = triple, 3
+	}
+	if end != "" {
+		from := min(k+width, len(t))
+		if n := strings.Index(t[from:], end); n >= 0 {
+			return from + n + len(end)
+		}
+		s.open(i, end, false, false)
 		return len(t)
 	}
-	q := t[k]
+	if q == '\'' && s.lang == "rust" {
+		//a character ('"', '\n'), else a lifetime
+		from := k + 2
+		if k+1 < len(t) && t[k+1] == '\\' {
+			//'\'' too
+			from = k + 3
+		}
+		for j := from; j < min(len(t), k+12); j++ {
+			if t[j] == '\'' && (j <= k+5 || t[k+1] == '\\') {
+				return j + 1
+			}
+		}
+		return k + 1
+	}
 	//no escapes in Go raw strings and C# verbatim strings
 	verbatim := q == '`' && s.lang == "go" || q == '"' && s.lang == "csharp" && k > 0 && (t[k-1] == '@' || k > 1 && t[k-2] == '@')
 	for j := k + 1; j < len(t); j++ {
 		switch {
 		case t[j] == '\\' && !verbatim:
+			j++
+		case t[j] == q && verbatim && q == '"' && j+1 < len(t) && t[j+1] == q:
 			j++
 		case t[j] == q:
 			return j + 1
@@ -154,15 +275,26 @@ func (s *blockScanner) quoted(t string, k int) int {
 	}
 	switch {
 	case q == '`' && (s.lang == "go" || s.lang == "javascript"):
-		s.raw = "`"
+		s.open(i, "`", !verbatim, false)
 	case q == '"' && verbatim:
-		s.raw = `"`
+		s.open(i, `"`, false, true)
+	case q == '"' && s.lang == "rust", s.lang == "php" && q != '`' && stringStart.MatchString(t[:k]):
+		s.open(i, string(q), true, false)
 	case q == '\'':
-		//an apostrophe: a Rust lifetime, text in markup
+		//an apostrophe: text in markup
 		return k + 1
 	}
 	return len(t)
 }
+
+var (
+	//R"sql(
+	cppRaw = regexp.MustCompile(`^"([^()\\\s]{0,16})\(`)
+	//what stands before a string and not before a quote in text
+	stringStart = regexp.MustCompile(`(?:^|[=(,.\[>?:]|\b(?:return|echo|print))\s*$`)
+	//languages without """ strings
+	noTriple = map[string]bool{"javascript": true, "php": true, "go": true, "c": true, "rust": true}
+)
 
 // regexStart reports whether a / after this code starts a regular expression and is no division
 func regexStart(before string) bool {

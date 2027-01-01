@@ -541,6 +541,8 @@ func coverageOf(list []walk.File, analyzed, notRead int, ignoredDirs map[string]
 			other[l]++
 		} else if testsLeftOut && source.LanguageOf(f.Rel) != "" && source.IsTestSource(f.Rel) {
 			c.TestFiles++
+		} else if source.IsGenerated(f.Rel) {
+			c.GeneratedFiles++
 		}
 	}
 	c.NotAnalyzed = sortedCounts(other)
