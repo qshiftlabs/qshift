@@ -23,9 +23,11 @@ var (
 	}
 	//a property of an object or dict literal: legacyPinBlock: "des-ede3-cbc", or "legacy": "md5",
 	propDef = regexp.MustCompile(`^\s*(["']?)([A-Za-z_]\w*)(["']?)\s*:\s*(["'])([A-Za-z0-9/_.\-]{2,40})["']\s*,?\s*(?:(?://|#).*)?$`)
-	//Python import aliases: from x import rsa as kp, import hashlib as hl
-	pyImportAs = regexp.MustCompile(`^\s*(?:from\s+[\w.]+\s+)?import\s+\(?([^#]*?)\)?\s*(?:#.*)?$`)
-	pyAsPart   = regexp.MustCompile(`^\s*([\w.]+)\s+as\s+(\w+)\s*$`)
+	//Python: from x import rsa as kp, import hashlib as hl
+	pyImport = regexp.MustCompile(`^\s*(?:from\s+([\w.]+)\s+)?import\s+(.*)$`)
+	pyName   = regexp.MustCompile(`^\s*([\w.]+)(?:\s+as\s+(\w+))?\s*$`)
+	//modules of the cryptography package whose functions and classes rules name with the module before them (rsa.generate_private_key)
+	pycaModule = regexp.MustCompile(`^cryptography\.hazmat\.[\w.]*\b(rsa|ec|dsa|dh|hashes|algorithms|padding)$`)
 	//Go import with a name: fp "crypto/sha1", import . "crypto/md5"
 	goImportAs = regexp.MustCompile(`^\s*(?:import\s+)?([A-Za-z_]\w*|\.)\s+"([\w./\-]+)"\s*(?://.*)?$`)
 	//Rust: use ring as r; use p256::ecdsa as sig; extern crate rsa as r;
@@ -103,15 +105,8 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				continue
 			}
 		}
-		if lang == "python" && strings.Contains(line, " as ") {
-			if m := pyImportAs.FindStringSubmatch(line); m != nil {
-				for _, part := range strings.Split(m[1], ",") {
-					if a := pyAsPart.FindStringSubmatch(part); a != nil && a[1] != a[2] {
-						aliases[a[2]] = a[1]
-					}
-				}
-				continue
-			}
+		if lang == "python" && strings.Contains(line, "import") && pythonImports(lines[i:], aliases) {
+			continue
 		}
 		if a, isImport := renamedImports(lang, line); isImport {
 			for name, target := range a {
@@ -192,6 +187,10 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		if lang == "rust" {
 			before, after = `(^|[^\w.:])(`, `)(::)`
 		}
+		if lang == "python" {
+			//also getattr(hl, "md5")
+			after = `)(\s*[.(]|\s*,\s*["'])`
+		}
 		if lang == "c" {
 			//also a variable of the renamed type: const ManifestKey key(rng);
 			before, after = `(^|[^\w.:])(`, `)(\s*[.({]|::|\s+\w+\s*[({;=])`
@@ -252,6 +251,60 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 		return nil, nil
 	}
 	return out, used
+}
+
+// pyImportLines is the most lines one Python import list is read over
+const pyImportLines = 100
+
+// pythonImports reads the Python imports that start on the first line and puts the names they give (alias to original)
+// into aliases; a list in parentheses or after a backslash goes on over the next lines. It says whether the line is an
+// import and nothing else.
+func pythonImports(lines []string, aliases map[string]string) bool {
+	only := true
+	parts := strings.Split(lines[0], ";")
+	for i, stmt := range parts {
+		m := pyImport.FindStringSubmatch(stmt)
+		if m == nil {
+			only = only && strings.TrimSpace(stmt) == ""
+			continue
+		}
+		list := pyUncomment(m[2])
+		if i == len(parts)-1 {
+			for n := 1; n < len(lines) && n < pyImportLines; n++ {
+				open := strings.Contains(list, "(") && !strings.Contains(list, ")")
+				cut, more := strings.CutSuffix(strings.TrimRight(list, " \t\r"), `\`)
+				if !open && !more {
+					break
+				}
+				list = cut + " " + pyUncomment(lines[n])
+			}
+		}
+		list = strings.NewReplacer("(", " ", ")", " ").Replace(list)
+		module := ""
+		if p := pycaModule.FindStringSubmatch(m[1]); p != nil {
+			module = p[1] + "."
+		}
+		for _, part := range strings.Split(list, ",") {
+			a := pyName.FindStringSubmatch(part)
+			if a == nil {
+				continue
+			}
+			name := a[2]
+			if name == "" {
+				name = a[1]
+			}
+			if target := module + a[1]; target != name {
+				aliases[name] = target
+			}
+		}
+	}
+	return only
+}
+
+// pyUncomment cuts a comment off a line of an import list, which has no strings
+func pyUncomment(s string) string {
+	s, _, _ = strings.Cut(s, "#")
+	return s
 }
 
 // renamedImports reads one import line of Java, Kotlin, C#, C++ or JavaScript: the names the file gives
