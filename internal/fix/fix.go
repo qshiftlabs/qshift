@@ -136,7 +136,7 @@ func Config(rel string, content []byte, set *rules.Set, opts Options) Result {
 		if templated.MatchString(lines[n-1]) {
 			return edit{}, "the line is filled from a template variable"
 		}
-		body := strings.TrimRight(lines[n-1], "\r\n")
+		body := noEOL(lines[n-1])
 		for _, rw := range list {
 			if rw.rule != rule {
 				continue
@@ -148,6 +148,9 @@ func Config(rel string, content []byte, set *rules.Set, opts Options) Result {
 		return edit{}, notRewritten
 	})
 }
+
+// noEOL is a line without its line end
+func noEOL(line string) string { return strings.TrimRight(line, "\r\n") }
 
 const notRewritten = "this form of the directive is not rewritten automatically"
 
@@ -176,7 +179,7 @@ func apply(rel, lang string, fixable []string, content []byte, set *rules.Set, r
 			continue
 		}
 		old := lines[e.line-1]
-		body := strings.TrimRight(old, "\r\n")
+		body := noEOL(old)
 		if e.to == "" || e.to == body {
 			manual(notRewritten)
 			continue

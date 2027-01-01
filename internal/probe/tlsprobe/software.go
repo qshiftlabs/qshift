@@ -110,11 +110,10 @@ func detectSoftware(res *Result, addr string, opts Options) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(opts.Timeout))
-	req, err := http.NewRequest(http.MethodHead, "https://"+opts.ServerName+"/", nil)
+	req, err := newRequest(http.MethodHead, "https://"+opts.ServerName+"/")
 	if err != nil {
 		return
 	}
-	req.Header.Set("User-Agent", userAgent)
 	req.Close = true
 	if req.Write(conn) != nil {
 		return

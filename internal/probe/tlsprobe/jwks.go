@@ -1,7 +1,6 @@
 package tlsprobe
 
 import (
-	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -88,12 +87,21 @@ func detectJWKS(res *Result, addr string, opts Options) {
 // userAgent is what the probe calls itself in HTTP requests
 const userAgent = "qshift-probe"
 
+// newRequest is a request of the probe, which says who it is
+func newRequest(method, u string) (*http.Request, error) {
+	req, err := http.NewRequest(method, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	return req, nil
+}
+
 func getJSON(client *http.Client, u string, v any) error {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, u, nil)
+	req, err := newRequest(http.MethodGet, u)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {

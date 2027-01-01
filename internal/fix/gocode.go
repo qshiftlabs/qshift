@@ -44,13 +44,13 @@ func GoCode(rel string, content []byte, set *rules.Set, hybrid bool) Result {
 		if refuse != "" {
 			return edit{}, refuse
 		}
-		body := strings.TrimRight(lines[n-1], "\r\n")
+		body := noEOL(lines[n-1])
 		if rule == goOld {
 			if goOldMax.Match(content) {
 				return edit{}, "the file also sets a MaxVersion below TLS 1.2: raise both together"
 			}
 			//under if or case the old version is somebody's setting, not a default
-			if n > 1 && goBranch.MatchString(strings.TrimRight(lines[n-2], "\r\n")) {
+			if n > 1 && goBranch.MatchString(noEOL(lines[n-2])) {
 				return edit{}, "it is set only on a condition: check what asks for the old version"
 			}
 			if m := goMinVersion.FindStringSubmatch(body); m != nil {
@@ -70,7 +70,7 @@ func GoCode(rel string, content []byte, set *rules.Set, hybrid bool) Result {
 		}
 		//the list starts on the next line; the group goes on that line too, so no line number moves
 		if strings.TrimSpace(m[2]) == "" && n < len(lines) {
-			if e := goFirstCurve.FindStringSubmatch(strings.TrimRight(lines[n], "\r\n")); e != nil {
+			if e := goFirstCurve.FindStringSubmatch(noEOL(lines[n])); e != nil {
 				return edit{line: n + 1, to: e[1] + goPQ + ", " + e[2], server: goServer}, ""
 			}
 		}

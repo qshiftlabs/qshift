@@ -107,10 +107,10 @@ func withConstants(lang string, lines []string, comments []bool) (out []string, 
 				continue
 			}
 		}
-		if lang == "rust" && strings.Contains(line, " as ") {
-			if m := rustUseAs.FindStringSubmatch(line); m != nil {
-				if m[2] != "_" && m[1] != m[2] {
-					aliases[m[2]] = m[1]
+		if lang == "rust" {
+			if path, name, ok := rustAlias(line); ok {
+				if name != "_" && path != name {
+					aliases[name] = path
 				}
 				continue
 			}
@@ -486,6 +486,18 @@ func renamedImports(lang, line string) (map[string]string, bool) {
 	return out, len(out) > 0
 }
 
+// rustAlias reads a renamed Rust import: use ring as r; gives ring and r
+func rustAlias(line string) (path, name string, ok bool) {
+	if !strings.Contains(line, " as ") {
+		return "", "", false
+	}
+	m := rustUseAs.FindStringSubmatch(line)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
 // rustAliasedCrates are the paths of the renamed Rust imports (use ring as r;) written as ring::, the form
 // rules look for to tell that a file uses the crate; nil when the file renames none
 func rustAliasedCrates(content []byte) []byte {
@@ -494,8 +506,8 @@ func rustAliasedCrates(content []byte) []byte {
 	}
 	var out []byte
 	for _, line := range SplitLines(content) {
-		if m := rustUseAs.FindStringSubmatch(line); m != nil {
-			out = append(out, "\n"+m[1]+"::"...)
+		if path, _, ok := rustAlias(line); ok {
+			out = append(out, "\n"+path+"::"...)
 		}
 	}
 	return out
