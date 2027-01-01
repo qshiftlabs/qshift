@@ -682,3 +682,66 @@ func TestHybridParts(t *testing.T) {
 		}
 	}
 }
+
+func TestTLSServerLinks(t *testing.T) {
+	yes, no := true, false
+	leaf := model.CertInfo{Subject: "h", Issuer: "CA", KeyAlg: "ECDSA P-256", SigAlg: "ECDSA-SHA384", Fingerprint: strings.Repeat("cd", 32)}
+	ca := model.CertInfo{Subject: "CA", Issuer: "Root", KeyAlg: "RSA", KeyBits: 4096, SigAlg: "SHA256-RSA", Fingerprint: strings.Repeat("ef", 32)}
+	groups := []tlsprobe.GroupInfo{{ID: 0x001d, Name: "x25519", Kind: tlsprobe.KindClassic}}
+	both := []string{"TLS 1.2", "TLS 1.3"}
+	for _, c := range []struct {
+		name         string
+		r            tlsprobe.Result
+		tls12, tls13 string
+	}{
+		{"13 with AES-128 by default", tlsprobe.Result{Versions: both, Groups: groups, AES256: &yes, ChainVersion: "TLS 1.3", ChainCipher: "TLS_AES_128_GCM_SHA256", Chain: []model.CertInfo{leaf, ca}},
+			"", "x25519, h, AES-256-GCM, AES-128-GCM | TLS_AES_256_GCM_SHA384 TLS_AES_128_GCM_SHA256"},
+		{"no AES-256", tlsprobe.Result{Versions: both, Groups: groups, AES256: &no, ChainVersion: "TLS 1.3", ChainCipher: "TLS_CHACHA20_POLY1305_SHA256", Chain: []model.CertInfo{leaf}},
+			"", "x25519, h, ChaCha20-Poly1305 | TLS_CHACHA20_POLY1305_SHA256"},
+		{"12 only", tlsprobe.Result{Versions: both[:1], ChainVersion: "TLS 1.2", ChainCipher: "TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA", Chain: []model.CertInfo{leaf}},
+			"h, AES-256-CBC | TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA", ""},
+		{"certificate not read", tlsprobe.Result{Versions: both, Groups: groups}, "", "x25519"},
+	} {
+		c.r.Address = "h:443"
+		for _, v := range Versions {
+			var buf bytes.Buffer
+			if err := Write(&buf, &model.ScanResult{Tool: "qshift", Endpoints: []any{&c.r}}, v, Subject{}); err != nil {
+				t.Fatal(err)
+			}
+			doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(buf.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schema(t, v).Validate(doc); err != nil {
+				t.Fatalf("%s: not valid CycloneDX %s: %v", c.name, v, err)
+			}
+			var out bom
+			if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+			name, got := map[string]string{}, map[string]string{}
+			for _, x := range out.Components {
+				name[x.BOMRef] = x.Name
+			}
+			for _, x := range out.Components {
+				if x.Crypto.Protocol == nil {
+					continue
+				}
+				var refs, suites []string
+				for _, r := range x.Crypto.Protocol.CryptoRef {
+					refs = append(refs, name[r])
+				}
+				for _, s := range x.Crypto.Protocol.CipherSuites {
+					suites = append(suites, s.Name)
+				}
+				got[x.Name] = strings.Join(refs, ", ")
+				if len(suites) > 0 {
+					got[x.Name] += " | " + strings.Join(suites, " ")
+				}
+			}
+			if got["TLS 1.2"] != c.tls12 || got["TLS 1.3"] != c.tls13 {
+				t.Errorf("%s (%s): %q", c.name, v, got)
+			}
+		}
+	}
+}

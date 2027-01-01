@@ -81,10 +81,13 @@ type Result struct {
 	Versions []string    `json:"versions"`
 	Groups   []GroupInfo `json:"groups"`
 	// Unchecked are post-quantum groups whose own test got no clear answer (timeout, reset, closed) twice, so they are neither offered nor refused
-	Unchecked []string     `json:"uncheckedGroups,omitempty"`
-	Default   string       `json:"defaultGroup,omitempty"` // what a current Go client negotiates
-	Chain     []certs.Info `json:"certificates,omitempty"`
-	Trusted   bool         `json:"trusted"`
+	Unchecked []string `json:"uncheckedGroups,omitempty"`
+	Default   string   `json:"defaultGroup,omitempty"` // what a current Go client negotiates
+	// ChainVersion and ChainCipher are the TLS version and cipher suite of the handshake that read the certificates
+	ChainVersion string       `json:"chainVersion,omitempty"`
+	ChainCipher  string       `json:"chainCipherSuite,omitempty"`
+	Chain        []certs.Info `json:"certificates,omitempty"`
+	Trusted      bool         `json:"trusted"`
 	// RSAKex is true when the server accepts TLS 1.2 cipher suites with RSA key transport (TLS_RSA_*)
 	RSAKex bool `json:"rsaKeyExchange"`
 	// WeakCipher names the broken cipher family (RC4, 3DES, DES, export, NULL) the server picked when offered only those
@@ -430,6 +433,7 @@ func fetchChain(res *Result, addr string, opts Options) {
 			res.defaultID = uint16(st.CurveID)
 		}
 	}
+	res.ChainVersion, res.ChainCipher = VersionName(st.Version), tls.CipherSuiteName(st.CipherSuite)
 	res.chain = st.PeerCertificates
 	for _, c := range st.PeerCertificates {
 		res.Chain = append(res.Chain, certs.Describe(c))

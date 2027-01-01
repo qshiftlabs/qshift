@@ -422,16 +422,11 @@ func (b *builder) finding(f model.Finding) {
 		occ = occurrence{Location: f.Location.Endpoint, Context: f.Description}
 	}
 	if f.Cert != nil {
-		ref := b.certificate(f.Cert)
-		b.occur(ref, occurrence{Location: occ.Location, Line: occ.Line})
+		ref, key, sig := b.certificateAt(f.Cert, occ.Location, occ.Line)
 		b.grade(ref, f.Level, f.RuleID)
-		key := b.algorithm(f.Cert.KeyAlg, "signature", keyBits(f.Cert))
-		b.occur(key, occurrence{Location: occ.Location, Line: occ.Line, Context: "certificate public key"})
 		if strings.HasPrefix(f.RuleID, "cert-key-") {
 			b.grade(key, f.Level, f.RuleID)
 		}
-		sig := b.algorithm(sigName(f.Cert.SigAlg), "signature", 0)
-		b.occur(sig, occurrence{Location: occ.Location, Line: occ.Line, Context: "certificate signature"})
 		if strings.HasPrefix(f.RuleID, "cert-sig-weak-hash") {
 			b.grade(sig, f.Level, f.RuleID)
 		}
@@ -718,6 +713,17 @@ func sigName(goName string) string {
 	return goName
 }
 
+// certificateAt adds a certificate with its key and signature algorithms, each with the place it was seen at
+func (b *builder) certificateAt(in *model.CertInfo, loc string, line int) (ref, key, sig string) {
+	ref = b.certificate(in)
+	b.occur(ref, occurrence{Location: loc, Line: line})
+	key = b.algorithm(in.KeyAlg, "signature", keyBits(in))
+	b.occur(key, occurrence{Location: loc, Line: line, Context: "certificate public key"})
+	sig = b.algorithm(sigName(in.SigAlg), "signature", 0)
+	b.occur(sig, occurrence{Location: loc, Line: line, Context: "certificate signature"})
+	return ref, key, sig
+}
+
 func (b *builder) certificate(in *model.CertInfo) string {
 	ref := "crypto/certificate/" + in.Fingerprint[:min(16, len(in.Fingerprint))]
 	sig := b.algorithm(sigName(in.SigAlg), "signature", 0)
@@ -759,15 +765,54 @@ func (b *builder) tls(r *tlsprobe.Result) {
 	for _, v := range r.Versions {
 		ref := b.protocol(v, "tls", protoVersion(v))
 		b.occur(ref, occurrence{Location: loc})
+		var refs, suites []string
 		if v == "TLS 1.3" {
-			p := b.comps[ref].Crypto.Protocol
-			for _, g := range groupRefs {
-				if !containsStr(p.CryptoRef, g) {
-					p.CryptoRef = append(p.CryptoRef, g)
-				}
+			refs = append(refs, groupRefs...)
+			if r.AES256 != nil && *r.AES256 {
+				suites = append(suites, "TLS_AES_256_GCM_SHA384")
+			}
+		}
+		//only the version of that handshake: what an older one picks was not asked
+		if v == r.ChainVersion {
+			if r.ChainCipher != "" && !containsStr(suites, r.ChainCipher) {
+				suites = append(suites, r.ChainCipher)
+			}
+			if len(r.Chain) > 0 {
+				cert, _, _ := b.certificateAt(&r.Chain[0], r.Endpoint(), 0)
+				refs = append(refs, cert)
+			}
+		}
+		p := b.comps[ref].Crypto.Protocol
+		for _, s := range suites {
+			if !containsSuite(p.CipherSuites, s) {
+				p.CipherSuites = append(p.CipherSuites, cipherSuite{Name: s})
+			}
+			if name, prim := suiteCipher(s); name != "" {
+				c := b.algorithm(name, prim, 0)
+				b.occur(c, occurrence{Location: loc, Context: v + " cipher"})
+				refs = append(refs, c)
+			}
+		}
+		for _, x := range refs {
+			if !containsStr(p.CryptoRef, x) {
+				p.CryptoRef = append(p.CryptoRef, x)
 			}
 		}
 	}
+}
+
+// suiteCipher is the cipher in an IANA cipher suite name, with its CycloneDX primitive; empty when it is none of these
+func suiteCipher(suite string) (name, primitive string) {
+	for _, c := range []struct{ in, name, primitive string }{
+		{"_AES_256_GCM_", "AES-256-GCM", "ae"}, {"_AES_128_GCM_", "AES-128-GCM", "ae"}, {"_CHACHA20_POLY1305", "ChaCha20-Poly1305", "ae"},
+		{"_AES_256_CBC_", "AES-256-CBC", "block-cipher"}, {"_AES_128_CBC_", "AES-128-CBC", "block-cipher"},
+		{"_3DES_EDE_CBC_", "3DES", "block-cipher"}, {"_RC4_128_", "RC4", "stream-cipher"},
+	} {
+		if strings.Contains(suite, c.in) {
+			return c.name, c.primitive
+		}
+	}
+	return "", ""
 }
 
 func (b *builder) ssh(r *sshprobe.Result) {

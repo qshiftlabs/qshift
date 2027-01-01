@@ -604,6 +604,9 @@ func TestProbeAES256(t *testing.T) {
 	if r.AES256 == nil || !*r.AES256 || slices.Contains(ruleIDs(r.Findings(now)), "tls-cipher-below-cnsa2") {
 		t.Errorf("Go server accepts every TLS 1.3 suite: AES256 %v, findings %v", r.AES256, ruleIDs(r.Findings(now)))
 	}
+	if r.ChainVersion != "TLS 1.3" || !strings.HasPrefix(r.ChainCipher, "TLS_") {
+		t.Errorf("handshake that read the certificate: %q %q", r.ChainVersion, r.ChainCipher)
+	}
 	//a server that takes only a post-quantum group still answers the AES-256 test
 	addrPQ := serve(t, &tls.Config{Certificates: []tls.Certificate{selfSigned(t)}, MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.X25519MLKEM768}})
 	rPQ, err := Probe(addrPQ, Options{Timeout: 3 * time.Second, ServerName: "probe.test", Now: now})
@@ -621,6 +624,9 @@ func TestProbeAES256(t *testing.T) {
 	}
 	if r12.AES256 != nil {
 		t.Errorf("TLS 1.2 only server: AES256 %v", *r12.AES256)
+	}
+	if r12.ChainVersion != "TLS 1.2" || !strings.Contains(r12.ChainCipher, "_WITH_") {
+		t.Errorf("TLS 1.2 only server: handshake %q %q", r12.ChainVersion, r12.ChainCipher)
 	}
 	//Go servers cannot turn TLS 1.3 suites off, so the other side is checked on the result
 	no := false
