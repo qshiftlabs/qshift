@@ -101,6 +101,37 @@ func TestFixFilesAndBackup(t *testing.T) {
 	}
 }
 
+// a module is judged with the parent build file of the index too, and a staged file in a folder named vectors is read
+func TestStagedParents(t *testing.T) {
+	top := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", top}, args...)...).CombinedOutput(); err != nil {
+			t.Skipf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	props := func(v string) string { return "bcVersion=" + v + "\n" }
+	const use = "dependencies { implementation \"org.bouncycastle:bcprov-jdk18on:$bcVersion\" }\n"
+	put(t, top, "gradle.properties", props("1.70"))
+	git("add", ".")
+	git("-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a")
+	put(t, top, "m/build.gradle", use)
+	put(t, top, "vectors/load.py", "x = 1\n")
+	put(t, top, "vectors/app.conf", "ssl_protocols TLSv1;\n")
+	git("add", ".")
+	put(t, top, "gradle.properties", props("1.84"))
+	put(t, top, "m/gradle.properties", props("1.85"))
+	put(t, top, "vectors/app.conf", "ssl_protocols TLSv1.3;\n")
+	var out, errOut bytes.Buffer
+	run([]string{"scan", top, "--staged"}, &out, &errOut)
+	for _, want := range []string{"bcprov-jdk18on 1.70", "app.conf:1"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%s is missing: %s%s", want, out.String(), errOut.String())
+		}
+	}
+}
+
 // one file that only its folder tells the kind of, and a link to it
 func TestFixOneSite(t *testing.T) {
 	dir := t.TempDir()

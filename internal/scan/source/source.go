@@ -739,7 +739,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 		}
 		found := ScanFile(f.Rel, lang, content, set.ForLanguage(lang))
 		//files of these kinds are read for keys anyway
-		if name := f.Entry.Name(); !keyfiles.Wanted(name) && !keyfiles.TestName.MatchString(name) {
+		if name := f.Entry.Name(); (!keyfiles.Wanted(name) || keyfiles.TooBig(int64(len(content)))) && !keyfiles.TestName.MatchString(name) {
 			found = append(found, keyfiles.Embedded(f.Rel, content, time.Now())...)
 		}
 		if lang == K8sLanguage {

@@ -29,6 +29,9 @@ import (
 
 const maxFileBytes = 1 << 20
 
+// TooBig reports a size this scan does not read
+func TooBig(size int64) bool { return size > maxFileBytes }
+
 // Extensions read as PEM or DER.
 var pemExts = map[string]bool{".pem": true, ".crt": true, ".cer": true, ".der": true, ".key": true, ".pub": true, ".csr": true, ".cert": true,
 	".p7b": true, ".p7c": true, ".p7": true, ".asc": true, ".gpg": true, ".pgp": true}

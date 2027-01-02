@@ -448,6 +448,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
+	var index map[string]string
 	if *staged {
 		tmp, err := os.MkdirTemp("", "qshift-staged-")
 		if err != nil {
@@ -455,7 +456,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 			return exitError
 		}
 		defer os.RemoveAll(tmp)
-		if list, err = stagedContent(root, tmp, list, stagedFiles, walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip}); err != nil {
+		if list, index, err = stagedContent(root, tmp, list, stagedFiles, walk.Options{IgnoreDirs: ignoreDirs, Exclude: exclude, OnSkip: onSkip}); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitError
 		}
@@ -475,7 +476,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	keyFindings, _ := keyfiles.ScanFiles(list, keyOpts)
 	findings = append(findings, keyFindings...)
 	if !*noDeps {
-		depFindings, _, err := deps.ScanFiles(list, set, deps.Options{OnSkip: onSkip, OnRead: onRead})
+		depFindings, _, err := deps.ScanFiles(list, set, deps.Options{OnSkip: onSkip, OnRead: onRead, Index: index})
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitError

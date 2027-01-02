@@ -2,6 +2,8 @@ package source
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -285,5 +287,26 @@ func TestTwoHashCallsOnALine(t *testing.T) {
 		if len(fs) != 1 || fs[0].Level != want {
 			t.Errorf("%s: got %+v, want %s", line, fs, want)
 		}
+	}
+}
+
+// a certificate in a template too big for the key scan is still found
+func TestCertificateInBigTemplate(t *testing.T) {
+	cert, err := os.ReadFile(filepath.Join("..", "keyfiles", "testdata", "unread", "secp256k1.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	body := "{\"Resources\": {\"A\": {\"Type\": \"AWS::IAM::ServerCertificate\", \"Properties\": {\"CertificateBody\": \"" +
+		strings.ReplaceAll(string(cert), "\n", "\\n") + "\"}}},\n\"Description\": \"" + strings.Repeat("x ", 600_000) + "\"}\n"
+	if err := os.WriteFile(filepath.Join(dir, "stack.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fs, _, err := Scan(dir, builtinSet(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(fs, func(f model.Finding) bool { return f.RuleID == "key-ecc" || f.RuleID == "cert-key-ecc" }) {
+		t.Errorf("%+v", fs)
 	}
 }

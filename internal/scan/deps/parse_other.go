@@ -246,32 +246,40 @@ func (f *file) godebug(id string, line int) {
 var msbuildRef = regexp.MustCompile(`\$\([\w.-]+\)`)
 
 var (
-	msbuildGroup    = regexp.MustCompile(`(?s)<PropertyGroup\s[^>]*\bCondition\s*=.*?</PropertyGroup>`)
-	msbuildProperty = regexp.MustCompile(`<([\w.-]+)(\s[^<>]*)?>\s*([^<>\s]+)\s*</([\w.-]+)>`)
+	msbuildGroup     = regexp.MustCompile(`(?s)<PropertyGroup(\s[^>]*\bCondition\s*=[^>]*)>.*?</PropertyGroup>`)
+	msbuildCondition = regexp.MustCompile(`\bCondition\s*=`)
+	msbuildDefault   = regexp.MustCompile(`==\s*(?:''|&apos;&apos;)`)
+	msbuildProperty  = regexp.MustCompile(`<([\w.-]+)(\s[^<>]*)?>\s*([^<>\s]+)\s*</([\w.-]+)>`)
 )
 
-// msbuildProperties are the values a project or props file sets: the last one without a condition, as MSBuild takes it,
-// else the lowest version of those under a condition
+// msbuildProperties are the values a project or props file sets. Read from the top as MSBuild does: one without a
+// condition replaces those before it, one under a condition may count, so the lowest of what is left is taken.
+// A default (Condition="'$(X)' == ”") counts only when nothing is set before it.
 func msbuildProperties(content []byte) map[string]string {
 	text := xmlComment.ReplaceAllString(string(content), "")
-	out, maybe := map[string]string{}, map[string]string{}
-	read := func(text string, conditional bool) {
-		for _, m := range msbuildProperty.FindAllStringSubmatch(text, -1) {
-			if m[1] != m[4] {
-				continue
-			}
-			if !conditional && !strings.Contains(m[2], "Condition") {
-				out[m[1]] = m[3]
-			} else if old := maybe[m[1]]; old == "" || compareVersions(m[3], old) < 0 {
-				maybe[m[1]] = m[3]
+	groups := msbuildGroup.FindAllStringSubmatchIndex(text, -1)
+	out := map[string]string{}
+	for _, at := range msbuildProperty.FindAllStringSubmatchIndex(text, -1) {
+		name, attrs, value := text[at[2]:at[3]], "", text[at[6]:at[7]]
+		if name != text[at[8]:at[9]] {
+			continue
+		}
+		if at[4] >= 0 {
+			attrs = text[at[4]:at[5]]
+		}
+		condition := msbuildCondition.MatchString(attrs)
+		for _, g := range groups {
+			if at[0] > g[0] && at[0] < g[1] {
+				condition, attrs = true, attrs+text[g[2]:g[3]]
 			}
 		}
-	}
-	read(msbuildGroup.ReplaceAllString(text, ""), false)
-	read(strings.Join(msbuildGroup.FindAllString(text, -1), "\n"), true)
-	for k, v := range maybe {
-		if out[k] == "" {
-			out[k] = v
+		old := out[name]
+		switch {
+		case !condition || old == "":
+			out[name] = value
+		case msbuildDefault.MatchString(attrs):
+		case compareVersions(value, old) < 0:
+			out[name] = value
 		}
 	}
 	return out

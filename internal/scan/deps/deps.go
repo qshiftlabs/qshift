@@ -101,6 +101,7 @@ type file struct {
 	deps  []dep
 	extra []model.Finding
 	set   *rules.Set
+	index map[string]string
 	//built on first use by keyOffset and lineAt
 	keys     map[string][]int
 	newlines []int
@@ -191,6 +192,9 @@ func (f *file) above(names ...string) [][]byte {
 			p := path.Join(dir, name)
 			if p == f.absPath() {
 				continue
+			}
+			if c, ok := f.index[p]; ok {
+				p = c
 			}
 			if st, err := os.Lstat(p); err != nil || !st.Mode().IsRegular() || st.Size() > maxFileBytes {
 				continue
@@ -335,6 +339,8 @@ type Options struct {
 	Exclude func(rel string, dir bool) bool
 	// OnSkip is told about folders and files that could not be read or are too big
 	OnSkip func(rel string, err error)
+	// Index maps build files (absolute slash paths) to the copy to read in their place, "" for none at all
+	Index map[string]string
 	// OnRead is told the path of every file read
 	OnRead func(rel string)
 	// Now is the date end of support is judged at; zero means today
@@ -374,7 +380,7 @@ func ScanFiles(list []walk.File, set *rules.Set, opts Options) ([]model.Finding,
 			parse = parseGodebugEnv
 		}
 		content = textOf(content)
-		f := &file{rel: wf.Rel, abs: cmp.Or(wf.At, wf.Path), lines: splitLines(content), set: set}
+		f := &file{rel: wf.Rel, abs: cmp.Or(wf.At, wf.Path), lines: splitLines(content), set: set, index: opts.Index}
 		parse(f, content)
 		if f.broken != nil && opts.OnSkip != nil {
 			opts.OnSkip(wf.Rel, f.broken)
