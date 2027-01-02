@@ -132,6 +132,37 @@ func TestStagedParents(t *testing.T) {
 	}
 }
 
+// --staged works in the middle of a merge with a conflict in a build file, and keeps a staged file deleted later
+func TestStagedInMerge(t *testing.T) {
+	top := t.TempDir()
+	git := func(fail bool, args ...string) {
+		t.Helper()
+		all := append([]string{"-C", top, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false"}, args...)
+		if out, err := exec.Command("git", all...).CombinedOutput(); (err != nil) != fail {
+			t.Skipf("git %v: %v %s", args, err, out)
+		}
+	}
+	git(false, "init", "-q", "-b", "one")
+	put(t, top, "gradle.properties", "v=1\n")
+	git(false, "add", ".")
+	git(false, "commit", "-q", "-m", "a")
+	git(false, "checkout", "-q", "-b", "two")
+	put(t, top, "gradle.properties", "v=2\n")
+	git(false, "commit", "-q", "-a", "-m", "b")
+	git(false, "checkout", "-q", "one")
+	put(t, top, "gradle.properties", "v=3\n")
+	git(false, "commit", "-q", "-a", "-m", "c")
+	git(true, "merge", "two")
+	gone := put(t, top, "vectors/a.py", "import hashlib\nx = hashlib.md5(b'1')\n")
+	git(false, "add", "vectors")
+	os.RemoveAll(filepath.Dir(gone))
+	var out, errOut bytes.Buffer
+	run([]string{"scan", top, "--staged"}, &out, &errOut)
+	if !strings.Contains(out.String(), "a.py:2") {
+		t.Errorf("%s%s", out.String(), errOut.String())
+	}
+}
+
 // one file that only its folder tells the kind of, and a link to it
 func TestFixOneSite(t *testing.T) {
 	dir := t.TempDir()

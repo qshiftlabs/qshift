@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"path"
 	"path/filepath"
@@ -29,8 +30,11 @@ import (
 
 const maxFileBytes = 1 << 20
 
-// TooBig reports a size this scan does not read
-func TooBig(size int64) bool { return size > maxFileBytes }
+// TooBig reports a file this scan does not read for its size
+func TooBig(e fs.DirEntry) bool {
+	info, err := e.Info()
+	return err == nil && info.Size() > maxFileBytes
+}
 
 // Extensions read as PEM or DER.
 var pemExts = map[string]bool{".pem": true, ".crt": true, ".cer": true, ".der": true, ".key": true, ".pub": true, ".csr": true, ".cert": true,
@@ -109,7 +113,7 @@ func ScanFiles(list []walk.File, opts Options) ([]model.Finding, int) {
 		lower := copySuffix.ReplaceAllString(strings.ToLower(f.Entry.Name()), "")
 		//a big lock or data file is no place for a key and not worth a warning
 		if ext := filepath.Ext(lower); isText(lower) && ext != ".yaml" && ext != ".yml" || ext == ".gpg" || ext == ".pgp" || ext == ".asc" || ext == "" && keyName.MatchString(lower) {
-			if info, err := f.Entry.Info(); err == nil && info.Size() > maxFileBytes {
+			if TooBig(f.Entry) {
 				continue
 			}
 		}

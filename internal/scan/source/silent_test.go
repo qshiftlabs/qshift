@@ -1,6 +1,7 @@
 package source
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -297,8 +298,9 @@ func TestCertificateInBigTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
+	secret := base64.StdEncoding.EncodeToString(cert)
 	body := "{\"Resources\": {\"A\": {\"Type\": \"AWS::IAM::ServerCertificate\", \"Properties\": {\"CertificateBody\": \"" +
-		strings.ReplaceAll(string(cert), "\n", "\\n") + "\"}}},\n\"Description\": \"" + strings.Repeat("x ", 600_000) + "\"}\n"
+		strings.ReplaceAll(string(cert), "\n", "\\n") + "\"}}},\n\"Copy\": \"" + secret + "\",\n\"Description\": \"" + strings.Repeat("x ", 600_000) + "\"}\n"
 	if err := os.WriteFile(filepath.Join(dir, "stack.json"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}

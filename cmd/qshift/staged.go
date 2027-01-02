@@ -67,9 +67,18 @@ func stagedContent(root, tmp string, list []walk.File, staged map[string]bool, o
 			index[at(n)] = ""
 		}
 	}
+	//a file with an open merge conflict has no one content in the index
+	unmerged, err := git("", "diff", "--name-only", "--relative", "-z", "--diff-filter=U")
+	if err != nil {
+		return nil, nil, err
+	}
+	conflict := map[string]bool{}
+	for _, n := range strings.Split(unmerged, "\x00") {
+		conflict[n] = true
+	}
 	var names []string
 	for _, n := range strings.Split(changed, "\x00") {
-		if staged[n] || buildFile.MatchString(n) {
+		if !conflict[n] && !slices.Contains(names, n) && (staged[n] || buildFile.MatchString(n)) {
 			names = append(names, n)
 		}
 	}
@@ -120,8 +129,13 @@ func stagedContent(root, tmp string, list []walk.File, staged map[string]bool, o
 var buildFile = regexp.MustCompile(`(?i)(?:^|/)(?:pom\.xml|gradle\.properties|[^/]+\.gradle(?:\.kts)?|[^/]+\.props)$`)
 
 func inVectorDir(root, rel string) bool {
+	//a folder with code is none, and one that is gone cannot be told
+	if walk.CodeFile(path.Base(rel)) {
+		return false
+	}
 	for d := path.Dir(rel); d != "." && d != "/"; d = path.Dir(d) {
-		if walk.TestVectorDir(filepath.Join(root, filepath.FromSlash(d))) {
+		dir := filepath.Join(root, filepath.FromSlash(d))
+		if _, err := os.Stat(dir); err == nil && walk.TestVectorDir(dir) {
 			return true
 		}
 	}

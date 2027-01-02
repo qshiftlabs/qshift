@@ -248,7 +248,7 @@ var msbuildRef = regexp.MustCompile(`\$\([\w.-]+\)`)
 var (
 	msbuildGroup     = regexp.MustCompile(`(?s)<PropertyGroup(\s[^>]*\bCondition\s*=[^>]*)>.*?</PropertyGroup>`)
 	msbuildCondition = regexp.MustCompile(`\bCondition\s*=`)
-	msbuildDefault   = regexp.MustCompile(`==\s*(?:''|&apos;&apos;)`)
+	msbuildDefault   = regexp.MustCompile(`\$\(([\w.-]+)\)(?:'|&apos;)?\s*==\s*(?:''|&apos;&apos;)`)
 	msbuildProperty  = regexp.MustCompile(`<([\w.-]+)(\s[^<>]*)?>\s*([^<>\s]+)\s*</([\w.-]+)>`)
 )
 
@@ -258,7 +258,7 @@ var (
 func msbuildProperties(content []byte) map[string]string {
 	text := xmlComment.ReplaceAllString(string(content), "")
 	groups := msbuildGroup.FindAllStringSubmatchIndex(text, -1)
-	out := map[string]string{}
+	out, sure := map[string]string{}, map[string]bool{}
 	for _, at := range msbuildProperty.FindAllStringSubmatchIndex(text, -1) {
 		name, attrs, value := text[at[2]:at[3]], "", text[at[6]:at[7]]
 		if name != text[at[8]:at[9]] {
@@ -274,13 +274,22 @@ func msbuildProperties(content []byte) map[string]string {
 			}
 		}
 		old := out[name]
+		own := false
+		if m := msbuildDefault.FindStringSubmatch(attrs); m != nil {
+			own = strings.EqualFold(m[1], name)
+		}
 		switch {
-		case !condition || old == "":
+		case !condition:
+			out[name], sure[name] = value, true
+		case own && sure[name]:
+		case old == "" || versionParts(old) == nil && !sure[name]:
 			out[name] = value
-		case msbuildDefault.MatchString(attrs):
-		case compareVersions(value, old) < 0:
+		//$(Other) under a condition says nothing about the version
+		case versionParts(value) != nil && versionParts(old) != nil && compareVersions(value, old) < 0:
 			out[name] = value
 		}
+		//after its default a property is set for sure
+		sure[name] = sure[name] || own
 	}
 	return out
 }
